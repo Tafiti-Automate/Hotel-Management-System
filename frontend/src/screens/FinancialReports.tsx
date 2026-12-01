@@ -10,6 +10,9 @@ const sections = [
   ['balance_sheet', 'Balance Sheet'],
   ['cash_flow_indirect', 'Cash Flow Statement (indirect)'],
   ['cash_flow', 'Cash Flow Statement (direct classification)'],
+  ['pos_summary', 'POS Operations Summary'],
+  ['pos_detailed', 'Detailed POS Orders'],
+  ['pos_kot', 'Kitchen Order Ticket Progress'],
   ['trial_balance', 'Trial Balance'],
   ['accounts', 'Chart of Accounts'],
   ['journals', 'Journal Register'],
@@ -20,7 +23,52 @@ const sections = [
 ]
 const assetCategories = [["land","Land & Lease","0"],["building","Buildings","4"],["computers","Computers","20"],["furniture","Furniture","20"],["gym","Gym Equipment","5"],["vehicles","Vehicles","20"],["others","Others","20"],["generators","Generators","10"],["laundry","Laundry Equipment","10"],["kitchen","Kitchen Appliances","10"],["refrigeration","Refrigeration & ACs","10"],["machinery","Machinery","10"],["telephone","Telephones & Mobile Sets","10"],["playground","Playground Equipment","10"],["office","Office Equipment","10"]] as const
 const assetSections = ['fixed_assets', 'asset_register', 'asset_reconciliation']
+const posSections: Record<string, string> = {pos_summary: 'summary', pos_detailed: 'detailed', pos_kot: 'kot'}
 const today = () => new Date().toISOString().slice(0, 10)
+
+const display = (value: unknown) => {
+  const amount = Number(value)
+  if (!Number.isFinite(amount)) return String(value ?? '—')
+  return new Intl.NumberFormat('en-UG', {maximumFractionDigits: 2}).format(amount)
+}
+
+function StatementPreview({ section, rows, start, end }: { section: string; rows: Row[]; start: string; end: string }) {
+  const titles: Record<string, string> = {
+    profit_and_loss: 'PROFIT OR LOSS', balance_sheet: 'BALANCE SHEET',
+    cash_flow_indirect: 'CASH FLOW STATEMENT', cash_flow: 'CASH FLOW STATEMENT',
+  }
+  if (!(section in titles)) return null
+  const split = (section === 'balance_sheet' || section === 'profit_and_loss')
+    ? rows.reduce<Record<string, Row[]>>((groups, row) => {
+      const name = String(row.group || 'Result').replace(/_/g, ' ')
+      ;(groups[name] ||= []).push(row)
+      return groups
+    }, {}) : { 'Cash flow': rows }
+  return <article className="fr-document fr-statement-preview" aria-label={titles[section]}>
+    <header><h2>{titles[section]}</h2><p>FOR THE PERIOD {start} TO {end} · UGX</p></header>
+    {Object.entries(split).map(([group, groupRows]) => <section key={group} className="fr-statement-group">
+      {Object.keys(split).length > 1 && <h3>{group}</h3>}
+      <table><tbody>{groupRows.map((row, index) => <tr key={`${String(row.label)}-${index}`} className={/total|profit|cash reconciliation|difference/i.test(String(row.label)) ? 'is-total' : ''}>
+        <td>{String(row.label || '').replace(/_/g, ' ')}</td><td>{display(row.amount)}</td>
+      </tr>)}</tbody></table>
+    </section>)}
+  </article>
+}
+
+function AssetSchedule({ rows, start, end }: { rows: Row[]; start: string; end: string }) {
+  if (!rows.length) return null
+  const metrics: Array<[string, string]> = [
+    ['Opening / gross cost', 'gross_cost'], ['Depreciation brought forward', 'depreciation_brought_forward'],
+    ['Depreciation current period', 'current_depreciation'], ['Accumulated depreciation', 'accumulated_depreciation'],
+    ['Net book value', 'net_book_value'],
+  ]
+  return <article className="fr-document fr-asset-schedule" aria-label="Fixed assets depreciation schedule">
+    <header><h2>FIXED ASSETS DEPRECIATION SCHEDULE</h2><p>{start} TO {end} · UGX · POSTED OPENING AND DEPRECIATION ONLY</p></header>
+    <div className="fr-wide-table"><table><thead><tr><th>Schedule</th>{rows.map(row => <th key={String(row.category)}>{String(row.category)}</th>)}</tr></thead>
+      <tbody>{metrics.map(([label, key]) => <tr key={key} className={key === 'net_book_value' ? 'is-total' : ''}><th>{label}</th>{rows.map(row => <td key={String(row.category)}>{display(row[key])}</td>)}</tr>)}</tbody>
+    </table></div>
+  </article>
+}
 
 export default function FinancialReports() {
   const app = useApp()
@@ -44,6 +92,8 @@ export default function FinancialReports() {
       if (section === 'accounts' || section === 'journals') {
         const records = await readBackendRecords(root + '/' + section)
         setData({ [section]: records })
+      } else if (section in posSections) {
+        setData({[section]: await readBackendRecords(root + '/pos-reports?start=' + encodeURIComponent(start) + '&end=' + encodeURIComponent(end) + '&type=' + posSections[section])})
       } else if (section === 'reconciliations') {
         setData({reconciliations: await readBackendRecords(root + '/reconciliations?start=' + encodeURIComponent(start) + '&end=' + encodeURIComponent(end))})
       } else if (assetSections.includes(section)) {
@@ -66,11 +116,10 @@ export default function FinancialReports() {
     const url = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8'}))
     const link = document.createElement('a'); link.href = url; link.download = section + '-provisional.csv'; link.click(); URL.revokeObjectURL(url)
   }
-  return <section className="p-4 space-y-4">
-    <h1 className="text-xl font-semibold">Financial Reports</h1>
-    <p>Property: {app.user.branchName || 'Assigned property'} · UGX · Provisional internal ledger only</p>
-    <p role="status">Operational source posting, verified opening balances and reconciliation are required before statements can be finalized.</p>
-    <div className="flex flex-wrap gap-3 items-end">
+  return <section className="fr-workspace">
+    <header className="fr-heading"><div><span>Finance / Reporting</span><h1>Financial Reports</h1><p>Property: {app.user.branchName || 'Assigned property'} · UGX · Reported from posted, property-scoped evidence.</p></div></header>
+    <p className="fr-reconciliation-note" role="status">Statements draw automatically from posted internal journals. POS reports are operational evidence only; reconciliation remains required before revenue, cash, receivables, assets or opening balances are finalized.</p>
+    <div className="fr-controls">
       <label>Report <select value={section} disabled={busy} onChange={e=>{setSection(e.target.value);setData({});setError('')}}>{sections.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
       <label>From <input type="date" value={start} onChange={e=>{setStart(e.target.value);setData({})}} /></label>
       <label>To <input type="date" value={end} onChange={e=>{setEnd(e.target.value);setData({})}} /></label>
@@ -78,16 +127,18 @@ export default function FinancialReports() {
       <button type="button" disabled={!rows.length||busy} onClick={exportCsv}>Export CSV</button>
       <button type="button" disabled={!rows.length||busy} onClick={()=>window.print()}>Print</button>
     </div>
-    {error && <p role="alert">{error}</p>}
-    {section==='asset_register' && role==='financial manager' && <form className="space-y-2" onSubmit={e=>{e.preventDefault();void mutate(()=>createBackendRecord(root+'/assets',asset))}}>
+    {error && <p className="fr-error" role="alert">{error}</p>}
+    <StatementPreview section={section} rows={rows} start={start} end={end}/>
+    {section==='fixed_assets' && <AssetSchedule rows={rows} start={start} end={end}/>} 
+    {section==='asset_register' && role==='financial manager' && <form className="fr-action-form" onSubmit={e=>{e.preventDefault();void mutate(()=>createBackendRecord(root+'/assets',asset))}}>
       <h2 className="font-semibold">Register verified opening asset</h2>
       <label>Category <select value={asset.category} onChange={e=>{const c=assetCategories.find(r=>r[0]===e.target.value);setAsset({...asset,category:e.target.value,annual_rate:c?.[2]||'0'})}}>{assetCategories.map(([k,n,r])=><option key={k} value={k}>{n} ({r}%)</option>)}</select></label>
       {(['tag','name','opening_date','cost','opening_depreciation','residual_value','annual_rate','cost_account','accumulated_account','expense_account','evidence'] as const).map(k=><label key={k} className="block">{k.replace(/_/g,' ')} <input required value={asset[k]} type={k==='opening_date'?'date':'text'} onChange={e=>setAsset({...asset,[k]:e.target.value})}/></label>)}
       <p>Confirm the policy and account codes. Registration does not create an opening journal.</p>
       <button disabled={busy}>Register asset</button>
     </form>}
-    {section==='asset_register' && rows.length>0 && <div className="space-y-2"><h2>Prepare next monthly depreciation</h2>{rows.map(r=><div key={String(r.id)}>{cell(r.tag)} · {cell(r.next_month_end)} <button disabled={busy||Boolean(r.pending_journal)} onClick={()=>void mutate(()=>runBackendAction(root+'/assets',String(r.id),'depreciation',{period_end:String(r.next_month_end)}))}>{r.pending_journal?'Journal pending':'Prepare depreciation'}</button></div>)}<p>Approve and post prepared depreciation in the journal register.</p></div>}
-    {section==='reconciliations' && ['cost controller','financial manager'].includes(role) && <form className="space-y-2" onSubmit={e=>{e.preventDefault();void mutate(()=>createBackendRecord(root+'/reconciliations',recon))}}>
+    {section==='asset_register' && rows.length>0 && <div className="fr-action-form"><h2>Prepare next monthly depreciation</h2>{rows.map(r=><div key={String(r.id)}>{cell(r.tag)} · {cell(r.next_month_end)} <button disabled={busy||Boolean(r.pending_journal)} onClick={()=>void mutate(()=>runBackendAction(root+'/assets',String(r.id),'depreciation',{period_end:String(r.next_month_end)}))}>{r.pending_journal?'Journal pending':'Prepare depreciation'}</button></div>)}<p>Approve and post prepared depreciation in the journal register.</p></div>}
+    {section==='reconciliations' && ['cost controller','financial manager'].includes(role) && <form className="fr-action-form" onSubmit={e=>{e.preventDefault();void mutate(()=>createBackendRecord(root+'/reconciliations',recon))}}>
       <h2 className="font-semibold">Prepare reconciliation evidence</h2>
       <label>Ledger account code <input required value={recon.account_code} onChange={e=>setRecon({...recon,account_code:e.target.value})}/></label>
       <label>As of <input required type="date" value={recon.as_of} onChange={e=>setRecon({...recon,as_of:e.target.value})}/></label>
@@ -97,8 +148,8 @@ export default function FinancialReports() {
       <p>Use positive normal balances (debit for assets, credit for liabilities and equity). Evidence is manually entered and must be independently checked.</p>
       <button disabled={busy}>Prepare reconciliation</button>
     </form>}
-    {section==='reconciliations' && rows.some(r=>r.status==='awaiting_review') && ['financial manager','general manager'].includes(role) && <div className="space-y-2"><h2>Awaiting independent confirmation</h2>{rows.filter(r=>r.status==='awaiting_review').map(r=><div key={String(r.id)}>{cell(r.account)} · {cell(r.as_of)} · {cell(r.evidence)} <button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/reconciliations',String(r.id),'confirm'))}>Confirm evidence reviewed</button></div>)}</div>}
-    {section==='accounts' && role==='financial manager' && <form className="space-y-2" onSubmit={e=>{e.preventDefault();void mutate(()=>createBackendRecord(root+'/accounts',account))}}>
+    {section==='reconciliations' && rows.some(r=>r.status==='awaiting_review') && ['financial manager','general manager'].includes(role) && <div className="fr-action-form"><h2>Awaiting independent confirmation</h2>{rows.filter(r=>r.status==='awaiting_review').map(r=><div key={String(r.id)}>{cell(r.account)} · {cell(r.as_of)} · {cell(r.evidence)} <button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/reconciliations',String(r.id),'confirm'))}>Confirm evidence reviewed</button></div>)}</div>}
+    {section==='accounts' && role==='financial manager' && <form className="fr-action-form" onSubmit={e=>{e.preventDefault();void mutate(()=>createBackendRecord(root+'/accounts',account))}}>
       <h2 className="font-semibold">Create ledger account</h2>
       <label>Code <input required maxLength={50} value={account.code} onChange={e=>setAccount({...account,code:e.target.value})}/></label>
       <label>Name <input required value={account.name} onChange={e=>setAccount({...account,name:e.target.value})}/></label>
@@ -107,7 +158,7 @@ export default function FinancialReports() {
       <label><input type="checkbox" disabled={account.kind!=='asset'} checked={account.is_cash} onChange={e=>setAccount({...account,is_cash:e.target.checked})}/> Cash equivalent</label>
       <button disabled={busy}>Create account</button>
     </form>}
-    {section==='journals' && <form className="space-y-2" onSubmit={e=>{e.preventDefault();void mutate(()=>createBackendRecord(root+'/journals',{...journal,lines}))}}>
+    {section==='journals' && <form className="fr-action-form" onSubmit={e=>{e.preventDefault();void mutate(()=>createBackendRecord(root+'/journals',{...journal,lines}))}}>
       <h2 className="font-semibold">Prepare reconciliation journal</h2>
       <label>Unique source reference <input required value={journal.source_key} onChange={e=>setJournal({...journal,source_key:e.target.value})}/></label>
       <label>Business date <input type="date" required value={journal.business_date} onChange={e=>setJournal({...journal,business_date:e.target.value})}/></label>
@@ -118,8 +169,8 @@ export default function FinancialReports() {
       <button type="button" disabled={lines.length>=200} onClick={()=>setLines([...lines,{account:'',debit:'0',credit:'0'}])}>Add line</button>
       <button disabled={busy}>Prepare journal</button>
     </form>}
-    {data.notices?.map((n,i)=><p key={i}>{cell(n.label)}</p>)}
-    {rows.length>0 && <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr>{columns.map(c=><th key={c} className="text-left p-2">{c.replace(/_/g,' ')}</th>)}{section==='journals'&&<th>Action</th>}</tr></thead><tbody>{rows.map((r,i)=><tr key={String(r.id||i)} className="border-b">{columns.map(c=><td key={c} className="p-2 tabular-nums">{c==='status' ? <span className={['variance','stale'].includes(String(r[c]))?'text-red-600 dark:text-red-400':r[c]==='confirmed'?'text-green-700 dark:text-green-400':''}>{cell(r[c]).replace(/_/g,' ')}</span> : cell(r[c])}</td>)}{section==='journals'&&<td>{role==='general manager'&&r.status==='draft'&&<button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/journals',String(r.id),'approve'))}>Approve</button>}{role==='financial manager'&&r.status==='approved'&&<button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/journals',String(r.id),'post'))}>Post</button>}</td>}</tr>)}</tbody></table></div>}
-    {!rows.length && !busy && <p>No report loaded or no records available.</p>}
+    {data.notices?.map((n,i)=><p key={i} className="fr-reconciliation-note">{cell(n.label)}</p>)}
+    {rows.length>0 && !['profit_and_loss','balance_sheet','cash_flow_indirect','cash_flow','fixed_assets'].includes(section) && <div className="fr-data-table"><table><thead><tr>{columns.map(c=><th key={c}>{c.replace(/_/g,' ')}</th>)}{section==='journals'&&<th>Action</th>}</tr></thead><tbody>{rows.map((r,i)=><tr key={String(r.id||i)}>{columns.map(c=><td key={c}>{c==='status' ? <span className={['variance','stale'].includes(String(r[c]))?'fr-status-bad':r[c]==='confirmed'?'fr-status-good':''}>{cell(r[c]).replace(/_/g,' ')}</span> : cell(r[c])}</td>)}{section==='journals'&&<td>{role==='general manager'&&r.status==='draft'&&<button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/journals',String(r.id),'approve'))}>Approve</button>}{role==='financial manager'&&r.status==='approved'&&<button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/journals',String(r.id),'post'))}>Post</button>}</td>}</tr>)}</tbody></table></div>}
+    {!rows.length && !busy && <p className="fr-empty">No report loaded or no records available for the selected period.</p>}
   </section>
 }

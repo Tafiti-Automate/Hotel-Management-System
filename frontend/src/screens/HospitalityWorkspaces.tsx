@@ -172,7 +172,13 @@ export function BarPosWorkspace() {
   const canCreate = app.user.permissions.includes('hospitality.add_poscheck')
   const [outlets, setOutlets] = useState<Row[]>([])
   const [checks, setChecks] = useState<Row[]>([])
+  const [tables, setTables] = useState<Row[]>([])
+  const [memberships, setMemberships] = useState<Row[]>([])
+  const [reservations, setReservations] = useState<Row[]>([])
   const [outlet, setOutlet] = useState('')
+  const [selectedTable, setSelectedTable] = useState('')
+  const [membership, setMembership] = useState('')
+  const [posReservation, setPosReservation] = useState('')
   const [tableRef, setTableRef] = useState('')
   const [reference, setReference] = useState('')
   const [notes, setNotes] = useState('')
@@ -181,8 +187,10 @@ export function BarPosWorkspace() {
   const [openingFloat, setOpeningFloat] = useState('0.00')
   const [menu, setMenu] = useState<Row[]>([])
   const [orderLines, setOrderLines] = useState<Row[]>([])
+  const [tickets, setTickets] = useState<Row[]>([])
   const [selectedRecipe, setSelectedRecipe] = useState('')
   const [orderQuantity, setOrderQuantity] = useState('1')
+  const [orderNote, setOrderNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -194,11 +202,16 @@ export function BarPosWorkspace() {
   const load = useCallback(async () => {
     setBusy(true); setError('')
     try {
-      const [outletRows, checkRows, sessionRows] = await Promise.all([
+      const [outletRows, checkRows, sessionRows, tableRows, memberRows, reservationRows] = await Promise.all([
         readBackendPayload('hospitality-pos-checks/outlets') as unknown as Promise<Row[]>,
-        readBackendRecords('hospitality-pos-checks'), app.user.permissions.includes('hospitality.view_cashiersession') ? readBackendRecords('hospitality-cashier-sessions') : Promise.resolve([] as Row[]),
+        readBackendRecords('hospitality-pos-checks'),
+        app.user.permissions.includes('hospitality.view_cashiersession') ? readBackendRecords('hospitality-cashier-sessions') : Promise.resolve([] as Row[]),
+        readBackendRecords('hospitality-pos-tables'),
+        readBackendRecords('hospitality-pos-memberships'),
+        readBackendRecords('hospitality-pos-reservations'),
       ])
       setOutlets(outletRows); setChecks(checkRows); setCashierSessions(sessionRows)
+      setTables(tableRows); setMemberships(memberRows); setReservations(reservationRows)
       setOutlet(current => outletRows.some(r => val(r.id) === current) ? current : val(outletRows[0]?.id))
     } catch (e) { setError(errorMessage(e)) }
     finally { setBusy(false) }
@@ -210,10 +223,12 @@ export function BarPosWorkspace() {
     setSaving(true); setError(''); setSuccess('')
     try {
       const check = await createBackendRecord('hospitality-pos-checks', {
-        branch: propertyId, outlet, table_reference: tableRef, reference: reference.trim() || generateRef('POS'), notes,
+        branch: propertyId, outlet, table: selectedTable || null, membership: membership || null,
+        pos_reservation: posReservation || null, table_reference: tableRef,
+        reference: reference.trim() || generateRef('POS'), notes,
       })
       setSuccess('Check ' + val(check.reference) + ' opened. No payment or inventory movement has been posted.')
-      setReference(''); setTableRef(''); setNotes('')
+      setReference(''); setTableRef(''); setSelectedTable(''); setMembership(''); setPosReservation(''); setNotes('')
       await load()
     } catch (e) { setError(errorMessage(e)) }
     finally { setSaving(false) }
@@ -230,11 +245,14 @@ export function BarPosWorkspace() {
     return () => {active=false}
   },[outlet])
   useEffect(() => {
-    if (!selectedCheck) {setOrderLines([]); return}
+    if (!selectedCheck) {setOrderLines([]);setTickets([]); return}
     let active=true
     void (async()=>{try {
-      const rows = await readBackendPayload('hospitality-pos-checks/' + encodeURIComponent(selectedCheck) + '/lines') as unknown as Row[]
-      if(active) setOrderLines(rows)
+      const [rows, ticketRows] = await Promise.all([
+        readBackendPayload('hospitality-pos-checks/' + encodeURIComponent(selectedCheck) + '/lines') as unknown as Promise<Row[]>,
+        readBackendPayload('hospitality-pos-checks/' + encodeURIComponent(selectedCheck) + '/kitchen-tickets') as unknown as Promise<Row[]>,
+      ])
+      if(active) {setOrderLines(rows);setTickets(ticketRows)}
     }catch(e){if(active) setError(errorMessage(e))}})()
     return ()=>{active=false}
   },[selectedCheck])
@@ -244,10 +262,10 @@ export function BarPosWorkspace() {
     setSaving(true);setError('');setSuccess('')
     try {
       const row = await runBackendAction('hospitality-pos-checks', selectedCheck, 'add-line', {
-        recipe:selectedRecipe, quantity:orderQuantity, client_reference:generateRef('LINE'),
+        recipe:selectedRecipe, quantity:orderQuantity, order_note:orderNote.trim(), client_reference:generateRef('LINE'),
       })
       setSuccess(val(row.item_name_snapshot) + ' added as a draft line. No payment or stock deduction was posted.')
-      setOrderQuantity('1')
+      setOrderQuantity('1');setOrderNote('')
       const rows = await readBackendPayload('hospitality-pos-checks/' + encodeURIComponent(selectedCheck) + '/lines') as unknown as Row[]
       setOrderLines(rows)
     }catch(e){setError(errorMessage(e))}
@@ -277,20 +295,55 @@ export function BarPosWorkspace() {
     } catch(e) {setError(errorMessage(e))}
     finally {setSaving(false)}
   }
+  const sendKot = async () => {
+    if (!selectedCheck) return
+    setSaving(true);setError('');setSuccess('')
+    try {
+      const ticket = await runBackendAction('hospitality-pos-checks', selectedCheck, 'send-kot')
+      setSuccess('Kitchen Order Ticket ' + val(ticket.ticket_number) + ' sent to the chef.')
+      const [rows, ticketRows] = await Promise.all([
+        readBackendPayload('hospitality-pos-checks/' + encodeURIComponent(selectedCheck) + '/lines') as unknown as Promise<Row[]>,
+        readBackendPayload('hospitality-pos-checks/' + encodeURIComponent(selectedCheck) + '/kitchen-tickets') as unknown as Promise<Row[]>,
+      ])
+      setOrderLines(rows);setTickets(ticketRows)
+    } catch(e) {setError(errorMessage(e))}
+    finally {setSaving(false)}
+  }
   const selectedChecks = checks.filter(r => !outlet || val(r.outlet) === outlet)
+  const chooseTable = (table: Row) => {
+    const open = selectedChecks.find(check => val(check.table) === val(table.id) && val(check.status) === 'open')
+    if (open) {setSelectedCheck(val(open.id)); return}
+    setSelectedTable(val(table.id));setTableRef(val(table.code));setSelectedCheck('')
+    const booking = reservations.find(row => val(row.table) === val(table.id) && val(row.status) === 'reserved')
+    setPosReservation(booking ? val(booking.id) : '')
+  }
+  const outletTables = tables.filter(row => (!outlet || val(row.outlet) === outlet) && row.is_active !== false)
+  const canSendKot = app.user.permissions.includes('hospitality.add_kitchenorderticket')
   return <div className="hs-workspace">
     <PageHeader eyebrow="Food & beverage · Bar POS" title="Bar & Restaurant Checks"
       subtitle="Manage open-check records for outlets assigned to your employee account." refresh={() => void load()} busy={busy || saving}/>
     <Notice message={error}/><Notice message={success} kind="success"/>
     <div className="hs-stats"><Metric label="Assigned outlets" value={outlets.length}/><Metric label="Open checks" value={selectedChecks.filter(r => r.status === 'open').length}/><Metric label="Recorded checks" value={selectedChecks.length}/></div>
     <OverviewAnalytics title="Outlet check analytics" scope={String(app.user.id)+':'+outlet} ready={!busy&&!error&&Boolean(outlet)} dateLabel="Check creation date" groups={[{label:'POS checks',rows:selectedChecks}]}/>
+    <section className="hs-panel hs-pos-floor">
+      <div className="hs-panel-head"><h2>POS tables</h2><span>Select an available table to open a check, or an occupied table to resume its order.</span></div>
+      <div className="hs-pos-table-grid">{outletTables.map(table => {
+        const open = selectedChecks.find(check => val(check.table) === val(table.id) && val(check.status) === 'open')
+        const selected = selectedTable === val(table.id) || selectedCheck === val(open?.id)
+        return <button type="button" key={val(table.id)} className={`hs-pos-table ${open ? 'is-occupied' : 'is-available'} ${selected ? 'is-selected' : ''}`} onClick={() => chooseTable(table)}>
+          <strong>{val(table.code)}</strong><span>{open ? `Open · ${val(open.reference)}` : `Available · ${val(table.seats)} seats`}</span>
+        </button>
+      })}{!outletTables.length && <div className="hs-empty">No active tables for this outlet. A Bar Supervisor or F&amp;B Manager can add them in POS management.</div>}</div>
+    </section>
     <div className="hs-columns">
       <section className="hs-panel">
         <div className="hs-panel-head"><h2>Outlet and new check</h2><span>Assignment required</span></div>
         <form className="hs-panel-body hs-booking-form" onSubmit={e => void submit(e)}>
           <label>Assigned outlet<select value={outlet} disabled={busy || saving || !outlets.length} onChange={e => setOutlet(e.target.value)}><option value="">Choose an outlet</option>{outlets.map(r => <option key={val(r.id)} value={val(r.id)}>{val(r.name)}</option>)}</select></label>
           <label>Check reference (optional)<input value={reference} maxLength={60} disabled={!canCreate || saving} onChange={e => setReference(e.target.value)} placeholder="Generated when empty"/></label>
-          <label>Bar tab / table number<input value={tableRef} maxLength={30} disabled={!canCreate || saving} onChange={e => setTableRef(e.target.value)} placeholder="Walk-in / Table 5"/></label>
+          <label>Table / walk-in reference<input value={tableRef} maxLength={30} disabled={!canCreate || saving} onChange={e => {setTableRef(e.target.value);setSelectedTable('');setPosReservation('')}} placeholder="Select a table above or enter Walk-in"/></label>
+          <label>POS member (optional)<select value={membership} disabled={!canCreate || saving} onChange={e => setMembership(e.target.value)}><option value="">Walk-in customer</option>{memberships.filter(row=>row.is_active!==false).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.membership_number)} · {val(row.name)}</option>)}</select></label>
+          <label>Restaurant reservation (optional)<select value={posReservation} disabled={!canCreate || saving} onChange={e => {const id=e.target.value;setPosReservation(id);const booking=reservations.find(row=>val(row.id)===id);if(booking?.table){setSelectedTable(val(booking.table));setTableRef(val(booking.table_code))}}}><option value="">None</option>{reservations.filter(row=>val(row.outlet)===outlet&&val(row.status)==='reserved').map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.reference)} · {val(row.guest_name)}{row.table_code?` · ${val(row.table_code)}`:''}</option>)}</select></label>
           <label>Internal notes<textarea value={notes} rows={2} disabled={!canCreate || saving} onChange={e => setNotes(e.target.value)}/></label>
           <button className="hs-button hs-button-primary" disabled={!canCreate || !outlet || !propertyId || busy || saving} type="submit"><Icon name="add" size={16}/>{saving ? 'Opening…' : 'Open POS check'}</button>
           {!canCreate && <Notice message="This role can view assigned checks but cannot open new ones." kind="info"/>}
@@ -309,8 +362,10 @@ export function BarPosWorkspace() {
             <label>Quantity<input type="number" step="0.0001" min="0.0001" value={orderQuantity} onChange={e=>setOrderQuantity(e.target.value)} disabled={!canAddLine || !selectedCheck}/></label>
             <button className="hs-button hs-button-primary" disabled={!canAddLine || !selectedCheck || !selectedRecipe || saving || Number(orderQuantity)<=0} type="submit">{saving?'Adding…':'Add draft order item'}</button>
           </form>
-          <div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Menu item</th><th>Qty</th><th>Unit price</th><th>Line total</th><th>Status</th></tr></thead><tbody>{orderLines.map(line=><tr key={val(line.id)}><td>{val(line.item_name_snapshot)}</td><td>{val(line.quantity)}</td><td>{val(line.unit_price_snapshot)}</td><td>{val(line.line_total)}</td><td>{line.voided_at ? <span className="hs-pill">Voided — {val(line.void_reason)}</span> : canVoidLine ? <button className="hs-button" disabled={saving} type="button" onClick={() => void voidLine(val(line.id))}>Void</button> : <span className="hs-pill">Draft</span>}</td></tr>)}</tbody></table></div>
+          <label>Kitchen order note (optional)<input maxLength={250} value={orderNote} disabled={!canAddLine || !selectedCheck || saving} onChange={e=>setOrderNote(e.target.value)} placeholder="e.g. no onions, well done, serve together"/></label>
+          <div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Menu item</th><th>Qty</th><th>Kitchen note</th><th>Unit price</th><th>Line total</th><th>Status</th></tr></thead><tbody>{orderLines.map(line=>{const ticket=tickets.find(row=>val(row.id)===val(line.kitchen_ticket));return <tr key={val(line.id)}><td>{val(line.item_name_snapshot)}</td><td>{val(line.quantity)}</td><td>{val(line.order_note)||'—'}</td><td>{val(line.unit_price_snapshot)}</td><td>{val(line.line_total)}</td><td>{line.voided_at ? <span className="hs-pill">Voided — {val(line.void_reason)}</span> : ticket ? <span className={`hs-pill hs-kot-${val(ticket.status)}`}>KOT · {val(ticket.status)}</span> : canVoidLine ? <button className="hs-button" disabled={saving} type="button" onClick={() => void voidLine(val(line.id))}>Void</button> : <span className="hs-pill">Draft</span>}</td></tr>})}</tbody></table></div>
           <strong className="hs-order-total">Draft total: {orderLines.filter(row=>!row.voided_at).reduce((sum,row)=>sum+Number(row.line_total||0),0).toLocaleString('en-UG',{maximumFractionDigits:2})}</strong>
+          <div className="hs-inline-actions"><button type="button" className="hs-button hs-button-primary" disabled={!canSendKot || !selectedCheck || saving || !orderLines.some(row=>!row.voided_at&&!row.kitchen_ticket)} onClick={() => void sendKot()}><Icon name="restaurant" size={16}/> Send KOT to kitchen</button>{tickets.map(ticket=><span key={val(ticket.id)} className={`hs-pill hs-kot-${val(ticket.status)}`}>{val(ticket.ticket_number)} · {val(ticket.status)}</span>)}</div>
         </div>
         {canOpenSession && <div className="hs-panel-head hs-panel-divider"><h2>Cashier till session</h2><span>Custody only, no payment posting</span></div>}
         {canOpenSession && <form className="hs-panel-body hs-order-form" onSubmit={e => void openCashier(e)}>
@@ -321,5 +376,122 @@ export function BarPosWorkspace() {
         <Notice message="Draft ordering and cashier shift opening are available. Payments, receipts, room charges, session closing, settlement and stock depletion remain disabled until financial controls are implemented." kind="info"/>
       </section>
     </div>
+  </div>
+}
+
+export function POSManagementWorkspace() {
+  const app = useApp()
+  const canManage = ['bar supervisor', 'f&b manager'].includes(app.user.role.toLowerCase())
+  const [outlets, setOutlets] = useState<Row[]>([])
+  const [tables, setTables] = useState<Row[]>([])
+  const [memberships, setMemberships] = useState<Row[]>([])
+  const [reservations, setReservations] = useState<Row[]>([])
+  const [outlet, setOutlet] = useState('')
+  const [table, setTable] = useState({code:'', name:'', seats:'2', sort_order:'0'})
+  const [member, setMember] = useState({name:'', phone:'', email:'', membership_number:'', notes:''})
+  const [reservation, setReservation] = useState({reference:'', table:'', membership:'', guest_name:'', guest_phone:'', booked_for:'', party_size:'2', notes:''})
+  const [busy, setBusy] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  const propertyId = app.user.branchId
+  const load = useCallback(async () => {
+    setBusy(true);setError('')
+    try {
+      const [outletRows, tableRows, memberRows, reservationRows] = await Promise.all([
+        readBackendPayload('hospitality-pos-checks/outlets') as unknown as Promise<Row[]>,
+        readBackendRecords('hospitality-pos-tables'), readBackendRecords('hospitality-pos-memberships'), readBackendRecords('hospitality-pos-reservations'),
+      ])
+      setOutlets(outletRows);setTables(tableRows);setMemberships(memberRows);setReservations(reservationRows)
+      setOutlet(current => outletRows.some(row=>val(row.id)===current) ? current : val(outletRows[0]?.id))
+    } catch(e) {setError(errorMessage(e))}
+    finally {setBusy(false)}
+  }, [])
+  useEffect(() => {void load()}, [load])
+  const saveTable = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!canManage || !propertyId || !outlet || !table.code.trim()) return
+    setSaving(true);setError('');setSuccess('')
+    try {
+      await createBackendRecord('hospitality-pos-tables', {branch:propertyId,outlet,code:table.code.trim(),name:table.name.trim(),seats:table.seats,sort_order:table.sort_order,is_active:true})
+      setTable({code:'',name:'',seats:'2',sort_order:'0'});setSuccess('POS table added to the selected outlet.');await load()
+    } catch(e) {setError(errorMessage(e))}
+    finally {setSaving(false)}
+  }
+  const saveMember = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!member.name.trim() || !member.membership_number.trim()) return
+    setSaving(true);setError('');setSuccess('')
+    try {
+      await createBackendRecord('hospitality-pos-memberships/register', member)
+      setMember({name:'',phone:'',email:'',membership_number:'',notes:''});setSuccess('POS membership registered.');await load()
+    } catch(e) {setError(errorMessage(e))}
+    finally {setSaving(false)}
+  }
+  const saveReservation = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!propertyId || !outlet || !reservation.guest_name.trim() || !reservation.booked_for) return
+    setSaving(true);setError('');setSuccess('')
+    try {
+      await createBackendRecord('hospitality-pos-reservations', {
+        branch:propertyId,outlet,table:reservation.table||null,membership:reservation.membership||null,
+        reference:reservation.reference.trim()||generateRef('TBL'),guest_name:reservation.guest_name.trim(),guest_phone:reservation.guest_phone.trim(),
+        booked_for:reservation.booked_for,party_size:reservation.party_size,notes:reservation.notes,
+      })
+      setReservation({reference:'',table:'',membership:'',guest_name:'',guest_phone:'',booked_for:'',party_size:'2',notes:''});setSuccess('Restaurant reservation saved.');await load()
+    } catch(e) {setError(errorMessage(e))}
+    finally {setSaving(false)}
+  }
+  const selectedTables = tables.filter(row=>!outlet||val(row.outlet)===outlet)
+  return <div className="hs-workspace">
+    <PageHeader eyebrow="Food & beverage · POS management" title="POS Membership, Reservations & Tables" subtitle="Maintain the POS master data that powers the table-first restaurant ordering flow." refresh={()=>void load()} busy={busy||saving}/>
+    <Notice message={error}/><Notice message={success} kind="success"/>
+    <div className="hs-columns hs-pos-management-grid">
+      <section className="hs-panel"><div className="hs-panel-head"><h2>POS tables</h2><span>{selectedTables.length} configured</span></div><form className="hs-panel-body hs-booking-form" onSubmit={e=>void saveTable(e)}>
+        <label>Outlet<select value={outlet} disabled={saving} onChange={e=>setOutlet(e.target.value)}><option value="">Choose outlet</option>{outlets.map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.name)}</option>)}</select></label>
+        <label>Table code<input value={table.code} maxLength={30} disabled={!canManage||saving} onChange={e=>setTable({...table,code:e.target.value})} placeholder="T01"/></label>
+        <label>Display name (optional)<input value={table.name} maxLength={100} disabled={!canManage||saving} onChange={e=>setTable({...table,name:e.target.value})} placeholder="Garden table"/></label>
+        <div className="hs-fields"><label>Seats<input type="number" min="1" max="255" value={table.seats} disabled={!canManage||saving} onChange={e=>setTable({...table,seats:e.target.value})}/></label><label>Display order<input type="number" min="0" value={table.sort_order} disabled={!canManage||saving} onChange={e=>setTable({...table,sort_order:e.target.value})}/></label></div>
+        <button className="hs-button hs-button-primary" disabled={!canManage||!outlet||!table.code.trim()||saving}>Add table</button>
+      </form><div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Code</th><th>Name</th><th>Seats</th><th>Active</th></tr></thead><tbody>{selectedTables.map(row=><tr key={val(row.id)}><td><strong>{val(row.code)}</strong></td><td>{val(row.name)||'—'}</td><td>{val(row.seats)}</td><td><span className="hs-pill">{row.is_active===false?'inactive':'active'}</span></td></tr>)}</tbody></table></div></section>
+      <section className="hs-panel"><div className="hs-panel-head"><h2>POS membership</h2><span>Customer loyalty directory</span></div><form className="hs-panel-body hs-booking-form" onSubmit={e=>void saveMember(e)}>
+        <label>Member name<input value={member.name} maxLength={200} disabled={saving} onChange={e=>setMember({...member,name:e.target.value})}/></label><label>Membership number<input value={member.membership_number} maxLength={40} disabled={saving} onChange={e=>setMember({...member,membership_number:e.target.value})} placeholder="MEM-001"/></label>
+        <div className="hs-fields"><label>Phone<input value={member.phone} maxLength={30} disabled={saving} onChange={e=>setMember({...member,phone:e.target.value})}/></label><label>Email<input type="email" value={member.email} disabled={saving} onChange={e=>setMember({...member,email:e.target.value})}/></label></div><label>Notes<textarea rows={2} value={member.notes} maxLength={250} disabled={saving} onChange={e=>setMember({...member,notes:e.target.value})}/></label>
+        <button className="hs-button hs-button-primary" disabled={saving||!member.name.trim()||!member.membership_number.trim()}>Register member</button>
+      </form><div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Number</th><th>Member</th><th>Phone</th><th>Status</th></tr></thead><tbody>{memberships.map(row=><tr key={val(row.id)}><td><strong>{val(row.membership_number)}</strong></td><td>{val(row.name)}</td><td>{val(row.phone)||'—'}</td><td><span className="hs-pill">{row.is_active===false?'inactive':'active'}</span></td></tr>)}</tbody></table></div></section>
+    </div>
+    <section className="hs-panel"><div className="hs-panel-head"><h2>New POS reservation</h2><span>Restaurant table booking, separate from room reservations</span></div><form className="hs-panel-body hs-pos-reservation-form" onSubmit={e=>void saveReservation(e)}>
+      <label>Outlet<select value={outlet} disabled={saving} onChange={e=>setOutlet(e.target.value)}><option value="">Choose outlet</option>{outlets.map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.name)}</option>)}</select></label><label>Reference (optional)<input value={reservation.reference} maxLength={60} disabled={saving} onChange={e=>setReservation({...reservation,reference:e.target.value})} placeholder="Generated when empty"/></label><label>Guest name<input value={reservation.guest_name} maxLength={180} disabled={saving} onChange={e=>setReservation({...reservation,guest_name:e.target.value})}/></label><label>Phone<input value={reservation.guest_phone} maxLength={30} disabled={saving} onChange={e=>setReservation({...reservation,guest_phone:e.target.value})}/></label><label>Booked for<input type="datetime-local" value={reservation.booked_for} disabled={saving} onChange={e=>setReservation({...reservation,booked_for:e.target.value})}/></label><label>Party size<input type="number" min="1" max="255" value={reservation.party_size} disabled={saving} onChange={e=>setReservation({...reservation,party_size:e.target.value})}/></label><label>Table<select value={reservation.table} disabled={saving} onChange={e=>setReservation({...reservation,table:e.target.value})}><option value="">Allocate later</option>{selectedTables.map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.code)} · {val(row.seats)} seats</option>)}</select></label><label>Member<select value={reservation.membership} disabled={saving} onChange={e=>setReservation({...reservation,membership:e.target.value})}><option value="">Walk-in guest</option>{memberships.filter(row=>row.is_active!==false).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.membership_number)} · {val(row.name)}</option>)}</select></label><label className="hs-pos-reservation-note">Notes<textarea rows={2} value={reservation.notes} disabled={saving} onChange={e=>setReservation({...reservation,notes:e.target.value})}/></label><button className="hs-button hs-button-primary" disabled={saving||!outlet||!reservation.guest_name.trim()||!reservation.booked_for}>Save reservation</button>
+    </form><div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Reference</th><th>Guest</th><th>Booked for</th><th>Table</th><th>Party</th><th>Status</th></tr></thead><tbody>{reservations.filter(row=>!outlet||val(row.outlet)===outlet).map(row=><tr key={val(row.id)}><td><strong>{val(row.reference)}</strong></td><td>{val(row.guest_name)}</td><td>{val(row.booked_for).replace('T',' ')}</td><td>{val(row.table_code)||'Unallocated'}</td><td>{val(row.party_size)}</td><td><span className="hs-pill">{val(row.status).replace('_',' ')}</span></td></tr>)}</tbody></table></div></section>
+  </div>
+}
+
+export function KitchenDisplayWorkspace() {
+  const app = useApp()
+  const [tickets, setTickets] = useState<Row[]>([])
+  const [password, setPassword] = useState('')
+  const [verified, setVerified] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  const load = useCallback(async () => {
+    setBusy(true);setError('')
+    try {setTickets(await readBackendRecords('hospitality-kitchen-tickets'))} catch(e) {setError(errorMessage(e))} finally {setBusy(false)}
+  }, [])
+  useEffect(() => {if (verified) void load()}, [verified, load])
+  const unlock = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();setBusy(true);setError('')
+    try {await createBackendRecord('hospitality-kitchen-tickets/verify-access',{password});setPassword('');setVerified(true);setSuccess('Kitchen Display System unlocked for this browser session.')} catch(e) {setError(errorMessage(e))} finally {setBusy(false)}
+  }
+  const progress = async (id: string, action: 'seen'|'start'|'ready') => {
+    setBusy(true);setError('');setSuccess('')
+    try {await runBackendAction('hospitality-kitchen-tickets',id,action);setSuccess('KOT progress updated.');await load()} catch(e) {setError(errorMessage(e))} finally {setBusy(false)}
+  }
+  const groups: Array<[string,string]> = [['new','New'],['seen','Seen'],['processing','Processing'],['ready','Ready']]
+  return <div className="hs-workspace hs-kitchen-workspace">
+    <PageHeader eyebrow="Food & beverage · Chef station" title="Kitchen Display System" subtitle="Chef-controlled KOT queue. New, Seen, Processing and Ready are visible back in the POS order." refresh={()=>void load()} busy={busy}/>
+    <Notice message={error}/><Notice message={success} kind="success"/>
+    {!verified ? <section className="hs-panel hs-kitchen-unlock"><div className="hs-panel-head"><h2>Enter chef password</h2><span>Uses the signed-in chef account; no password is stored by the POS.</span></div><form className="hs-panel-body hs-booking-form" onSubmit={e=>void unlock(e)}><label>Account password<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} /></label><button className="hs-button hs-button-primary" disabled={busy||!password}>Access kitchen queue</button></form></section>
+    : <div className="hs-kitchen-columns">{groups.map(([status,label]) => <section className="hs-kitchen-column" key={status}><header><h2>{label}</h2><span>{tickets.filter(ticket=>val(ticket.status)===status).length}</span></header><div>{tickets.filter(ticket=>val(ticket.status)===status).map(ticket=>{const lines=Array.isArray(ticket.lines)?ticket.lines as Row[]:[];const action=status==='new'?'seen':status==='seen'?'start':status==='processing'?'ready':'';return <article className={`hs-kot-card hs-kot-${status}`} key={val(ticket.id)}><div className="hs-kot-card-head"><strong>{val(ticket.ticket_number)}</strong><span>{val(ticket.table_reference)||'Walk-in'}</span></div><p>{val(ticket.outlet)} · Check {val(ticket.check_reference)}</p><ul>{lines.map(line=><li key={val(line.id)}><strong>{val(line.quantity)}×</strong> {val(line.item_name_snapshot)}{line.order_note&&<small>{val(line.order_note)}</small>}</li>)}</ul><footer><small>Sent {val(ticket.created_at).replace('T',' ').slice(0,16)}</small>{action&&<button className="hs-button hs-button-primary" disabled={busy} onClick={()=>void progress(val(ticket.id),action as 'seen'|'start'|'ready')}>{action==='seen'?'Mark seen':action==='start'?'Start preparation':'Mark ready'}</button>}</footer></article>})}{!tickets.some(ticket=>val(ticket.status)===status)&&<p className="hs-kitchen-empty">No {label.toLowerCase()} KOTs.</p>}</div></section>)}</div>}
   </div>
 }

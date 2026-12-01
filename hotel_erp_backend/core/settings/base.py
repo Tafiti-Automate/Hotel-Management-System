@@ -190,6 +190,7 @@ REST_FRAMEWORK = {
         "login": os.environ.get("LOGIN_THROTTLE_RATE", "10/min"),
         "password_reset_request": "5/hour",
         "password_reset_confirm": "10/hour",
+        "kitchen_password": "5/min",
     },
 }
 

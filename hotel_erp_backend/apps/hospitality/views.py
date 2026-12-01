@@ -9,17 +9,26 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
-from apps.hospitality.models import CashierSession, GuestFolio, POSCheck, POSOrderLine, PropertyGuest, Reservation, Room, RoomType
+from apps.hospitality.models import (
+    CashierSession, GuestFolio, KitchenOrderTicket, POSCheck, POSMembership,
+    POSOrderLine, POSReservation, POSTable, PropertyGuest, Reservation, Room, RoomType,
+)
 from apps.hospitality.serializers import (
-    CashierSessionSerializer, GuestFolioSerializer, POSCheckSerializer, POSOrderLineSerializer, PropertyGuestSerializer, ReservationSerializer, RoomSerializer, RoomTypeSerializer,
+    CashierSessionSerializer, GuestFolioSerializer, KitchenOrderTicketSerializer,
+    POSCheckSerializer, POSMembershipSerializer, POSOrderLineSerializer, POSReservationSerializer,
+    POSTableSerializer, PropertyGuestSerializer, ReservationSerializer, RoomSerializer, RoomTypeSerializer,
 )
 from apps.hospitality.services import (
-    add_pos_line, assigned_employee, change_room_condition, close_cashier_session, move_reservation_room, open_cashier_session, open_guest_folio, register_property_guest, require_outlet, require_property, room_availability, save_reservation, transition_reservation, void_pos_order_line,
+    add_pos_line, assigned_employee, change_room_condition, close_cashier_session, dispatch_kitchen_order_ticket,
+    move_reservation_room, open_cashier_session, open_guest_folio, register_pos_member,
+    register_property_guest, require_outlet, require_property, room_availability, save_reservation,
+    transition_kitchen_order_ticket, transition_reservation, void_pos_order_line,
 )
 from apps.materials_control.models import OutletAssignment, Recipe
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from core.permissions.roles import HotelDjangoModelPermissions
+from rest_framework.throttling import UserRateThrottle
 
 
 class PropertyGuestViewSet(viewsets.ReadOnlyModelViewSet):
@@ -327,11 +336,203 @@ class ReservationViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
         return Response(RoomSerializer(rows, many=True).data)
 
 
+class POSOutletScopedMixin(PropertyScopedMixin):
+    """Limit POS operational records to active employee outlet assignments."""
+
+    def assigned_outlet_ids(self):
+        employee = assigned_employee(self.request.user)
+        return OutletAssignment.objects.filter(
+            employee=employee, is_active=True, outlet__is_active=True,
+            outlet__branch_id=employee.branch_id,
+        ).values_list("outlet_id", flat=True)
+
+
+class POSTableViewSet(POSOutletScopedMixin, viewsets.ModelViewSet):
+    queryset = POSTable.objects.select_related("branch", "outlet")
+    serializer_class = POSTableSerializer
+    http_method_names = ("get", "post", "patch", "head", "options")
+    filterset_fields = ("outlet", "is_active")
+
+    def get_queryset(self):
+        return super().get_queryset().filter(outlet_id__in=self.assigned_outlet_ids())
+
+    def _require_manager(self):
+        if not self.request.user.groups.filter(name__in=("Bar Supervisor", "F&B Manager")).exists():
+            raise PermissionDenied("POS table configuration is restricted to Bar Supervisor and F&B Manager.")
+
+    def _save(self, instance, serializer):
+        employee = require_property(self.request.user, serializer.validated_data.get("branch", instance.branch).pk)
+        outlet = serializer.validated_data.get("outlet", instance.outlet)
+        require_outlet(employee, outlet)
+        for field, value in serializer.validated_data.items():
+            setattr(instance, field, value)
+        try:
+            instance.full_clean()
+        except DjangoValidationError as error:
+            raise ValidationError(getattr(error, "message_dict", None) or error.messages)
+        instance.save()
+        serializer.instance = instance
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        self._require_manager()
+        self._save(POSTable(created_by=self.request.user), serializer)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        self._require_manager()
+        current = self.get_object()
+        if "branch" in serializer.validated_data and serializer.validated_data["branch"].pk != current.branch_id:
+            raise ValidationError({"branch": "Existing POS tables cannot move between properties."})
+        if "outlet" in serializer.validated_data and serializer.validated_data["outlet"].pk != current.outlet_id and current.pos_checks.exists():
+            raise ValidationError({"outlet": "A POS table with check history cannot move to another outlet."})
+        self._save(current, serializer)
+
+    @action(detail=False, methods=("get",), url_path="availability")
+    def availability(self, request):
+        rows = self.get_queryset()
+        outlet = request.query_params.get("outlet")
+        if outlet:
+            rows = rows.filter(outlet_id=outlet)
+        open_checks = {
+            str(row.table_id): {"id": str(row.pk), "reference": row.reference}
+            for row in POSCheck.objects.filter(table__in=rows, status=POSCheck.STATUS_OPEN).only("id", "table_id", "reference")
+        }
+        payload = []
+        for table in rows:
+            value = POSTableSerializer(table).data
+            value["open_check"] = open_checks.get(str(table.pk))
+            value["state"] = "occupied" if value["open_check"] else "available"
+            payload.append(value)
+        return Response(payload)
+
+
+class POSMembershipViewSet(PropertyScopedMixin, viewsets.ReadOnlyModelViewSet):
+    queryset = POSMembership.objects.select_related("branch", "customer")
+    serializer_class = POSMembershipSerializer
+    http_method_names = ("get", "post", "head", "options")
+    filterset_fields = ("is_active",)
+
+    def get_queryset(self):
+        rows = super().get_queryset()
+        term = self.request.query_params.get("q", "").strip()
+        if term:
+            from django.db.models import Q
+            rows = rows.filter(
+                Q(membership_number__icontains=term) | Q(customer__name__icontains=term) | Q(customer__phone__icontains=term)
+            )
+        return rows
+
+    @action(detail=False, methods=("post",), url_path="register")
+    def register(self, request):
+        if not request.user.has_perm("hospitality.add_posmembership"):
+            raise PermissionDenied("POS membership registration permission is required.")
+        from rest_framework import serializers as drf_serializers
+
+        class Input(drf_serializers.Serializer):
+            name = drf_serializers.CharField(max_length=200)
+            phone = drf_serializers.CharField(max_length=30, required=False, allow_blank=True)
+            email = drf_serializers.EmailField(required=False, allow_blank=True)
+            membership_number = drf_serializers.CharField(max_length=40)
+            notes = drf_serializers.CharField(max_length=250, required=False, allow_blank=True)
+
+        form = Input(data=request.data)
+        form.is_valid(raise_exception=True)
+        member = register_pos_member(request.user, **form.validated_data)
+        return Response(self.get_serializer(member).data, status=status.HTTP_201_CREATED)
+
+
+class POSReservationViewSet(POSOutletScopedMixin, viewsets.ModelViewSet):
+    queryset = POSReservation.objects.select_related("branch", "outlet", "table", "membership", "created_by_employee")
+    serializer_class = POSReservationSerializer
+    http_method_names = ("get", "post", "patch", "head", "options")
+    filterset_fields = ("outlet", "table", "status", "booked_for")
+
+    def get_queryset(self):
+        return super().get_queryset().filter(outlet_id__in=self.assigned_outlet_ids())
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        values = serializer.validated_data
+        employee = require_property(self.request.user, values["branch"].pk)
+        require_outlet(employee, values["outlet"])
+        if values.get("status", POSReservation.STATUS_RESERVED) != POSReservation.STATUS_RESERVED:
+            raise ValidationError({"status": "New POS reservations must start as reserved."})
+        reservation = POSReservation(created_by_employee=employee, created_by=self.request.user, **values)
+        try:
+            reservation.full_clean()
+        except DjangoValidationError as error:
+            raise ValidationError(getattr(error, "message_dict", None) or error.messages)
+        reservation.save()
+        serializer.instance = reservation
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        current = self.get_object()
+        employee = require_property(self.request.user, current.branch_id)
+        require_outlet(employee, current.outlet)
+        if "branch" in serializer.validated_data and serializer.validated_data["branch"].pk != current.branch_id:
+            raise ValidationError({"branch": "A POS reservation cannot move between properties."})
+        for field, value in serializer.validated_data.items():
+            setattr(current, field, value)
+        try:
+            current.full_clean()
+        except DjangoValidationError as error:
+            raise ValidationError(getattr(error, "message_dict", None) or error.messages)
+        current.save()
+        serializer.instance = current
+
+
+class KitchenPasswordThrottle(UserRateThrottle):
+    scope = "kitchen_password"
+
+
+class KitchenOrderTicketViewSet(POSOutletScopedMixin, viewsets.ReadOnlyModelViewSet):
+    queryset = KitchenOrderTicket.objects.select_related(
+        "branch", "outlet", "pos_check__table", "sent_by__user", "status_changed_by__user",
+    ).prefetch_related("lines__pos_order_line")
+    serializer_class = KitchenOrderTicketSerializer
+    http_method_names = ("get", "post", "head", "options")
+    filterset_fields = ("outlet", "pos_check", "status")
+
+    def get_queryset(self):
+        return super().get_queryset().filter(outlet_id__in=self.assigned_outlet_ids())
+
+    def _require_chef(self, request):
+        if not request.user.groups.filter(name="Chef").exists():
+            raise PermissionDenied("Chef access is required for the Kitchen Display System.")
+
+    @action(detail=False, methods=("post",), url_path="verify-access", throttle_classes=(KitchenPasswordThrottle,))
+    def verify_access(self, request):
+        self._require_chef(request)
+        password = str(request.data.get("password", ""))
+        if not password or not request.user.check_password(password):
+            raise PermissionDenied("Kitchen access could not be verified.")
+        return Response({"verified": True})
+
+    def _transition(self, request, pk, operation):
+        self._require_chef(request)
+        ticket = transition_kitchen_order_ticket(request.user, self.get_object(), operation)
+        return Response(self.get_serializer(ticket).data)
+
+    @action(detail=True, methods=("post",), url_path="seen")
+    def seen(self, request, pk=None):
+        return self._transition(request, pk, "seen")
+
+    @action(detail=True, methods=("post",), url_path="start")
+    def start(self, request, pk=None):
+        return self._transition(request, pk, "start")
+
+    @action(detail=True, methods=("post",), url_path="ready")
+    def ready(self, request, pk=None):
+        return self._transition(request, pk, "ready")
+
+
 class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
-    queryset = POSCheck.objects.select_related("branch", "outlet", "reservation")
+    queryset = POSCheck.objects.select_related("branch", "outlet", "table", "membership", "pos_reservation", "reservation")
     serializer_class = POSCheckSerializer
     http_method_names = ("get", "post", "head", "options")
-    filterset_fields = ("outlet", "status")
+    filterset_fields = ("outlet", "table", "membership", "pos_reservation", "status")
 
     def get_queryset(self):
         employee = assigned_employee(self.request.user)
@@ -378,8 +579,24 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
         reference = str(request.data.get('client_reference', '')).strip()
         if not reference or len(reference) > 80:
             raise ValidationError({'client_reference': 'Unique request reference (max 80 characters) required.'})
-        line = add_pos_line(request.user, check, recipe, quantity, reference)
+        line = add_pos_line(request.user, check, recipe, quantity, reference, request.data.get("order_note", ""))
         return Response(POSOrderLineSerializer(line).data, status=201)
+
+    @action(detail=True, methods=("post",), url_path="send-kot")
+    def send_kot(self, request, pk=None):
+        ticket = dispatch_kitchen_order_ticket(request.user, self.get_object())
+        ticket = KitchenOrderTicket.objects.select_related(
+            "pos_check__table", "sent_by__user", "status_changed_by__user",
+        ).prefetch_related("lines__pos_order_line").get(pk=ticket.pk)
+        return Response(KitchenOrderTicketSerializer(ticket).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=("get",), url_path="kitchen-tickets")
+    def kitchen_tickets(self, request, pk=None):
+        check = self.get_object()
+        rows = KitchenOrderTicket.objects.filter(pos_check=check).select_related(
+            "pos_check__table", "sent_by__user", "status_changed_by__user",
+        ).prefetch_related("lines__pos_order_line")
+        return Response(KitchenOrderTicketSerializer(rows, many=True).data)
 
     @action(detail=False, methods=("get",), url_path="outlets")
     def outlets(self, request):
@@ -404,10 +621,19 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
                 "reservation": "Room charges are disabled until guest folio settlement controls are available.",
             })
         with transaction.atomic():
+            table = payload.get("table")
+            if table and not payload.get("table_reference"):
+                payload["table_reference"] = table.code
+            reservation = payload.get("pos_reservation")
+            if reservation and reservation.status not in (POSReservation.STATUS_RESERVED, POSReservation.STATUS_SEATED):
+                raise ValidationError({"pos_reservation": "Only a reserved or seated restaurant reservation can open a POS check."})
             check = POSCheck(**payload, opened_by=employee, created_by=self.request.user)
             try:
                 check.full_clean()
             except DjangoValidationError as error:
                 raise ValidationError(getattr(error, "message_dict", None) or error.messages)
             check.save()
+            if reservation and reservation.status == POSReservation.STATUS_RESERVED:
+                reservation.status = POSReservation.STATUS_SEATED
+                reservation.save(update_fields=("status", "updated_at"))
         serializer.instance = check

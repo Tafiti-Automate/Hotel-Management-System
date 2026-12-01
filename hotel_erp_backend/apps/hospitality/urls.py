@@ -2,7 +2,9 @@ from django.urls import path
 from rest_framework.routers import DefaultRouter
 
 from apps.hospitality.views import (
-    CashierSessionViewSet, GuestFolioViewSet, GuestRegistrationView, POSCheckViewSet, PropertyGuestViewSet, ReservationViewSet, RoomTypeViewSet, RoomViewSet,
+    CashierSessionViewSet, GuestFolioViewSet, GuestRegistrationView, KitchenOrderTicketViewSet,
+    POSCheckViewSet, POSMembershipViewSet, POSReservationViewSet, POSTableViewSet,
+    PropertyGuestViewSet, ReservationViewSet, RoomTypeViewSet, RoomViewSet,
 )
 
 router = DefaultRouter()
@@ -12,6 +14,10 @@ router.register('hospitality-cashier-sessions', CashierSessionViewSet, basename=
 router.register("hospitality-room-types", RoomTypeViewSet, basename="hospitality-room-type")
 router.register("hospitality-rooms", RoomViewSet, basename="hospitality-room")
 router.register("hospitality-reservations", ReservationViewSet, basename="hospitality-reservation")
+router.register("hospitality-pos-tables", POSTableViewSet, basename="hospitality-pos-table")
+router.register("hospitality-pos-memberships", POSMembershipViewSet, basename="hospitality-pos-membership")
+router.register("hospitality-pos-reservations", POSReservationViewSet, basename="hospitality-pos-reservation")
 router.register("hospitality-pos-checks", POSCheckViewSet, basename="hospitality-pos-check")
+router.register("hospitality-kitchen-tickets", KitchenOrderTicketViewSet, basename="hospitality-kitchen-ticket")
 
 urlpatterns = [path('hospitality-guests/register/', GuestRegistrationView.as_view(), name='hospitality-guest-register')] + router.urls

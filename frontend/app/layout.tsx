@@ -23,6 +23,7 @@ import '../src/mc-enterprise.css'
 /* UI V3 production layer. These are shared application assets, not route-local styles. */
 import '../src/reports-production.css'
 import '../src/report-view-production.css'
+import '../src/financial-reports.css'
 import '../src/ui-v3.css'
 import '../src/ui-v3-runtime-fixes.css'
 /* The approved corporate shell is the final visual override. */

@@ -1,6 +1,6 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
-from .financial_reports import FinancialStatements, FinancialAccounts, FinancialJournals, FinancialJournalAction, FinancialAssets, FinancialAssetDepreciation, FinancialReconciliations, FinancialReconciliationConfirm
+from .financial_reports import FinancialStatements, FinancialAccounts, FinancialJournals, FinancialJournalAction, FinancialAssets, FinancialAssetDepreciation, FinancialPOSReports, FinancialReconciliations, FinancialReconciliationConfirm
 
 from apps.finance.views import (
     BankAccountViewSet,
@@ -38,6 +38,7 @@ urlpatterns = router.urls + [
     path('financial-reports/assets/', FinancialAssets.as_view()),
     path('financial-reports/assets/<uuid:asset_id>/depreciation/', FinancialAssetDepreciation.as_view()),
     path('financial-reports/statements/', FinancialStatements.as_view()),
+    path('financial-reports/pos-reports/', FinancialPOSReports.as_view()),
     path('financial-reports/accounts/', FinancialAccounts.as_view()),
     path('financial-reports/journals/', FinancialJournals.as_view()),
     path('financial-reports/journals/<uuid:journal_id>/<str:action>/', FinancialJournalAction.as_view()),

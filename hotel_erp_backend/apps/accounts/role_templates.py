@@ -271,24 +271,32 @@ HOSPITALITY_ROLE_SPECS = {
         "view": {"hospitality": ["room", "roomtype"], "departments": ["branch"]},
     },
     "Bartender": {
-        "crud": {"hospitality": ["poscheck", "posorderline"]},
-        "view": {"inventory": ["item"], "departments": ["branch"]},
+        "crud": {"hospitality": ["poscheck", "posorderline", "posmembership", "posreservation"]},
+        "add": {"hospitality": ["kitchenorderticket"]},
+        "view": {"inventory": ["item"], "departments": ["branch"], "hospitality": ["postable", "kitchenorderticket", "kitchenorderticketline"]},
     },
     "Waiter": {
-        "crud": {"hospitality": ["poscheck", "posorderline"]},
-        "view": {"departments": ["branch"]},
+        "crud": {"hospitality": ["poscheck", "posorderline", "posmembership", "posreservation"]},
+        "add": {"hospitality": ["kitchenorderticket"]},
+        "view": {"departments": ["branch"], "hospitality": ["postable", "kitchenorderticket", "kitchenorderticketline"]},
     },
     "Cashier": {
         "crud": {"hospitality": ["cashiersession"]},
         "change": {"hospitality": ["poscheck"]},
-        "view": {"hospitality": ["reservation", "posorderline"], "departments": ["branch"]},
+        "view": {"hospitality": ["reservation", "posorderline", "postable", "posmembership", "posreservation", "kitchenorderticket", "kitchenorderticketline"], "departments": ["branch"]},
     },
     "Bar Supervisor": {
-        "crud": {"hospitality": ["poscheck", "posorderline"]},
-        "view": {"hospitality": ["reservation", "cashiersession"], "departments": ["branch"]},
+        "crud": {"hospitality": ["poscheck", "posorderline", "postable", "posmembership", "posreservation"]},
+        "add": {"hospitality": ["kitchenorderticket"]},
+        "view": {"hospitality": ["reservation", "cashiersession", "kitchenorderticket", "kitchenorderticketline"], "departments": ["branch"]},
     },
     "F&B Manager": {
-        "view": {"hospitality": ["poscheck", "cashiersession"], "materials_control": ["recipe", "posimportbatch"], "departments": ["branch"]},
+        "crud": {"hospitality": ["postable", "posmembership", "posreservation"]},
+        "view": {"hospitality": ["poscheck", "posorderline", "cashiersession", "kitchenorderticket", "kitchenorderticketline"], "materials_control": ["recipe", "posimportbatch"], "departments": ["branch"]},
+    },
+    "Chef": {
+        "change": {"hospitality": ["kitchenorderticket"]},
+        "view": {"hospitality": ["poscheck", "posorderline", "postable", "kitchenorderticket", "kitchenorderticketline"], "departments": ["branch"]},
     },
 }
 

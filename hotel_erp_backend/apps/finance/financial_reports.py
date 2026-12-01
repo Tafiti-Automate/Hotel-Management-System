@@ -1,4 +1,6 @@
 """Restricted ledger workspace. No operational posting or invented opening balances."""
+from decimal import Decimal
+
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 from rest_framework.permissions import BasePermission
@@ -112,6 +114,98 @@ class FinancialStatements(FinancialBase):
         data.is_valid(raise_exception=True)
         result = checked(posted_statements, **scope, **data.validated_data)
         return Response(report_rows(result))
+
+
+class FinancialPOSReports(FinancialBase):
+    """Finance-visible operational POS evidence, deliberately not a revenue ledger.
+
+    POS settlement and source-to-GL posting are not part of this endpoint.  It
+    reports the current order and KOT evidence so Finance can reconcile it to
+    independently posted cash, receivables and revenue entries.
+    """
+
+    REPORT_TYPES = {"summary", "detailed", "kot"}
+
+    def get(self, request):
+        scope = self.scope(request)
+        dates = DateInput(data=request.query_params)
+        dates.is_valid(raise_exception=True)
+        report_type = request.query_params.get("type", "summary")
+        if report_type not in self.REPORT_TYPES:
+            raise ValidationError({"type": "Choose summary, detailed or kot."})
+
+        from apps.hospitality.models import KitchenOrderTicket, POSCheck, POSOrderLine
+
+        start, end, branch_id = dates.validated_data["start"], dates.validated_data["end"], scope["branch_id"]
+        checks = POSCheck.objects.filter(
+            branch_id=branch_id, created_at__date__range=(start, end),
+        ).select_related("outlet", "table", "membership__customer")
+
+        if report_type == "detailed":
+            rows = POSOrderLine.objects.filter(pos_check__in=checks).select_related(
+                "pos_check__outlet", "pos_check__table", "pos_check__membership__customer", "kitchen_ticket",
+            ).order_by("created_at")
+            return Response([{
+                "order_time": line.created_at.isoformat(),
+                "check": line.pos_check.reference,
+                "outlet": line.pos_check.outlet.name,
+                "table": line.pos_check.table.code if line.pos_check.table_id else line.pos_check.table_reference or "Walk-in",
+                "member": line.pos_check.membership.membership_number if line.pos_check.membership_id else "",
+                "item": line.item_name_snapshot,
+                "quantity": str(line.quantity),
+                "unit_price": str(line.unit_price_snapshot),
+                "line_total": str(line.line_total),
+                "kitchen_ticket": line.kitchen_ticket.ticket_number if line.kitchen_ticket_id else "Not sent",
+                "kot_status": line.kitchen_ticket.status if line.kitchen_ticket_id else "",
+                "line_status": "voided" if line.voided_at else "active",
+                "kitchen_note": line.order_note,
+            } for line in rows])
+
+        if report_type == "kot":
+            tickets = KitchenOrderTicket.objects.filter(
+                branch_id=branch_id, created_at__date__range=(start, end),
+            ).select_related("outlet", "pos_check__table", "sent_by__user").prefetch_related("lines")
+            return Response([{
+                "sent_at": ticket.created_at.isoformat(),
+                "ticket": ticket.ticket_number,
+                "check": ticket.pos_check.reference,
+                "outlet": ticket.outlet.name,
+                "table": ticket.pos_check.table.code if ticket.pos_check.table_id else ticket.pos_check.table_reference or "Walk-in",
+                "status": ticket.status,
+                "items": len(ticket.lines.all()),
+                "quantity": str(sum((line.quantity for line in ticket.lines.all()), Decimal("0"))),
+                "sent_by": ticket.sent_by.user.get_full_name().strip() or ticket.sent_by.user.username,
+                "seen_at": ticket.seen_at.isoformat() if ticket.seen_at else "",
+                "processing_at": ticket.processing_at.isoformat() if ticket.processing_at else "",
+                "ready_at": ticket.ready_at.isoformat() if ticket.ready_at else "",
+            } for ticket in tickets])
+
+        aggregates = {}
+        for check in checks:
+            entry = aggregates.setdefault(check.outlet.name, {
+                "outlet": check.outlet.name, "checks_opened": 0, "open_checks": 0,
+                "order_lines": 0, "draft_order_value": Decimal("0"), "voided_value": Decimal("0"),
+                "kots_sent": 0, "kots_ready": 0,
+            })
+            entry["checks_opened"] += 1
+            entry["open_checks"] += int(check.status == POSCheck.STATUS_OPEN)
+        for line in POSOrderLine.objects.filter(pos_check__in=checks).select_related("pos_check__outlet"):
+            entry = aggregates[line.pos_check.outlet.name]
+            entry["order_lines"] += 1
+            if line.voided_at:
+                entry["voided_value"] += line.line_total
+            else:
+                entry["draft_order_value"] += line.line_total
+        for ticket in KitchenOrderTicket.objects.filter(pos_check__in=checks).select_related("outlet"):
+            entry = aggregates[ticket.outlet.name]
+            entry["kots_sent"] += 1
+            entry["kots_ready"] += int(ticket.status == KitchenOrderTicket.STATUS_READY)
+        return Response([{
+            **row,
+            "draft_order_value": str(row["draft_order_value"]),
+            "voided_value": str(row["voided_value"]),
+            "report_note": "Operational POS evidence only; reconcile to posted revenue, cash and receivables before financial reporting.",
+        } for row in sorted(aggregates.values(), key=lambda value: value["outlet"])])
 
 
 class FinancialAccounts(FinancialBase):
