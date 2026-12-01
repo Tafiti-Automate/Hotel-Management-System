@@ -95,7 +95,7 @@ def register_property_guest(user, name, phone="", email=""):
     return registration
 
 
-def add_pos_line(user, check, recipe, quantity, client_reference):
+def add_pos_line(user, check, recipe, quantity, client_reference, order_note=""):
     """One-time draft addition, price snapshotted from published outlet recipe."""
     from decimal import Decimal
     from django.db import IntegrityError
@@ -126,10 +126,13 @@ def add_pos_line(user, check, recipe, quantity, client_reference):
             raise ValidationError({"recipe": "Select a published, priced menu item in this outlet."})
         unit = active.selling_price
         total = (quantity * unit).quantize(Decimal("0.01"))
+        note = str(order_note or "").strip()
+        if len(note) > 250:
+            raise ValidationError({"order_note": "Kitchen note must be 250 characters or fewer."})
         line = POSOrderLine(
             pos_check=locked, recipe=active, client_reference=client_reference,
             item_name_snapshot=active.name, quantity=quantity,
-            unit_price_snapshot=unit, line_total=total,
+            unit_price_snapshot=unit, line_total=total, order_note=note,
             entered_by=employee, created_by=user,
         )
         try:
@@ -138,6 +141,103 @@ def add_pos_line(user, check, recipe, quantity, client_reference):
             raise ValidationError(getattr(error, "message_dict", None) or error.messages)
         line.save()
         return line
+
+
+def register_pos_member(user, *, name, phone, email, membership_number, notes=""):
+    """Register a POS member without exposing the global customer directory."""
+    from apps.customers.models import Customer
+    from apps.hospitality.models import POSMembership
+
+    employee = assigned_employee(user)
+    name = str(name or "").strip()
+    membership_number = str(membership_number or "").strip().upper()
+    if not name:
+        raise ValidationError({"name": "Member name is required."})
+    if not membership_number:
+        raise ValidationError({"membership_number": "Membership number is required."})
+    with transaction.atomic():
+        if POSMembership.objects.filter(membership_number=membership_number).exists():
+            raise ValidationError({"membership_number": "This membership number is already in use."})
+        customer = Customer.objects.create(
+            name=name, phone=str(phone or "").strip(), email=str(email or "").strip(), created_by=user,
+        )
+        membership = POSMembership(
+            branch_id=employee.branch_id, customer=customer,
+            membership_number=membership_number, notes=str(notes or "").strip(), created_by=user,
+        )
+        try:
+            membership.full_clean()
+        except DjangoValidationError as error:
+            raise ValidationError(getattr(error, "message_dict", None) or error.messages)
+        membership.save()
+        return membership
+
+
+def dispatch_kitchen_order_ticket(user, check):
+    """Send only unsent, non-void POS lines to the kitchen as an immutable KOT."""
+    from apps.hospitality.models import KitchenOrderTicket, KitchenOrderTicketLine, POSCheck, POSOrderLine
+
+    employee = require_property(user, check.branch_id)
+    require_outlet(employee, check.outlet)
+    if not user.has_perm("hospitality.add_kitchenorderticket"):
+        raise PermissionDenied("This role cannot send Kitchen Order Tickets.")
+    with transaction.atomic():
+        Branch.objects.select_for_update().get(pk=check.branch_id)
+        locked = POSCheck.objects.select_for_update().get(pk=check.pk)
+        if locked.status != POSCheck.STATUS_OPEN:
+            raise ValidationError({"check": "Only open checks can send kitchen orders."})
+        unsent = list(POSOrderLine.objects.select_for_update().filter(
+            pos_check=locked, voided_at__isnull=True, kitchen_ticket__isnull=True,
+        ).order_by("created_at"))
+        if not unsent:
+            raise ValidationError({"detail": "There are no new order items to send to the kitchen."})
+        sequence = KitchenOrderTicket.objects.filter(pos_check=locked).count() + 1
+        ticket = KitchenOrderTicket(
+            branch_id=locked.branch_id, outlet=locked.outlet, pos_check=locked,
+            sequence=sequence, ticket_number=f"KOT-{locked.reference}-{sequence}",
+            sent_by=employee, created_by=user,
+        )
+        try:
+            ticket.full_clean()
+        except DjangoValidationError as error:
+            raise ValidationError(getattr(error, "message_dict", None) or error.messages)
+        ticket.save()
+        for line in unsent:
+            line.kitchen_ticket = ticket
+            line.save(update_fields=("kitchen_ticket", "updated_at"))
+            KitchenOrderTicketLine.objects.create(
+                ticket=ticket, pos_order_line=line, item_name_snapshot=line.item_name_snapshot,
+                quantity=line.quantity, order_note=line.order_note, created_by=user,
+            )
+        return ticket
+
+
+def transition_kitchen_order_ticket(user, ticket, operation):
+    """Chef-only, ordered KOT progression: New -> Seen -> Processing -> Ready."""
+    from django.utils import timezone
+    from apps.hospitality.models import KitchenOrderTicket
+
+    employee = require_property(user, ticket.branch_id)
+    require_outlet(employee, ticket.outlet)
+    if not user.groups.filter(name="Chef").exists() or not user.has_perm("hospitality.change_kitchenorderticket"):
+        raise PermissionDenied("Chef access is required to update Kitchen Order Ticket progress.")
+    states = {
+        "seen": (KitchenOrderTicket.STATUS_NEW, KitchenOrderTicket.STATUS_SEEN, "seen_at"),
+        "start": (KitchenOrderTicket.STATUS_SEEN, KitchenOrderTicket.STATUS_PROCESSING, "processing_at"),
+        "ready": (KitchenOrderTicket.STATUS_PROCESSING, KitchenOrderTicket.STATUS_READY, "ready_at"),
+    }
+    if operation not in states:
+        raise ValidationError({"operation": "Unsupported kitchen progress action."})
+    expected, target, timestamp_field = states[operation]
+    with transaction.atomic():
+        locked = KitchenOrderTicket.objects.select_for_update().get(pk=ticket.pk)
+        if locked.status != expected:
+            raise ValidationError({"status": f"This KOT must be {expected} before it can be marked {target}."})
+        locked.status = target
+        locked.status_changed_by = employee
+        setattr(locked, timestamp_field, timezone.now())
+        locked.save(update_fields=("status", "status_changed_by", timestamp_field, "updated_at"))
+        return locked
 
 
 def transition_reservation(user, reservation, operation):
@@ -200,6 +300,8 @@ def void_pos_order_line(user, pos_check, line_id, reason):
             raise ValidationError({"line": "Line does not belong to this check."})
         if line.voided_at:
             raise ValidationError({"line": "Line has already been voided."})
+        if line.kitchen_ticket_id:
+            raise ValidationError({"line": "A dispatched KOT line cannot be voided here. Use the kitchen cancellation workflow when it is approved."})
         line.voided_at = timezone.now()
         line.voided_by = employee
         line.void_reason = reason

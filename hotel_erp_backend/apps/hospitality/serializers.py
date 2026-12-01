@@ -1,7 +1,11 @@
 """Narrow operational serializers: no guest PII beyond the customer identifier."""
 from rest_framework import serializers
 
-from apps.hospitality.models import CashierSession, GuestFolio, POSCheck, POSOrderLine, PropertyGuest, Reservation, Room, RoomType
+from apps.hospitality.models import (
+    CashierSession, GuestFolio, KitchenOrderTicket, KitchenOrderTicketLine,
+    POSCheck, POSMembership, POSOrderLine, POSReservation, POSTable,
+    PropertyGuest, Reservation, Room, RoomType,
+)
 
 
 class RoomTypeSerializer(serializers.ModelSerializer):
@@ -53,7 +57,7 @@ class POSCheckSerializer(serializers.ModelSerializer):
     class Meta:
         model = POSCheck
         fields = (
-            "id", "reference", "branch", "outlet", "reservation",
+            "id", "reference", "branch", "outlet", "table", "membership", "pos_reservation", "reservation",
             "table_reference", "status", "opened_by", "notes", "created_at",
         )
         read_only_fields = ("id", "status", "opened_by", "created_at")
@@ -73,8 +77,78 @@ class PropertyGuestSerializer(serializers.ModelSerializer):
 class POSOrderLineSerializer(serializers.ModelSerializer):
     class Meta:
         model = POSOrderLine
-        fields = ("id", "pos_check", "recipe", "item_name_snapshot", "quantity", "unit_price_snapshot", "line_total", "voided_at", "void_reason", "created_at")
+        fields = (
+            "id", "pos_check", "recipe", "item_name_snapshot", "quantity", "unit_price_snapshot", "line_total",
+            "order_note", "kitchen_ticket", "voided_at", "void_reason", "created_at",
+        )
         read_only_fields = fields
+
+
+class POSTableSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = POSTable
+        fields = ("id", "branch", "outlet", "code", "name", "seats", "is_active", "sort_order", "created_at")
+        read_only_fields = ("id", "created_at")
+
+
+class POSMembershipSerializer(serializers.ModelSerializer):
+    name = serializers.CharField(source="customer.name", read_only=True)
+    phone = serializers.CharField(source="customer.phone", read_only=True)
+    email = serializers.EmailField(source="customer.email", read_only=True)
+
+    class Meta:
+        model = POSMembership
+        fields = (
+            "id", "branch", "customer", "name", "phone", "email", "membership_number",
+            "is_active", "notes", "created_at",
+        )
+        read_only_fields = fields
+
+
+class POSReservationSerializer(serializers.ModelSerializer):
+    table_code = serializers.CharField(source="table.code", read_only=True)
+    membership_number = serializers.CharField(source="membership.membership_number", read_only=True)
+
+    class Meta:
+        model = POSReservation
+        fields = (
+            "id", "branch", "outlet", "table", "table_code", "membership", "membership_number",
+            "reference", "guest_name", "guest_phone", "booked_for", "party_size", "status", "notes",
+            "created_by_employee", "created_at",
+        )
+        read_only_fields = ("id", "created_by_employee", "created_at")
+
+
+class KitchenOrderTicketLineSerializer(serializers.ModelSerializer):
+    voided_at = serializers.DateTimeField(source="pos_order_line.voided_at", read_only=True)
+
+    class Meta:
+        model = KitchenOrderTicketLine
+        fields = ("id", "pos_order_line", "item_name_snapshot", "quantity", "order_note", "voided_at")
+        read_only_fields = fields
+
+
+class KitchenOrderTicketSerializer(serializers.ModelSerializer):
+    lines = KitchenOrderTicketLineSerializer(many=True, read_only=True)
+    check_reference = serializers.CharField(source="pos_check.reference", read_only=True)
+    table_reference = serializers.SerializerMethodField()
+    sent_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = KitchenOrderTicket
+        fields = (
+            "id", "ticket_number", "sequence", "branch", "outlet", "pos_check", "check_reference",
+            "table_reference", "status", "sent_by", "sent_by_name", "status_changed_by",
+            "seen_at", "processing_at", "ready_at", "created_at", "lines",
+        )
+        read_only_fields = fields
+
+    def get_table_reference(self, obj):
+        return obj.pos_check.table.code if obj.pos_check.table_id else obj.pos_check.table_reference
+
+    def get_sent_by_name(self, obj):
+        user = getattr(obj.sent_by, "user", None)
+        return user.get_full_name().strip() or user.username if user else ""
 
 
 class GuestFolioSerializer(serializers.ModelSerializer):

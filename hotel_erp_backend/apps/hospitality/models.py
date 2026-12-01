@@ -121,6 +121,15 @@ class POSCheck(BaseModel):
     outlet = models.ForeignKey(
         "inventory.StoreLocation", on_delete=models.PROTECT, related_name="hospitality_pos_checks"
     )
+    table = models.ForeignKey(
+        "POSTable", on_delete=models.PROTECT, related_name="pos_checks", null=True, blank=True,
+    )
+    membership = models.ForeignKey(
+        "POSMembership", on_delete=models.PROTECT, related_name="pos_checks", null=True, blank=True,
+    )
+    pos_reservation = models.ForeignKey(
+        "POSReservation", on_delete=models.PROTECT, related_name="pos_checks", null=True, blank=True,
+    )
     reference = models.CharField(max_length=60, unique=True)
     reservation = models.ForeignKey(
         Reservation, on_delete=models.PROTECT, related_name="pos_checks", null=True, blank=True,
@@ -134,11 +143,29 @@ class POSCheck(BaseModel):
 
     class Meta(BaseModel.Meta):
         ordering = ("-created_at",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=("table",), condition=models.Q(status="open", table__isnull=False),
+                name="unique_open_pos_check_per_table",
+            ),
+        ]
 
     def clean(self):
         super().clean()
         if self.outlet_id and self.branch_id and self.outlet.branch_id != self.branch_id:
             raise ValidationError({"outlet": "POS outlet must belong to the selected property."})
+        if self.table_id and self.branch_id and self.table.branch_id != self.branch_id:
+            raise ValidationError({"table": "POS table belongs to a different property."})
+        if self.table_id and self.outlet_id and self.table.outlet_id != self.outlet_id:
+            raise ValidationError({"table": "POS table belongs to a different outlet."})
+        if self.membership_id and self.branch_id and self.membership.branch_id != self.branch_id:
+            raise ValidationError({"membership": "POS member belongs to a different property."})
+        if self.pos_reservation_id and self.branch_id and self.pos_reservation.branch_id != self.branch_id:
+            raise ValidationError({"pos_reservation": "POS reservation belongs to a different property."})
+        if self.pos_reservation_id and self.outlet_id and self.pos_reservation.outlet_id != self.outlet_id:
+            raise ValidationError({"pos_reservation": "POS reservation belongs to a different outlet."})
+        if self.pos_reservation_id and self.table_id and self.pos_reservation.table_id and self.pos_reservation.table_id != self.table_id:
+            raise ValidationError({"table": "Use the table allocated to the POS reservation."})
         if self.reservation_id and self.branch_id and self.reservation.branch_id != self.branch_id:
             raise ValidationError({"reservation": "Room charge may not cross property boundaries."})
         if self.opened_by_id and self.branch_id and self.opened_by.branch_id != self.branch_id:
@@ -158,6 +185,97 @@ class PropertyGuest(BaseModel):
         ordering = ("-created_at",)
 
 
+class POSTable(BaseModel):
+    """A physical restaurant or bar table assigned to one POS outlet."""
+
+    branch = models.ForeignKey("departments.Branch", on_delete=models.PROTECT, related_name="pos_tables")
+    outlet = models.ForeignKey("inventory.StoreLocation", on_delete=models.PROTECT, related_name="pos_tables")
+    code = models.CharField(max_length=30)
+    name = models.CharField(max_length=100, blank=True)
+    seats = models.PositiveSmallIntegerField(default=2)
+    is_active = models.BooleanField(default=True)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta(BaseModel.Meta):
+        ordering = ("outlet__name", "sort_order", "code")
+        constraints = [
+            models.UniqueConstraint(fields=("outlet", "code"), name="unique_pos_table_code_per_outlet"),
+        ]
+
+    def clean(self):
+        super().clean()
+        if not 1 <= self.seats <= 255:
+            raise ValidationError({"seats": "Table seats must be between 1 and 255."})
+        if self.outlet_id and self.branch_id and self.outlet.branch_id != self.branch_id:
+            raise ValidationError({"outlet": "POS table outlet must belong to the selected property."})
+        self.code = self.code.strip().upper()
+        self.name = self.name.strip()
+
+
+class POSMembership(BaseModel):
+    """Property-scoped membership for a shared customer record."""
+
+    branch = models.ForeignKey("departments.Branch", on_delete=models.PROTECT, related_name="pos_memberships")
+    customer = models.ForeignKey("customers.Customer", on_delete=models.PROTECT, related_name="pos_memberships")
+    membership_number = models.CharField(max_length=40, unique=True)
+    is_active = models.BooleanField(default=True)
+    notes = models.CharField(max_length=250, blank=True)
+
+    class Meta(BaseModel.Meta):
+        ordering = ("customer__name", "membership_number")
+        constraints = [
+            models.UniqueConstraint(fields=("branch", "customer"), name="unique_pos_membership_per_customer_property"),
+        ]
+
+    def clean(self):
+        super().clean()
+        self.membership_number = self.membership_number.strip().upper()
+        self.notes = self.notes.strip()
+
+
+class POSReservation(BaseModel):
+    """Restaurant table booking; deliberately separate from room reservations."""
+
+    STATUS_RESERVED = "reserved"
+    STATUS_SEATED = "seated"
+    STATUS_CANCELLED = "cancelled"
+    STATUS_NO_SHOW = "no_show"
+    STATUS_CHOICES = [
+        (STATUS_RESERVED, "Reserved"), (STATUS_SEATED, "Seated"),
+        (STATUS_CANCELLED, "Cancelled"), (STATUS_NO_SHOW, "No show"),
+    ]
+    branch = models.ForeignKey("departments.Branch", on_delete=models.PROTECT, related_name="pos_reservations")
+    outlet = models.ForeignKey("inventory.StoreLocation", on_delete=models.PROTECT, related_name="pos_reservations")
+    table = models.ForeignKey(POSTable, on_delete=models.PROTECT, related_name="reservations", null=True, blank=True)
+    membership = models.ForeignKey(POSMembership, on_delete=models.PROTECT, related_name="reservations", null=True, blank=True)
+    reference = models.CharField(max_length=60, unique=True)
+    guest_name = models.CharField(max_length=180)
+    guest_phone = models.CharField(max_length=30, blank=True)
+    booked_for = models.DateTimeField()
+    party_size = models.PositiveSmallIntegerField(default=1)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_RESERVED)
+    notes = models.TextField(blank=True)
+    created_by_employee = models.ForeignKey(
+        "employees.Employee", on_delete=models.PROTECT, related_name="created_pos_reservations",
+    )
+
+    class Meta(BaseModel.Meta):
+        ordering = ("booked_for", "reference")
+
+    def clean(self):
+        super().clean()
+        if not 1 <= self.party_size <= 255:
+            raise ValidationError({"party_size": "Party size must be between 1 and 255."})
+        if self.outlet_id and self.branch_id and self.outlet.branch_id != self.branch_id:
+            raise ValidationError({"outlet": "POS reservation outlet must belong to the selected property."})
+        if self.table_id and self.outlet_id and self.table.outlet_id != self.outlet_id:
+            raise ValidationError({"table": "Table belongs to a different outlet."})
+        if self.membership_id and self.branch_id and self.membership.branch_id != self.branch_id:
+            raise ValidationError({"membership": "Member belongs to a different property."})
+        if self.created_by_employee_id and self.branch_id and self.created_by_employee.branch_id != self.branch_id:
+            raise ValidationError({"created_by_employee": "Reservation creator belongs to a different property."})
+
+
 class POSOrderLine(BaseModel):
     """Draft POS sales line. No financial, folio or stock posting occurs here."""
     pos_check = models.ForeignKey(POSCheck, on_delete=models.PROTECT, related_name="order_lines")
@@ -167,6 +285,10 @@ class POSOrderLine(BaseModel):
     quantity = models.DecimalField(max_digits=14, decimal_places=4)
     unit_price_snapshot = models.DecimalField(max_digits=15, decimal_places=2)
     line_total = models.DecimalField(max_digits=17, decimal_places=2)
+    order_note = models.CharField(max_length=250, blank=True)
+    kitchen_ticket = models.ForeignKey(
+        "KitchenOrderTicket", on_delete=models.PROTECT, related_name="source_lines", null=True, blank=True,
+    )
     entered_by = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="entered_pos_lines")
     voided_at = models.DateTimeField(null=True, blank=True)
     voided_by = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="voided_pos_lines", null=True, blank=True)
@@ -184,6 +306,71 @@ class POSOrderLine(BaseModel):
             raise ValidationError({"quantity": "Order quantity must be positive."})
         if self.pos_check_id and self.recipe_id and self.recipe.outlet_id != self.pos_check.outlet_id:
             raise ValidationError({"recipe": "Menu item belongs to a different outlet."})
+        if self.kitchen_ticket_id and self.kitchen_ticket.pos_check_id != self.pos_check_id:
+            raise ValidationError({"kitchen_ticket": "Kitchen ticket must belong to this POS check."})
+
+
+class KitchenOrderTicket(BaseModel):
+    """Immutable KOT dispatch snapshot with chef-owned preparation status."""
+
+    STATUS_NEW = "new"
+    STATUS_SEEN = "seen"
+    STATUS_PROCESSING = "processing"
+    STATUS_READY = "ready"
+    STATUS_CHOICES = [
+        (STATUS_NEW, "New"), (STATUS_SEEN, "Seen"),
+        (STATUS_PROCESSING, "Processing"), (STATUS_READY, "Ready"),
+    ]
+    branch = models.ForeignKey("departments.Branch", on_delete=models.PROTECT, related_name="kitchen_order_tickets")
+    outlet = models.ForeignKey("inventory.StoreLocation", on_delete=models.PROTECT, related_name="kitchen_order_tickets")
+    pos_check = models.ForeignKey(POSCheck, on_delete=models.PROTECT, related_name="kitchen_tickets")
+    ticket_number = models.CharField(max_length=90, unique=True)
+    sequence = models.PositiveSmallIntegerField()
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_NEW)
+    sent_by = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="sent_kitchen_tickets")
+    status_changed_by = models.ForeignKey(
+        "employees.Employee", on_delete=models.PROTECT, related_name="updated_kitchen_tickets", null=True, blank=True,
+    )
+    seen_at = models.DateTimeField(null=True, blank=True)
+    processing_at = models.DateTimeField(null=True, blank=True)
+    ready_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta(BaseModel.Meta):
+        ordering = ("-created_at",)
+        constraints = [
+            models.UniqueConstraint(fields=("pos_check", "sequence"), name="unique_kot_sequence_per_check"),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.outlet_id and self.branch_id and self.outlet.branch_id != self.branch_id:
+            raise ValidationError({"outlet": "Kitchen ticket outlet belongs to a different property."})
+        if self.pos_check_id and self.branch_id and self.pos_check.branch_id != self.branch_id:
+            raise ValidationError({"pos_check": "Kitchen ticket check belongs to a different property."})
+        if self.pos_check_id and self.outlet_id and self.pos_check.outlet_id != self.outlet_id:
+            raise ValidationError({"pos_check": "Kitchen ticket check belongs to a different outlet."})
+        if self.sent_by_id and self.branch_id and self.sent_by.branch_id != self.branch_id:
+            raise ValidationError({"sent_by": "KOT sender belongs to a different property."})
+
+
+class KitchenOrderTicketLine(BaseModel):
+    """Ticket-line snapshot: later menu or draft-line changes cannot rewrite a KOT."""
+
+    ticket = models.ForeignKey(KitchenOrderTicket, on_delete=models.PROTECT, related_name="lines")
+    pos_order_line = models.OneToOneField(POSOrderLine, on_delete=models.PROTECT, related_name="kitchen_ticket_line")
+    item_name_snapshot = models.CharField(max_length=180)
+    quantity = models.DecimalField(max_digits=14, decimal_places=4)
+    order_note = models.CharField(max_length=250, blank=True)
+
+    class Meta(BaseModel.Meta):
+        ordering = ("created_at",)
+
+    def clean(self):
+        super().clean()
+        if self.quantity is not None and self.quantity <= 0:
+            raise ValidationError({"quantity": "KOT quantity must be positive."})
+        if self.ticket_id and self.pos_order_line_id and self.ticket.pos_check_id != self.pos_order_line.pos_check_id:
+            raise ValidationError({"pos_order_line": "KOT line must belong to the ticket's POS check."})
 
 
 class GuestFolio(BaseModel):
