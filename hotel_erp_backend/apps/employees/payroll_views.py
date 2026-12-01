@@ -184,7 +184,7 @@ class SalaryAdvanceViewSet(CreatedByModelMixin, ModelViewSet):
         return payroll_scope(super().get_queryset(), self.request.user, "employee__branch")
 
     def _require_hr(self):
-        require_role(self.request.user, HR_ROLES, "Only Human Resources may prepare salary advances.")
+        require_role(self.request.user, HR_ROLES, "Only Human Resources may prepare salary advances")
 
     def perform_create(self, serializer):
         self._require_hr()
