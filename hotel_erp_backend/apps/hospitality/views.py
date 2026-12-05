@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from apps.hospitality.bill_preview import build_bill_preview
 from apps.hospitality.cash_settlement import cashier_for_check, receipt_payload, settle_cash
 from apps.hospitality.cash_config import cash_config
+from apps.hospitality.bill_operations import operate, operation_payload, supervisor, waiter_options
 from apps.hospitality.account_charges import account_targets, charge_payload
 from apps.hospitality.electronic_evidence import evidence_enabled, evidence_payload, submit_evidence
 from apps.hospitality.settlement_preflight import preflight_settlement
@@ -641,6 +642,32 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
         response["Cache-Control"] = "no-store"
         return response
 
+    @action(detail=True, methods=("get",), url_path="bill-operation-options")
+    def bill_operation_options(self,request,pk=None):
+        check=self.get_object()
+        supervisor(request.user,check)
+        response=Response({"waiters":waiter_options(check)})
+        response["Cache-Control"]="no-store"
+        return response
+
+    @action(detail=True, methods=("get",), url_path="bill-operation-history")
+    def bill_operation_history(self,request,pk=None):
+        check=self.get_object()
+        supervisor(request.user,check)
+        response=Response([operation_payload(row) for row in check.bill_operations.all()[:100]])
+        response["Cache-Control"]="no-store"
+        return response
+
+    @action(detail=True, methods=("post",), url_path="bill-operation")
+    def bill_operation(self,request,pk=None):
+        row,created=operate(request.user,self.get_object(),action=request.data.get("action"),
+            request_id=request.data.get("request_id"),expected=request.data.get("bill_fingerprint"),
+            reason=request.data.get("reason"),target=request.data.get("target"),
+            lines=request.data.get("lines"),destination_expected=request.data.get("destination_fingerprint"))
+        response=Response(operation_payload(row),status=201 if created else 200)
+        response["Cache-Control"]="no-store"
+        return response
+
     @action(detail=True, methods=("get",), url_path="account-targets")
     def account_targets(self, request, pk=None):
         check = self.get_object()
@@ -767,6 +794,8 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
                 "reservation": "Room charges are disabled until guest folio settlement controls are available.",
             })
         with transaction.atomic():
+            from apps.departments.models import Branch
+            Branch.objects.select_for_update().get(pk=payload["branch"].pk)
             table = payload.get("table")
             if table and not payload.get("table_reference"):
                 payload["table_reference"] = table.code

@@ -27,7 +27,7 @@ def bill_fingerprint(check, lines):
          str(line["line_total"]))
         for line in lines if not line["voided_at"]
     )
-    return sha256(json.dumps([str(check.pk), rows], separators=(",", ":")).encode()).hexdigest()
+    return sha256(json.dumps([str(check.pk), str(getattr(check,"table_id",None)), getattr(check,"table_reference",""), str(getattr(check,"assigned_waiter_id",None)), rows], separators=(",", ":")).encode()).hexdigest()
 
 
 def money_amount(value):

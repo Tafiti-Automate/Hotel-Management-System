@@ -140,6 +140,7 @@ class POSCheck(BaseModel):
     opened_by = models.ForeignKey(
         "employees.Employee", on_delete=models.PROTECT, related_name="opened_pos_checks",
     )
+    assigned_waiter = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, null=True, blank=True, related_name="assigned_pos_checks")
     notes = models.TextField(blank=True)
 
     class Meta(BaseModel.Meta):
@@ -545,3 +546,29 @@ class POSSettlementAuthorization(models.Model):
             models.CheckConstraint(condition=models.Q(limit__gt=0, ends_on__gte=models.F("starts_on")), name="pos_auth_limit_dates"),
             models.CheckConstraint(condition=models.Q(method="meal_plan", funding_journal__isnull=False, customer__isnull=False)|models.Q(method="event_charge", funding_journal__isnull=True, customer__isnull=False)|models.Q(method__in=("house_use","complimentary"), funding_journal__isnull=True), name="pos_auth_target_kind"),
         ]
+
+
+class POSBillOperation(models.Model):
+    """Append-only evidence for supervisor-controlled draft adjustments."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    source = models.ForeignKey(POSCheck, on_delete=models.PROTECT, related_name="bill_operations")
+    destination = models.ForeignKey(POSCheck, on_delete=models.PROTECT, null=True, blank=True, related_name="received_bill_operations")
+    action = models.CharField(max_length=20, choices=[("split","Split"),("merge","Merge"),("transfer_table","Transfer table"),("transfer_waiter","Transfer waiter"),("cancel","Cancel draft")])
+    request_id = models.UUIDField()
+    request_hash = models.CharField(max_length=64)
+    reason = models.CharField(max_length=250)
+    actor = models.ForeignKey("employees.Employee", on_delete=models.PROTECT)
+    evidence = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        constraints = [models.UniqueConstraint(fields=("source","request_id"),name="pos_bill_operation_request")]
+
+    def save(self,*args,**kwargs):
+        if not self._state.adding:
+            raise ValidationError("Bill operation evidence cannot be edited.")
+        return super().save(*args,**kwargs)
+
+    def delete(self,*args,**kwargs):
+        raise ValidationError("Bill operation evidence cannot be deleted.")

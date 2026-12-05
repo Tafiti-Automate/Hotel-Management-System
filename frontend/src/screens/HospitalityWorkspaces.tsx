@@ -281,6 +281,14 @@ export function BarPosWorkspace() {
   const canAddLine = app.user.permissions.includes('hospitality.add_posorderline')
   const canOpenSession = app.user.role.toLowerCase() === 'cashier' && app.user.permissions.includes('hospitality.add_cashiersession')
   const canVoidLine = app.user.role.toLowerCase() === 'bar supervisor' && app.user.permissions.includes('hospitality.change_posorderline')
+  const canAdjustBill = app.user.role.toLowerCase()==='bar supervisor' && app.user.permissions.includes('hospitality.change_poscheck')
+  const [adjustAction,setAdjustAction]=useState('split')
+  const [adjustLines,setAdjustLines]=useState<string[]>([])
+  const [adjustTarget,setAdjustTarget]=useState('')
+  const [adjustReason,setAdjustReason]=useState('')
+  const [adjustWaiters,setAdjustWaiters]=useState<Row[]>([])
+  const [adjustHistory,setAdjustHistory]=useState<Row[]>([])
+  useEffect(()=>{setAdjustLines([]);setAdjustTarget('');setAdjustReason('');setAdjustHistory([]);setAdjustWaiters([])},[selectedCheck,outlet])
   const load = useCallback(async () => {
     setBusy(true); setError('')
     try {
@@ -417,6 +425,39 @@ export function BarPosWorkspace() {
       setPreflight(result as unknown as NonNullable<typeof preflight>)
     } catch(e) {setBillError(errorMessage(e))}
     finally {setBillBusy(false)}
+  }
+  const loadAdjustmentOptions = async () => {
+    if(!selectedCheck||!canAdjustBill)return
+    setBillBusy(true);setBillError('')
+    try{
+      const options=await readBackendPayload('hospitality-pos-checks/'+encodeURIComponent(selectedCheck)+'/bill-operation-options') as unknown as {waiters:Row[]}
+      setAdjustWaiters(options.waiters)
+      setAdjustHistory(await readBackendPayload('hospitality-pos-checks/'+encodeURIComponent(selectedCheck)+'/bill-operation-history') as unknown as Row[])
+    }catch(e){setBillError(errorMessage(e))}
+    finally{setBillBusy(false)}
+  }
+  const adjustBill = async () => {
+    if(!visibleBill||!canAdjustBill||visibleBill.electronic_hold||adjustReason.trim().length<8||billBusy||saving)return
+    if(!window.confirm('Apply this supervised draft bill adjustment? No money will be posted.'))return
+    setBillBusy(true);setBillError('')
+    try{
+      const requestId=crypto.randomUUID()
+      let destinationFingerprint=''
+      if(adjustAction==='merge'){
+        const other=await readBackendPayload('hospitality-pos-checks/'+encodeURIComponent(adjustTarget)+'/bill-preview') as unknown as ProvisionalBill
+        destinationFingerprint=other.bill_fingerprint
+      }
+      const row=await runBackendAction('hospitality-pos-checks',visibleBill.check,'bill-operation',{
+        action:adjustAction,request_id:requestId,bill_fingerprint:visibleBill.bill_fingerprint,
+        reason:adjustReason.trim(),target:adjustTarget||null,lines:adjustAction==='split'?adjustLines:[],
+        destination_fingerprint:destinationFingerprint||null,
+      })
+      setSuccess('Bill operation recorded: '+val(row.action));setBillPreview(null);setPreflight(null)
+      setAdjustLines([]);setAdjustReason('');setAdjustTarget('')
+      await load()
+      setSelectedCheck('')
+    }catch(e){setBillError(errorMessage(e))}
+    finally{setBillBusy(false)}
   }
   const loadAccountTargets = async () => {
     if (!visibleBill || !canOpenSession) return
@@ -586,6 +627,17 @@ export function BarPosWorkspace() {
             <div className="hs-inline-actions" aria-label="Planned settlement methods">{visibleBill.methods.map(method=><button key={method.code} type="button" className="hs-button" disabled title="Financial posting is not enabled">{method.label}</button>)}</div>
             <Notice message={visibleBill.notice} kind="info"/>
             {visibleBill.electronic_hold && <Notice message="Electronic evidence is awaiting resolution. Do not collect cash or change this bill." kind="info"/>}
+            {canAdjustBill&&!visibleBill.electronic_hold&&<div className="hs-order-form">
+              <h3>Supervisor bill operations</h3>
+              <label>Operation<select value={adjustAction} disabled={billBusy} onChange={e=>{setAdjustAction(e.target.value);setAdjustTarget('');setAdjustLines([])}}>{['split','merge','transfer_table','transfer_waiter','cancel'].map(k=><option key={k} value={k}>{k.replace(/_/g,' ')}</option>)}</select></label>
+              {adjustAction==='split'&&<fieldset><legend>Select complete undispatched items</legend>{orderLines.filter(row=>!row.voided_at&&!row.kitchen_ticket).map(row=><label key={val(row.id)}><input type="checkbox" checked={adjustLines.includes(val(row.id))} onChange={e=>setAdjustLines(old=>e.target.checked?[...old,val(row.id)]:old.filter(id=>id!==val(row.id)))}/> {val(row.item_name_snapshot)} · {val(row.quantity)}</label>)}</fieldset>}
+              {adjustAction==='merge'&&<label>Destination check<select value={adjustTarget} onChange={e=>setAdjustTarget(e.target.value)}><option value="">Select check</option>{selectedChecks.filter(row=>row.status==='open'&&val(row.id)!==selectedCheck).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.reference)}</option>)}</select></label>}
+              {adjustAction==='transfer_table'&&<label>Destination table<select value={adjustTarget} onChange={e=>setAdjustTarget(e.target.value)}><option value="">Select table</option>{tables.filter(row=>val(row.outlet)===outlet&&row.is_active!==false&&!selectedChecks.some(c=>c.status==='open'&&val(c.table)===val(row.id))).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.code)}</option>)}</select></label>}
+              {adjustAction==='transfer_waiter'&&<><button className="hs-button" type="button" disabled={billBusy} onClick={()=>void loadAdjustmentOptions()}>Load assigned operators</button><label>New operator<select value={adjustTarget} onChange={e=>setAdjustTarget(e.target.value)}><option value="">Select operator</option>{adjustWaiters.map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.name)}</option>)}</select></label></>}
+              <label>Reason<input maxLength={250} value={adjustReason} disabled={billBusy} onChange={e=>setAdjustReason(e.target.value)}/></label>
+              <button className="hs-button hs-button-primary" type="button" disabled={billBusy||saving||adjustReason.trim().length<8||(adjustAction==='split'&&!adjustLines.length)||(['merge','transfer_table','transfer_waiter'].includes(adjustAction)&&!adjustTarget)} onClick={()=>void adjustBill()}>Apply draft adjustment</button>
+              <Notice message="Only authorized draft adjustments. Dispatched items and financial records remain protected." kind="info"/>
+            </div>}
             {canOpenSession && visibleBill.cashier_session_open && !visibleBill.electronic_hold && <div className="hs-order-form">
               <button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void loadAccountTargets()}>Load approved settlement accounts</button>
               {!!accountOptions.length && <><label>Account<select value={accountTarget} disabled={billBusy} onChange={e=>setAccountTarget(e.target.value)}><option value="">Choose approved account</option>{accountOptions.map(row=><option key={val(row.method)+':'+val(row.id)} value={val(row.method)+':'+val(row.id)}>{val(row.method).replace('_',' ')} · {val(row.label)}</option>)}</select></label>
@@ -609,6 +661,7 @@ export function BarPosWorkspace() {
             </div>}
           </div>}
         </div>
+        {canAdjustBill&&selectedCheck&&<div className="hs-panel-body"><button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void loadAdjustmentOptions()}>Review bill operation history</button>{adjustHistory.map(row=><p key={val(row.id)}>{val(row.action)} · {val(row.reason)} · {val(row.created_at)}</p>)}</div>}
         {canOpenSession && selectedCheck && <div className="hs-panel-body"><button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void refreshElectronicEvidence()}>Review electronic evidence status</button>{evidenceStatus.filter(row=>val(row.check)===selectedCheck).map(row=><p key={val(row.id)}>{val(row.channel)} · {val(row.reference)} · UGX {val(row.amount)} · {val(row.status)}. No settlement posted.</p>)}</div>}
         {canOpenSession && selectedChecks.some(row=>val(row.id)===selectedCheck && row.status==='settled') && <div className="hs-panel-body"><button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void retrieveReceipt()}>Retrieve cash receipt</button> <button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void retrieveAccountCharge()}>Retrieve account charge</button></div>}
         {accountRecord && val(accountRecord.check)===selectedCheck && <div className="hs-panel-body"><h3>Recorded account charge</h3><p>{val(accountRecord.reference)} · {val(accountRecord.method)} · UGX {val(accountRecord.gross)}</p><Notice message={val(accountRecord.notice)} kind="info"/></div>}
