@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
 from django.core.validators import validate_email
 from django.db import transaction
+from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
 from django.contrib.auth.models import Group, Permission
@@ -24,7 +25,7 @@ from rest_framework.viewsets import GenericViewSet, ModelViewSet, ReadOnlyModelV
 
 from apps.accounts.serializers import PermissionSerializer, RoleSerializer, UserSerializer, TECHNICAL_ROLE_NAMES
 from apps.audit_logs.services import record_audit
-from apps.accounts.lifecycle import employment_allows_access
+from apps.accounts.lifecycle import employment_allows_access, password_check, revoke_access
 
 
 User = get_user_model()
@@ -83,7 +84,7 @@ class LoginView(APIView):
     def post(self, request):
         identifier = str(request.data.get("username", "")).strip()
         password = str(request.data.get("password", ""))
-        if not identifier or not password:
+        if not identifier or not password or len(identifier)>254 or len(password)>256:
             return Response(
                 {"detail": "Username and password are required."},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -131,6 +132,36 @@ class LoginView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        # Temporary credentials never produce a normal API token. Both steps
+        # use the same throttled login endpoint and locked user row.
+        if user.must_change_password:
+            if not user.temporary_password_expires_at or user.temporary_password_expires_at<=timezone.now():
+                return Response({"code":"temporary_password_expired","detail":"Temporary password expired. Ask IT to issue a new one."},status=403)
+            if "new_password" not in request.data:
+                response=Response({"code":"password_setup_required","detail":"Choose your own password before signing in."},status=409)
+                response["Cache-Control"]="no-store"
+                return response
+            new_password=request.data.get("new_password")
+            if new_password!=request.data.get("confirmation"):
+                return Response({"detail":"Passwords do not match."},status=400)
+            if new_password==password:
+                return Response({"detail":"Choose a password different from the temporary password."},status=400)
+            try:password_check(new_password,user)
+            except ValidationError as error:
+                messages=error.detail.get("password",["Invalid password."])
+                if isinstance(messages,str):messages=[messages]
+                return Response({"detail":" ".join(str(message) for message in messages)},status=400)
+            user.set_password(new_password)
+            user.must_change_password=False
+            user.temporary_password_expires_at=None
+            user.save(update_fields=["password","must_change_password","temporary_password_expires_at"])
+            revoke_access(user,user,"first_login_password_completed")
+            response=Response({"detail":"Password set. Sign in with your new password."})
+            response["Cache-Control"]="no-store"
+            return response
+        if "new_password" in request.data:
+            return Response({"detail":"Password setup is not required. Sign in normally or use password recovery."},status=400)
+
         # One active API credential per user reduces stolen-token lifetime and
         # invalidates credentials left behind on another workstation.
         Token.objects.filter(user=user).delete()
@@ -143,7 +174,11 @@ class LoginView(APIView):
             metadata={"role": _user_role(user)},
             created_by=user,
         )
-        return Response({"token": token.key, "user": _user_payload(user, request)})
+        user.last_login=timezone.now()
+        user.save(update_fields=["last_login"])
+        response=Response({"token": token.key, "user": _user_payload(user, request)})
+        response["Cache-Control"]="no-store"
+        return response
 
 
 class PasswordResetRequestView(APIView):
@@ -192,15 +227,19 @@ class PasswordResetConfirmView(APIView):
         if user is None or not user.has_usable_password() or not employment_allows_access(user) or not default_token_generator.check_token(user, token):
             return Response({"detail": "This reset link is invalid or expired. Request a new link."}, status=400)
         password = str(request.data.get("password", ""))
-        if not password or len(password) > 256:
-            return Response({"detail": "Enter a valid new password."}, status=400)
+        if len(password)<12 or len(password) > 256:
+            return Response({"detail": "Use 12–256 characters for the new password."}, status=400)
         try:
             validate_password(password, user)
         except DjangoValidationError as error:
             return Response({"detail": " ".join(error.messages)}, status=400)
+        if user.check_password(password):
+            return Response({"detail":"Choose a password different from the current password."},status=400)
         user.set_password(password)
-        user.save(update_fields=["password"])
-        Token.objects.filter(user=user).delete()
+        user.must_change_password=False
+        user.temporary_password_expires_at=None
+        user.save(update_fields=["password","must_change_password","temporary_password_expires_at"])
+        revoke_access(user,user,"password_recovery_completed")
         return Response({"detail": "Password changed successfully."})
 
 

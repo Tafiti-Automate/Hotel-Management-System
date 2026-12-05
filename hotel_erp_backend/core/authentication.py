@@ -25,9 +25,9 @@ class ExpiringTokenAuthentication(TokenAuthentication):
 
     def authenticate_credentials(self, key):
         user, token = super().authenticate_credentials(key)
-        if not employment_allows_access(user):
+        if user.must_change_password or not employment_allows_access(user):
             token.delete()
-            raise AuthenticationFailed("Employment or property access is inactive.")
+            raise AuthenticationFailed("Access is inactive or password setup is required.")
         now = timezone.now()
         max_age = int(getattr(settings, "AUTH_TOKEN_MAX_AGE_SECONDS", 14400))
         idle_timeout = int(getattr(settings, "AUTH_TOKEN_IDLE_TIMEOUT_SECONDS", 1800))
@@ -68,6 +68,6 @@ class ExpiringTokenAuthentication(TokenAuthentication):
 class EmploymentSessionAuthentication(SessionAuthentication):
     def authenticate(self,request):
         result=super().authenticate(request)
-        if result and not employment_allows_access(result[0]):
-            raise AuthenticationFailed("Employment or property access is inactive.")
+        if result and (result[0].must_change_password or not employment_allows_access(result[0])):
+            raise AuthenticationFailed("Access is inactive or password setup is required.")
         return result

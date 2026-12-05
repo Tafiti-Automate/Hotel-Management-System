@@ -2,6 +2,8 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from rest_framework import serializers
 from django.db import transaction
+from django.utils import timezone
+from datetime import timedelta
 from apps.accounts.lifecycle import approved_roles,password_check,revoke_access
 
 from core.phone_validation import normalize_uganda_phone
@@ -17,7 +19,7 @@ TECHNICAL_ROLE_NAMES = {
 
 
 class UserSerializer(serializers.ModelSerializer):
-    password = serializers.CharField(write_only=True, required=False)
+    password = serializers.CharField(write_only=True, required=False, trim_whitespace=False, max_length=256)
     role = serializers.CharField(write_only=True, required=False, allow_blank=True)
     role_name = serializers.SerializerMethodField()
     linked_employee = serializers.SerializerMethodField()
@@ -41,12 +43,14 @@ class UserSerializer(serializers.ModelSerializer):
             "is_staff",
             "is_superuser",
             "password_configured",
+            "must_change_password",
+            "temporary_password_expires_at",
             "date_joined",
             "last_login",
             "role",
             "role_name",
         )
-        read_only_fields = ("id", "date_joined", "last_login", "linked_employee", "is_staff", "is_superuser", "password_configured", "employee_code")
+        read_only_fields = ("id", "date_joined", "last_login", "linked_employee", "is_staff", "is_superuser", "password_configured", "employee_code", "must_change_password", "temporary_password_expires_at")
 
 
     def validate_phone(self, value):
@@ -119,7 +123,10 @@ class UserSerializer(serializers.ModelSerializer):
         validated_data["employee_code"]="SYS-"+uuid.uuid4().hex.upper()
         validated_data.setdefault("is_active",False)
         user=User(**validated_data)
-        if password:user.set_password(password)
+        if password:
+            user.set_password(password)
+            user.must_change_password=True
+            user.temporary_password_expires_at=timezone.now()+timedelta(hours=24)
         else:user.set_unusable_password()
         user.save()
         if role:user.groups.set([Group.objects.get(pk=role)])
@@ -137,7 +144,9 @@ class UserSerializer(serializers.ModelSerializer):
             instance.user_permissions.clear()
         if password:
             instance.set_password(password)
-            instance.save(update_fields=["password"])
+            instance.must_change_password=True
+            instance.temporary_password_expires_at=timezone.now()+timedelta(hours=24)
+            instance.save(update_fields=["password","must_change_password","temporary_password_expires_at"])
         if security_changed:
             revoke_access(instance,getattr(self.context.get("request"),"user",None))
         return instance

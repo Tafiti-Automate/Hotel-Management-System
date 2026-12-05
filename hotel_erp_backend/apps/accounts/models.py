@@ -13,6 +13,8 @@ class User(AbstractUser):
     employee_code = models.CharField(max_length=50, unique=True)
     account_type = models.CharField(max_length=20, choices=ACCOUNT_TYPE_CHOICES, default=ACCOUNT_EMPLOYEE)
     phone = models.CharField(max_length=20, blank=True)
+    must_change_password = models.BooleanField(default=False)
+    temporary_password_expires_at = models.DateTimeField(null=True, blank=True)
 
     REQUIRED_FIELDS = ["employee_code"]
 

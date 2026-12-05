@@ -22,7 +22,11 @@ def test_staff_registration_provisioning_suspension_and_reactivation(hr_security
     provision=c["admin_client"].patch(url,{"role":role.pk,"is_active":True,"password":"Unique-long-credential-986"},format="json")
     assert provision.status_code==200,provision.data
     login=APIClient().post("/api/v1/auth/login/",{"username":user.username,"password":"Unique-long-credential-986"},format="json")
-    assert login.status_code==200,login.data
+    assert login.status_code==409 and login.data["code"]=="password_setup_required"
+    assert not Token.objects.filter(user=user).exists()
+    setup=APIClient().post("/api/v1/auth/login/",{"username":user.username,"password":"Unique-long-credential-986","new_password":"Personal-long-credential-341","confirmation":"Personal-long-credential-341"},format="json")
+    assert setup.status_code==200 and "token" not in setup.data
+    assert APIClient().post("/api/v1/auth/login/",{"username":user.username,"password":"Personal-long-credential-341"},format="json").status_code==200
     assert c["admin_client"].delete(url).status_code==405
     employee_url=root+created.data["id"]+"/"
     assert c["hr_client"].patch(employee_url,{"email":"changed@example.com"},format="json").status_code==400
@@ -51,3 +55,37 @@ def test_inactive_employment_denies_existing_token_and_login(hr_security):
     assert client.get("/api/v1/auth/me/").status_code==401
     assert not Token.objects.filter(user=user).exists()
     assert APIClient().post("/api/v1/auth/login/",{"username":user.username,"password":"test-pass-123"},format="json").status_code==403
+
+
+@pytest.mark.django_db
+def test_temporary_password_expiry_rotation_and_session_blocking(hr_security):
+    from datetime import timedelta
+    from django.utils import timezone
+    c=hr_security;user=c["local"]
+    url="/api/v1/users/"+str(user.pk)+"/"
+    first="Temporary-credential-824"
+    second="Private-credential-745"
+    old=Token.objects.create(user=user)
+    response=c["admin_client"].patch(url,{"password":first},format="json")
+    assert response.status_code==200,response.data
+    assert response.data["must_change_password"] is True
+    assert not Token.objects.filter(pk=old.pk).exists()
+    token=Token.objects.create(user=user)
+    client=APIClient();client.credentials(HTTP_AUTHORIZATION="Token "+token.key)
+    assert client.get("/api/v1/auth/me/").status_code==401
+    path="/api/v1/auth/login/"
+    credentials={"username":user.username,"password":first}
+    client=APIClient()
+    assert client.post(path,credentials,format="json").status_code==409
+    for new,confirm in [(first,first),("123","123"),(second,"mismatch")]:
+        assert client.post(path,dict(credentials,new_password=new,confirmation=confirm),format="json").status_code==400
+    get_user_model().objects.filter(pk=user.pk).update(temporary_password_expires_at=timezone.now()-timedelta(seconds=1))
+    expired=client.post(path,dict(credentials,new_password=second,confirmation=second),format="json")
+    assert expired.status_code==403 and expired.data["code"]=="temporary_password_expired"
+    assert c["admin_client"].patch(url,{"password":first},format="json").status_code==200
+    complete=client.post(path,dict(credentials,new_password=second,confirmation=second),format="json")
+    assert complete.status_code==200 and "token" not in complete.data
+    assert client.post(path,credentials,format="json").status_code==401
+    assert client.post(path,{"username":user.username,"password":second},format="json").status_code==200
+    user.refresh_from_db()
+    assert not user.must_change_password and user.temporary_password_expires_at is None and user.last_login is not None

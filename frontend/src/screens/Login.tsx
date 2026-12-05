@@ -1,11 +1,11 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useApp } from '../state/AppContext'
-import { passwordRecovery } from '../lib/api'
+import { passwordRecovery, completePasswordSetup, PasswordSetupRequired } from '../lib/api'
 
 export default function Login() {
   const {login,authMessage}=useApp()
   const userId=useId(), passId=useId(), emailId=useId(), newId=useId(), confirmId=useId()
-  const [mode,setMode]=useState<'login'|'request'|'confirm'>('login')
+  const [mode,setMode]=useState<'login'|'request'|'confirm'|'setup'>('login')
   const [credentials,setCredentials]=useState<{uid:string;token:string}|null>(null)
   const [username,setUsername]=useState(''),[password,setPassword]=useState('')
   const [email,setEmail]=useState(''),[nextPassword,setNextPassword]=useState(''),[confirmation,setConfirmation]=useState('')
@@ -18,7 +18,7 @@ export default function Login() {
     if(uid&&token){setCredentials({uid,token});setMode('confirm');window.history.replaceState(null,'',window.location.pathname+window.location.search)}
   },[])
   useEffect(()=>{(mode==='login'?loginInput:resetInput).current?.focus()},[mode])
-  const switchMode=(value:'login'|'request'|'confirm')=>{
+  const switchMode=(value:'login'|'request'|'confirm'|'setup')=>{
     if(running.current)return
     setError('');setNotice('');setPassword('');setNextPassword('');setConfirmation('');setShowPassword(false);setCaps(false)
     if(value==='request'&&username.includes('@'))setEmail(username)
@@ -34,6 +34,10 @@ export default function Login() {
         await login(username.trim(),password,remember)
         const destination=new URLSearchParams(window.location.search).get('next')
         if(destination&&destination.startsWith('/')&&!destination.startsWith('//')&&!destination.includes('\\'))window.location.assign(destination)
+      }else if(mode==='setup'){
+        if(nextPassword!==confirmation)throw Error('Passwords do not match.')
+        await completePasswordSetup(username.trim(),password,nextPassword,confirmation)
+        setPassword('');setNextPassword('');setConfirmation('');setMode('login');setNotice('Password setup complete. Sign in with your new password.')
       }else if(mode==='request'){
         await passwordRecovery('request',{email:email.trim()})
         setNotice('If an eligible account matches this email address, password reset instructions will be sent. Check your inbox and spam folder.')
@@ -43,7 +47,7 @@ export default function Login() {
         await passwordRecovery('confirm',{...credentials,password:nextPassword})
         setCredentials(null);setNextPassword('');setConfirmation('');setMode('login');setNotice('Password changed successfully. Sign in with your new password.')
       }
-    }catch(cause){const message=cause instanceof Error?cause.message:'Unable to complete the request.';setError(/failed to fetch|networkerror/i.test(message)?'The hotel authentication server is not reachable.':message)}
+    }catch(cause){if(cause instanceof PasswordSetupRequired){setMode('setup');setShowPassword(false);setNextPassword('');setConfirmation('');return}const message=cause instanceof Error?cause.message:'Unable to complete the request.';setError(/failed to fetch|networkerror/i.test(message)?'The hotel authentication server is not reachable.':message)}
     finally{running.current=false;setBusy(false)}
   }
   const detectCaps=(event:KeyboardEvent<HTMLInputElement>)=>setCaps(event.getModifierState('CapsLock'))
@@ -74,12 +78,12 @@ export default function Login() {
             </form>
           </section>
           <section className="hotel-auth-card hotel-auth-back" aria-hidden={mode==='login'} inert={mode==='login'}>
-            <h1>{mode==='confirm'?'Choose a new password':'Reset your password'}</h1>
-            <p className="hotel-auth-instruction">{mode==='confirm'?'Enter and confirm your new password.':'Enter your email address to receive password reset instructions.'}</p>
+            <h1>{mode==='setup'?'Set your personal password':mode==='confirm'?'Choose a new password':'Reset your password'}</h1>
+            <p className="hotel-auth-instruction">{mode==='setup'?'Your temporary password cannot access the system. Choose a new password of at least 12 characters.':mode==='confirm'?'Enter and confirm your new password.':'Enter your email address to receive password reset instructions.'}</p>
             {mode!=='login'&&<>{error&&<p role="alert" className="hotel-auth-error">{error}</p>}{notice&&<p role="status" className="hotel-auth-notice">{notice}</p>}</>}
             <form onSubmit={submit}>
-              {mode==='confirm'?<><label htmlFor={newId}>New password</label><input ref={resetInput} id={newId} type="password" autoComplete="new-password" minLength={8} value={nextPassword} onChange={e=>setNextPassword(e.target.value)} required disabled={busy}/><label htmlFor={confirmId}>Confirm password</label><input id={confirmId} type="password" autoComplete="new-password" value={confirmation} onChange={e=>setConfirmation(e.target.value)} required disabled={busy}/></>:<><label htmlFor={emailId}>Email address</label><input ref={resetInput} id={emailId} type="email" autoComplete="email" placeholder="Your email address" value={email} onChange={e=>setEmail(e.target.value)} required disabled={busy||mode==='login'}/></>}
-              <button className="hotel-auth-submit" type="submit" disabled={busy||mode==='login'}>{busy?'Please wait…':mode==='confirm'?'RESET PASSWORD':'SEND RESET LINK'}</button>
+              {(mode==='confirm'||mode==='setup')?<><label htmlFor={newId}>New password</label><input ref={resetInput} id={newId} type="password" autoComplete="new-password" minLength={12} maxLength={256} value={nextPassword} onChange={e=>setNextPassword(e.target.value)} required disabled={busy}/><label htmlFor={confirmId}>Confirm password</label><input id={confirmId} type="password" autoComplete="new-password" value={confirmation} onChange={e=>setConfirmation(e.target.value)} required disabled={busy}/></>:<><label htmlFor={emailId}>Email address</label><input ref={resetInput} id={emailId} type="email" autoComplete="email" placeholder="Your email address" value={email} onChange={e=>setEmail(e.target.value)} required disabled={busy||mode==='login'}/></>}
+              <button className="hotel-auth-submit" type="submit" disabled={busy||mode==='login'}>{busy?'Please wait…':mode==='setup'?'SET PASSWORD':mode==='confirm'?'RESET PASSWORD':'SEND RESET LINK'}</button>
               <button className="hotel-auth-back-link" type="button" onClick={()=>switchMode('login')} disabled={busy}>Back to Login</button>
             </form>
           </section>

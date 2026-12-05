@@ -136,6 +136,8 @@ export interface AccountRecord {
   account_type: 'employee' | 'system'
   linked_employee: { id: string; name: string; department: string; property?: string; is_active?: boolean; photo_url?: string } | null
   password_configured?: boolean
+  must_change_password?: boolean
+  temporary_password_expires_at?: string | null
   is_superuser?: boolean
   is_active: boolean
   is_staff: boolean
@@ -345,6 +347,19 @@ export async function passwordRecovery(action: 'request' | 'confirm', body: Reco
   }
 }
 
+export class PasswordSetupRequired extends Error {
+  constructor(){super('Choose your own password before signing in.');this.name='PasswordSetupRequired'}
+}
+export async function completePasswordSetup(username:string,password:string,newPassword:string,confirmation:string):Promise<void>{
+  const response=await fetch(`${apiRoot()}/auth/login/`,{
+    method:'POST',headers:{Accept:'application/json','Content-Type':'application/json'},
+    body:JSON.stringify({username,password,new_password:newPassword,confirmation}),
+    cache:'no-store',
+  })
+  const body=await response.json().catch(()=>({}))
+  if(!response.ok)throw new Error(typeof body.detail==='string'?body.detail:'Password setup could not be completed.')
+  if(body.token)throw new Error('Unexpected login response. Please contact the administrator.')
+}
 export async function login(username: string, password: string, remember = true): Promise<AuthUser> {
   const response = await fetch(`${apiRoot()}/auth/login/`, {
     method: 'POST',
@@ -356,8 +371,10 @@ export async function login(username: string, password: string, remember = true)
     let detail = `Login failed (${response.status})`
     try {
       const body = await response.json()
+      if (response.status===409 && body?.code==='password_setup_required') throw new PasswordSetupRequired()
       if (body && typeof body.detail === 'string') detail = body.detail
-    } catch {
+    } catch (error) {
+      if(error instanceof PasswordSetupRequired)throw error
       /* non-JSON error body */
     }
     throw new Error(detail)

@@ -109,7 +109,7 @@ export default function AccessManagement() {
           <span><code>{account.employee_code || '—'}</code><small style={{ display: 'block', marginTop: 3, color: 'var(--text-faint)' }}>{account.linked_employee ? account.linked_employee.department : 'System account'}</small></span>
           <span className="access-role"><Icon name="shield" size={15} />{account.role_name}</span>
           <span className="muted">{account.last_login ? new Date(account.last_login).toLocaleDateString() : 'Never'}</span>
-          <span className={`access-status ${account.is_active ? 'active' : 'inactive'}`}>{account.is_active ? 'Active' : account.password_configured===false ? 'Not provisioned' : 'Suspended'}</span>
+          <span className={`access-status ${account.is_active ? 'active' : 'inactive'}`}>{account.is_active ? account.must_change_password ? 'Password setup pending' : 'Active' : account.password_configured===false ? 'Not provisioned' : 'Suspended'}</span>
           <div className="access-row-actions"><button title="Edit account" onClick={(event) => { event.stopPropagation(); editAccount(account) }}><Icon name="edit" size={17} /></button><button title={account.is_active ? 'Suspend account' : 'Activate account'} onClick={(event) => { event.stopPropagation(); void toggleAccount(account) }}><Icon name={account.is_active ? 'block' : 'check_circle'} size={17} /></button></div>
         </div>)}
         {!visibleAccounts.length && <div className="access-empty">No user accounts match your search.</div>}
@@ -137,9 +137,9 @@ export default function AccessManagement() {
         <Field label="Email address"><input type="email" value={accountDraft.email || ''} onChange={(e) => setAccountDraft({ ...accountDraft, email: e.target.value })} /></Field>
         <Field label="Phone number"><input value={accountDraft.phone || ''} onChange={(e) => setAccountDraft({ ...accountDraft, phone: e.target.value })} /></Field>
         <Field label="Role"><select value={accountDraft.role || ''} onChange={(e) => setAccountDraft({ ...accountDraft, role: e.target.value })}><option value="">Select role</option>{roles.filter((role) => accountDraft.id || ['administrator', 'system administrator', 'platform administrator', 'technical support', 'implementation consultant'].includes(role.name.toLowerCase())).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</select></Field>
-        <Field label={accountDraft.id ? 'New password (optional)' : 'Temporary password'}><input type="password" value={accountDraft.password || ''} onChange={(e) => setAccountDraft({ ...accountDraft, password: e.target.value })} /></Field>
+        <Field label={accountDraft.id ? 'Temporary reset password (optional)' : 'Temporary password'}><input type="password" value={accountDraft.password || ''} onChange={(e) => setAccountDraft({ ...accountDraft, password: e.target.value })} /></Field>
       </div>
-      <label className="access-check"><input type="checkbox" checked={Boolean(accountDraft.is_active)} onChange={(e) => setAccountDraft({ ...accountDraft, is_active: e.target.checked })} /><span><b>Account is active</b><small>Requires approved role and password, plus active employment and property for staff. Suspension revokes the login token.</small></span></label>
+      <label className="access-check"><input type="checkbox" checked={Boolean(accountDraft.is_active)} onChange={(e) => setAccountDraft({ ...accountDraft, is_active: e.target.checked })} /><span><b>Account is active</b><small>IT-issued passwords expire after 24 hours and must be replaced before access is granted. Suspension revokes the login token.</small></span></label>
       <ModalActions saving={saving} onCancel={() => setAccountDraft(null)} onSave={() => void submitAccount()} label={accountDraft.id ? 'Save changes' : 'Create system account'} />
     </Modal>}
 
