@@ -19,6 +19,7 @@ const sections = [
   ['reconciliations', 'Financial Reconciliation'],
   ['electronic_evidence', 'POS Electronic Payment Evidence'],
   ['pos_authorizations', 'POS Settlement Authorizations'],
+  ['cash_reversals','POS Returns / Reversed Sale'],
   ['fixed_assets', 'Fixed Assets Depreciation Schedule'],
   ['asset_register', 'Fixed Asset Register'],
   ['asset_reconciliation', 'Fixed Asset Reconciliation'],
@@ -97,6 +98,8 @@ export default function FinancialReports() {
         setData({ [section]: records })
       } else if (section in posSections) {
         setData({[section]: await readBackendRecords(root + '/pos-reports?start=' + encodeURIComponent(start) + '&end=' + encodeURIComponent(end) + '&type=' + posSections[section])})
+      } else if(section==='cash_reversals') {
+        setData({cash_reversals:await readBackendRecords(root+'/cash-reversals')})
       } else if (section === 'pos_authorizations') {
         setData({pos_authorizations:await readBackendRecords(root+'/pos-authorizations')})
       } else if (section === 'electronic_evidence') {
@@ -156,6 +159,7 @@ export default function FinancialReports() {
       <button disabled={busy}>Prepare reconciliation</button>
     </form>}
     {section==='reconciliations' && rows.some(r=>r.status==='awaiting_review') && ['financial manager','general manager'].includes(role) && <div className="fr-action-form"><h2>Awaiting independent confirmation</h2>{rows.filter(r=>r.status==='awaiting_review').map(r=><div key={String(r.id)}>{cell(r.account)} · {cell(r.as_of)} · {cell(r.evidence)} <button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/reconciliations',String(r.id),'confirm'))}>Confirm evidence reviewed</button></div>)}</div>}
+    {section==='cash_reversals'&&role==='general manager'&&<div className="fr-action-form"><h2>Independent cash refund review</h2><p>Review original receipt, guest evidence and approved tax policy. Approval does not transfer funds; cashier records the physical payout.</p>{rows.filter(r=>r.status==='pending'||r.status==='approved').map(r=><div key={String(r.id)}>{cell(r.receipt)} · UGX {cell(r.amount)} {(['approve','reject'] as const).filter(action=>action==='reject'||r.status==='pending').map(decision=><button type="button" key={decision} disabled={busy} onClick={()=>{const note=window.prompt('Record supporting evidence or rejection reason (12+ characters)');if(note&&note.trim().length>=12)void mutate(()=>runBackendAction(root+'/cash-reversals',String(r.id),'review',{decision,note:note.trim()}))}}>{decision==='approve'?'Approve refund':'Reject / revoke'}</button>)}</div>)}</div>}
     {section==='pos_authorizations' && role==='financial manager' && <form className="fr-action-form" onSubmit={e=>{e.preventDefault();void mutate(()=>createBackendRecord(root+'/pos-authorizations',{...authorization,customer_id:authorization.customer_id||null,funding_journal_id:authorization.funding_journal_id||null}))}}>
       <h2>Prepare settlement authorization</h2>
       <label>Method<select value={authorization.method} onChange={e=>setAuthorization({...authorization,method:e.target.value})}>{['event_charge','house_use','meal_plan','complimentary'].map(k=><option key={k} value={k}>{k.replace(/_/g,' ')}</option>)}</select></label>

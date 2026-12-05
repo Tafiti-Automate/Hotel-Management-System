@@ -928,6 +928,11 @@ class FiscalPeriod(BaseModel):
         ).exclude(journal__status="posted")
         if pending_native.exists() or POSAccountCharge.objects.filter(pos_check__branch=self.branch, business_date__range=(self.start_date,self.end_date)).exclude(journal__status="posted").exists():
             blockers.append("Native POS journals require independent approval and posting.")
+        from apps.hospitality.models import POSCashReversal
+        if POSCashReversal.objects.filter(receipt__pos_check__branch=self.branch,receipt__business_date__range=(self.start_date,self.end_date),status__in=("pending","approved")).exists():
+            blockers.append("Native cash reversals await resolution.")
+        if POSCashReversal.objects.filter(journal__branch=self.branch,journal__business_date__range=(self.start_date,self.end_date),status="paid").exclude(journal__status="posted").exists():
+            blockers.append("Native cash refund journals require independent approval and posting.")
         if open_grns.exists():
             blockers.append(f"{open_grns.count()} GRN(s) are not posted or cancelled.")
         if open_transfers.exists():

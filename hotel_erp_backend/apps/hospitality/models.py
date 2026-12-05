@@ -600,3 +600,28 @@ class KOTCancellation(models.Model):
     class Meta:
         ordering = ("-created_at",)
         constraints = [models.UniqueConstraint(fields=("line",), condition=models.Q(status__in=("pending","approved")), name="kot_cancel_active_line")]
+
+
+class POSCashReversal(models.Model):
+    """One full cash refund per original receipt; preserve sale and stock evidence."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    receipt = models.OneToOneField(POSCashReceipt, on_delete=models.PROTECT, related_name="reversal")
+    reference = models.CharField(max_length=50, unique=True)
+    amount = models.DecimalField(max_digits=15, decimal_places=2)
+    reason = models.CharField(max_length=250)
+    requested_by = models.ForeignKey("accounts.User", on_delete=models.PROTECT, related_name="+")
+    requested_at = models.DateTimeField(auto_now_add=True)
+    status = models.CharField(max_length=16, choices=[("pending","Pending"),("approved","Approved"),("rejected","Rejected"),("paid","Paid")], default="pending")
+    decision_history = models.JSONField(default=list, blank=True)
+    approved_by = models.ForeignKey("accounts.User", on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    journal = models.OneToOneField("finance.LedgerJournal", on_delete=models.PROTECT, null=True, blank=True)
+    cashflow = models.OneToOneField("finance.CashFlow", on_delete=models.PROTECT, null=True, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    paid_by = models.ForeignKey("accounts.User", on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    payout_note = models.CharField(max_length=250, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name="pos_cash_reversal_positive"),
+            models.CheckConstraint(condition=models.Q(status="paid", journal__isnull=False, cashflow__isnull=False, paid_at__isnull=False, paid_by__isnull=False, approved_by__isnull=False)|(~models.Q(status="paid")&models.Q(journal__isnull=True,cashflow__isnull=True,paid_at__isnull=True,paid_by__isnull=True)),name="pos_cash_reversal_payout"),
+        ]

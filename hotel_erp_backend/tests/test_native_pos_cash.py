@@ -7,7 +7,8 @@ from django.utils import timezone
 from django.test import override_settings
 from apps.finance.ledger_models import LedgerAccount, LedgerJournal
 from apps.finance.models import CashFlow, PaymentMethod
-from apps.hospitality.models import POSCashReceipt, CashierSession, POSCheck, POSOrderLine
+from apps.hospitality.models import POSCashReceipt, POSCashReversal, CashierSession, POSCheck, POSOrderLine
+from apps.finance.ledger_service import approve_journal, post_journal
 from apps.hospitality.cash_settlement import inclusive_tax
 from apps.inventory.models import Category, Item, InventoryBalance, StockLedger
 from apps.materials_control.models import FiscalPeriod, OutletAssignment, Recipe, RecipeIngredient
@@ -23,8 +24,8 @@ def test_tax_calculation():
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("with_fee",[False,True])
-def test_cash_settlement_atomic_retry_and_draft_journal(operational_context,with_fee):
+@pytest.mark.parametrize("with_fee,with_refund",[(False,False),(True,False),(True,True)])
+def test_cash_settlement_atomic_retry_and_draft_journal(operational_context,with_fee,with_refund):
     c = operational_context
     cashier, employee = c["staff"]("Cashier", "cashier-native", c["a"])
     OutletAssignment.objects.create(employee=employee, outlet=c["outlet_a"], is_active=True)
@@ -109,6 +110,46 @@ def test_cash_settlement_atomic_retry_and_draft_journal(operational_context,with
     summary=cashier.get(session_url+"cash-summary/")
     assert summary.status_code==200,summary.data
     assert summary.data["expected_cash"]==("12980.00" if with_fee else "11800.00")
+    if with_refund:
+        gm,gm_person=c["staff"]("General Manager","refund-gm",c["a"])
+        fm,fm_person=c["staff"]("Financial Manager","refund-fm",c["a"])
+        outside,_=c["staff"]("General Manager","refund-other",c["b"])
+        approve_journal(actor=gm_person.user,branch_id=c["a"].pk,journal_id=receipt.journal_id)
+        post_journal(actor=fm_person.user,branch_id=c["a"].pk,journal_id=receipt.journal_id)
+        reason={"reason":"Guest approved full refund"}
+        assert cashier.post(url+"request-cash-reversal/",reason,format="json").status_code==400
+        cfg[str(c["outlet_a"].pk)]["refunds"]={"enabled":True,"full_cash_no_stock_recovery_approved":True,"tax_reversal_approved":True}
+        with override_settings(POS_CASH_SETTLEMENT_CONFIG=cfg):
+            requested=cashier.post(url+"request-cash-reversal/",reason,format="json")
+            assert requested.status_code==201,requested.data
+            assert cashier.post(url+"request-cash-reversal/",reason,format="json").status_code==200
+            payout={"confirmed":True,"note":"Cash returned to customer"}
+            assert cashier.post(url+"record-cash-refund/",payout,format="json").status_code==400
+            assert cashier.post(session_url+"close/",{"closing_count":"12980","note":""},format="json").status_code==400
+            review="/api/v1/financial-reports/cash-reversals/"+requested.data["id"]+"/review/"
+            decision={"decision":"approve","note":"Original receipt verified"}
+            assert outside.post(review,decision,format="json").status_code==404
+            assert fm.post(review,decision,format="json").status_code==403
+            approved=gm.post(review,decision,format="json")
+            assert approved.status_code==200,approved.data
+            assert cashier.post(url+"record-cash-refund/",dict(payout,confirmed=False),format="json").status_code==400
+            paid=cashier.post(url+"record-cash-refund/",payout,format="json")
+            assert paid.status_code==201,paid.data
+            assert cashier.post(url+"record-cash-refund/",payout,format="json").status_code==200
+            refund=POSCashReversal.objects.get(receipt=receipt)
+            assert refund.status=="paid" and refund.journal.status=="draft"
+            assert sum(x.debit for x in refund.journal.lines.all())==sum(x.credit for x in refund.journal.lines.all())==D("12980")
+            assert refund.journal.lines.get(account__code="fee").debit==D("1000")
+            assert not refund.journal.lines.filter(account__code__in=("cogs","inv")).exists()
+            assert CashFlow.objects.filter(reference=refund.reference).count()==1
+            bal.refresh_from_db()
+            assert bal.quantity_in_stock==D("9")
+            assert StockLedger.objects.filter(reference_id=receipt.pk).count()==1
+            assert cashier.get(url+"cash-receipt/").data["status"]=="refunded"
+            summary=cashier.get(session_url+"cash-summary/").data
+            assert summary["expected_cash"]=="0.00" and summary["cash_refunds"]=="12980.00"
+            assert cashier.post(session_url+"close/",{"closing_count":"0","note":""},format="json").status_code==200
+        return
     assert cashier.post(session_url+"close/",{"closing_count":"11700","note":""},format="json").status_code==400
     closed=cashier.post(session_url+"close/",{"closing_count":"11700","note":"Count variance verified"},format="json")
     assert closed.status_code==200,closed.data

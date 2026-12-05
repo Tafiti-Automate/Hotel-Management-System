@@ -47,6 +47,8 @@ def cashier_for_check(user, check):
 
 
 def receipt_payload(receipt):
+    from apps.hospitality.cash_reversal import enabled, payload as reversal_payload
+    reversal=getattr(receipt,"reversal",None)
     return {
         "receipt_number": receipt.receipt_number, "check": str(receipt.pos_check_id),
         "business_date": receipt.business_date.isoformat(), "currency": "UGX",
@@ -54,7 +56,9 @@ def receipt_payload(receipt):
         "tendered": str(receipt.tendered), "change": str(receipt.change),
         "extra_charge": receipt.pos_check.extra_charge,
         "journal_status": receipt.journal.status,
-        "status": "cash_recorded",
+        "status": "refunded" if reversal and reversal.status=="paid" else "cash_recorded",
+        "reversal_enabled": enabled(receipt.pos_check),
+        "reversal": reversal_payload(reversal) if reversal else None,
         "notice": "Internal cash receipt, not a fiscal tax invoice.",
     }
 

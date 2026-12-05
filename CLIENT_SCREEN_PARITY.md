@@ -12,7 +12,7 @@ Source: screens.zip, photographs dated 2026-12-01. 25 photos including two dupli
 | 10.59.31 | Tutorials 1–5: POS module, points of sale, menu items, users/passwords, footer notes on bills/receipts | Outlet/recipe/role controls; footer notes pending |
 | 10.59.49 | Tutorials 6–11: placing orders, KOT notes, print bills, splitting bill, cash, electronic payments | Ordering/notes/print/split; cash gated, electronic evidence only |
 | 11.00.10 | Tutorials 12–17: post POS bills to rooms, merge bills, room service, extra charge, add items, POS discount | Room charge gated, draft merge/add/discount; room service operational workflow and extra charge controlled pilot; checkout/payment allocations pending |
-| 11.00.34 | Tutorials 18–23: KDS, KOT progress, KOT summary report, delete order items, returns/reversed sale, cashier handover report | KDS/progress; pre-preparation cancellation implemented, reversal and complete handover pending |
+| 11.00.34 | Tutorials 18–23: KDS, KOT progress, KOT summary report, delete order items, returns/reversed sale, cashier handover report | KDS/progress; pre-preparation cancellation implemented, full cash reversal controlled pilot; partial/stock recovery and complete handover pending |
 | 11.00.53 | Tutorials 24–29: POS printers, close day, clear pending order, menu costing, POS reservations, reservation deposit | Browser printing/draft cancel/costing/reservations partial; printer routing, close day, deposits pending |
 | 11.01.29 | Tutorials 36–41: preset KOT notes, loyalty payment member, tables, auto menu pricing, order notes, credit sales | Notes/tables/credit pilot; presets, loyalty, auto pricing parity pending |
 | 11.02.35 | POS Tables register | Table administration |

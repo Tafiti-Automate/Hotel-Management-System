@@ -14,6 +14,7 @@ from apps.hospitality.cash_settlement import cashier_for_check, receipt_payload,
 from apps.hospitality.cash_config import cash_config
 from apps.hospitality.extra_charges import approved_options
 from apps.hospitality.room_service import room_options, open_room_service, confirm_delivery
+from apps.hospitality.cash_reversal import request_reversal, record_payout, payload as reversal_payload
 from apps.hospitality.kot_cancellation import request_cancellation, review_cancellation, cancellation_payload
 from apps.hospitality.bill_operations import operate, operation_payload, supervisor, waiter_options
 from apps.hospitality.account_charges import account_targets, charge_payload
@@ -765,6 +766,16 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
         response = Response(receipt_payload(receipt))
         response["Cache-Control"] = "no-store"
         return response
+
+    @action(detail=True, methods=("post",), url_path="request-cash-reversal")
+    def request_cash_reversal(self,request,pk=None):
+        row,created=request_reversal(request.user,self.get_object(),request.data.get("reason"))
+        return Response(reversal_payload(row),status=201 if created else 200)
+
+    @action(detail=True, methods=("post",), url_path="record-cash-refund")
+    def record_cash_refund(self,request,pk=None):
+        row,created=record_payout(request.user,self.get_object(),confirmed=request.data.get("confirmed"),note=request.data.get("note"))
+        return Response(reversal_payload(row),status=201 if created else 200)
 
     @action(detail=True, methods=('post',), url_path='add-line')
     def add_line(self, request, pk=None):

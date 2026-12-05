@@ -392,6 +392,8 @@ def close_cashier_session(user, session, closing_count, note):
             raise ValidationError({"status": "Session is already closed."})
         if locked.cashier_id != employee.pk:
             raise PermissionDenied("Only the owning cashier can close their till.")
+        if locked.cash_receipts.filter(reversal__status__in=("pending","approved")).exists():
+            raise ValidationError("Resolve pending or approved cash reversals before closing the till.")
         if locked.cash_receipts.exists():
             from apps.hospitality.till_reconciliation import till_summary
             expected = Decimal(till_summary(locked)["expected_cash"])

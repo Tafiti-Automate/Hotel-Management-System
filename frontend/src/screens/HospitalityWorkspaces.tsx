@@ -176,8 +176,8 @@ type ProvisionalBill = {
   methods: {code: string; label: string; enabled: boolean}[];
 }
 
-type CashReceipt = {receipt_number:string; check:string; business_date:string; currency:string; gross:string; net:string; tax:string; tendered:string; change:string; journal_status:string; notice:string}
-type TillSummary = {session:string; status:string; opening_float:string; cash_sales:string; expected_cash:string; counted_cash:string|null; variance:string|null; receipt_count:number; notice:string}
+type CashReceipt = {receipt_number:string; check:string; business_date:string; currency:string; gross:string; net:string; tax:string; tendered:string; change:string; journal_status:string; notice:string; status?:string; reversal_enabled?:boolean; reversal?:Row|null}
+type TillSummary = {session:string; status:string; opening_float:string; cash_sales:string; cash_refunds?:string; expected_cash:string; counted_cash:string|null; variance:string|null; receipt_count:number; notice:string}
 
 function printCashReceipt(receipt: CashReceipt) {
   const popup = window.open('', '_blank', 'width=480,height=650')
@@ -189,7 +189,7 @@ function printCashReceipt(receipt: CashReceipt) {
   popup.document.body.append(heading)
   for (const text of [receipt.receipt_number, receipt.business_date,
     'Total: UGX '+receipt.gross, 'Net: UGX '+receipt.net, 'Tax: UGX '+receipt.tax,
-    'Cash received: UGX '+receipt.tendered, 'Change: UGX '+receipt.change, receipt.notice]) {
+    'Cash received: UGX '+receipt.tendered, 'Change: UGX '+receipt.change, ...(receipt.reversal?.status==='paid'?['REFUNDED — '+val(receipt.reversal.reference)]:[]), receipt.notice]) {
     const p = popup.document.createElement('p')
     p.textContent = text
     popup.document.body.append(p)
@@ -591,6 +591,20 @@ export function BarPosWorkspace() {
     } catch(e) {setBillError(errorMessage(e))}
     finally {setBillBusy(false)}
   }
+  const cashReversalAction=async(action:'request-cash-reversal'|'record-cash-refund')=>{
+    if(!receipt||receipt.check!==selectedCheck||billBusy||saving)return
+    const payout=action==='record-cash-refund'
+    const note=window.prompt(payout?'Record the verified physical cash refund evidence (12+ characters). Do not pay twice.':'Reason for full cash-sale reversal (12+ characters)')
+    if(!note||note.trim().length<12)return
+    if(payout&&!window.confirm('Confirm the authorized full cash amount was physically returned to the customer. This records the payout; do not pay again.'))return
+    setBillBusy(true);setBillError('')
+    try{
+      const row=await runBackendAction('hospitality-pos-checks',selectedCheck,action,payout?{confirmed:true,note:note.trim()}:{reason:note.trim()})
+      setReceipt(old=>old?{...old,reversal:row,status:row.status==='paid'?'refunded':old.status}:old)
+      setTillSummary(null);setSuccess(payout?'Refund recorded; original receipt retained.':'Refund requested; await independent General Manager approval.')
+    }catch(e){setBillError(errorMessage(e))}
+    finally{setBillBusy(false)}
+  }
   const retrieveReceipt = async () => {
     if (!selectedCheck) return
     setBillBusy(true);setBillError('')
@@ -746,6 +760,8 @@ export function BarPosWorkspace() {
         {receipt && receipt.check===selectedCheck && <div className="hs-panel-body">
           <h3>Recorded cash receipt</h3><p>{receipt.receipt_number}</p><p>Total: UGX {receipt.gross} · Change: UGX {receipt.change}</p><p>Finance journal: {receipt.journal_status}</p>
           <button type="button" className="hs-button" onClick={()=>{try{printCashReceipt(receipt)}catch(e){setBillError(errorMessage(e))}}}>Print internal cash receipt</button>
+          {receipt.reversal&&<div><h4>Returns / Reversed Sale</h4><p>{val(receipt.reversal.reference)} · {val(receipt.reversal.status)} · UGX {val(receipt.reversal.amount)}</p><Notice message={val(receipt.reversal.notice)} kind="info"/>{receipt.reversal.status==='approved'&&receipt.reversal_enabled&&<button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void cashReversalAction('record-cash-refund')}>Record approved physical refund</button>}</div>}
+          {!receipt.reversal&&receipt.reversal_enabled&&receipt.journal_status==='posted'&&<button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void cashReversalAction('request-cash-reversal')}>Returns / Reversed Sale — request full refund</button>}
           <Notice message={receipt.notice} kind="info"/>
         </div>}
         {canOpenSession && <div className="hs-panel-head hs-panel-divider"><h2>Cashier till session</h2><span>Native cash pilot reconciliation</span></div>}
@@ -763,7 +779,7 @@ export function BarPosWorkspace() {
           </form>
         </div>}
         {canOpenSession && tillSummary && <div className="hs-panel-body"><h3>Till reconciliation</h3>
-          <p>Opening float: UGX {tillSummary.opening_float} · Cash sales: UGX {tillSummary.cash_sales}</p>
+          <p>Opening float: UGX {tillSummary.opening_float} · Cash sales: UGX {tillSummary.cash_sales} · Cash refunds: UGX {tillSummary.cash_refunds||'0.00'}</p>
           <p>Expected cash: UGX {tillSummary.expected_cash} · Receipts: {tillSummary.receipt_count}</p>
           {tillSummary.counted_cash!==null && <p>Counted: UGX {tillSummary.counted_cash} · Variance: UGX {tillSummary.variance}</p>}
           <Notice message={tillSummary.notice} kind="info"/>
