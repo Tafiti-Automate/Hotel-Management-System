@@ -1,0 +1,115 @@
+/* Tafiti Hotel Premium — approved slate green, gold and mist reference.
+   Screen presentation only: no data, role permissions or print overrides. */
+@media screen {
+.application-root:is(.screen-app,.screen-launchpad),.hotel-auth-page {
+  --hotel-nav:#36514B;--hotel-nav-secondary:#4B6660;
+  --hotel-gold:#D4A62A;--hotel-gold-hover:#C3921C;--hotel-gold-ink:#23312E;
+  --hotel-canvas:#EAF1F1;--hotel-panel:#FFFFFF;--hotel-soft:#F5F8F8;--hotel-mist:#DCE9E8;
+  --hotel-line:#D9E2E2;--hotel-line-strong:#B9CDCB;
+  --hotel-ink:#23312E;--hotel-muted:#526662;--hotel-faint:#617570;
+  --hotel-accent:#36514B;--hotel-accent-hover:#2B443E;--hotel-accent-soft:#DCE9E5;
+  --hotel-shadow:0 6px 20px rgba(35,49,46,.07);
+  --hotel-card-radius:14px;--hotel-control-radius:10px;
+}
+.application-root:is(.screen-app,.screen-launchpad).mode-dark {
+  --hotel-canvas:#172626;--hotel-panel:#233737;--hotel-soft:#2A4140;--hotel-mist:#304B49;
+  --hotel-line:#405C58;--hotel-line-strong:#58746E;
+  --hotel-ink:#EFF6F4;--hotel-muted:#C6D7D2;--hotel-faint:#AABFB9;
+  --hotel-accent:#B4D7CA;--hotel-accent-hover:#CDE6DD;--hotel-accent-soft:#344F48;
+  --hotel-shadow:0 4px 16px rgba(0,0,0,.18);
+}
+.application-root:is(.screen-app,.screen-launchpad) {
+  --bg:var(--hotel-canvas)!important;--surface:var(--hotel-panel)!important;
+  --surface-2:var(--hotel-soft)!important;--surface-3:var(--hotel-mist)!important;
+  --text:var(--hotel-ink)!important;--text-muted:var(--hotel-muted)!important;--text-faint:var(--hotel-faint)!important;
+  --border:var(--hotel-line)!important;--border-2:var(--hotel-line-strong)!important;
+  --accent:var(--hotel-accent)!important;--accent-strong:var(--hotel-accent-hover)!important;--accent-soft:var(--hotel-accent-soft)!important;
+  --shadow:var(--hotel-shadow)!important;--shadow-sm:0 1px 4px rgba(35,49,46,.08)!important;
+  --hp-canvas:var(--hotel-canvas);--hp-surface:var(--hotel-panel);--hp-surface-muted:var(--hotel-soft);
+  --hp-navy:var(--hotel-nav);--hp-navy-hover:var(--hotel-nav-secondary);--hp-navy-soft:var(--hotel-mist);
+  --hp-terracotta:var(--hotel-gold);--hp-amber:var(--hotel-gold);
+  --hp-text:var(--hotel-ink);--hp-text-muted:var(--hotel-muted);--hp-text-faint:var(--hotel-faint);
+  --hp-border:var(--hotel-line);--hp-border-strong:var(--hotel-line-strong);
+  --hp-radius-card:var(--hotel-card-radius)!important;--hp-radius-control:var(--hotel-control-radius)!important;
+  --erp-navy-950:var(--hotel-nav);--erp-navy-900:var(--hotel-nav);--erp-navy-800:var(--hotel-nav-secondary);--erp-nav:var(--hotel-nav);
+  --erp-canvas:var(--hotel-canvas);--erp-surface:var(--hotel-panel);--erp-surface-subtle:var(--hotel-soft);--erp-surface-muted:var(--hotel-mist);
+  --erp-border:var(--hotel-line);--erp-border-soft:var(--hotel-line);
+  --erp-text:var(--hotel-ink);--erp-text-muted:var(--hotel-muted);--erp-text-faint:var(--hotel-faint);
+  --erp-blue-700:var(--hotel-nav);--erp-blue-600:var(--hotel-accent);--erp-blue-500:var(--hotel-nav-secondary);--erp-blue-100:var(--hotel-mist);--erp-blue-50:var(--hotel-soft);
+  --ui-navy:var(--hotel-nav);--ui-navy-2:var(--hotel-nav-secondary);--ui-navy-3:var(--hotel-accent);
+  --ui-bg:var(--hotel-canvas);--ui-panel:var(--hotel-panel);--ui-panel-soft:var(--hotel-soft);--ui-line:var(--hotel-line);--ui-line-strong:var(--hotel-line-strong);
+  --ui-text:var(--hotel-ink);--ui-muted:var(--hotel-muted);--ui-faint:var(--hotel-faint);
+  --approved-navy-950:var(--hotel-nav);--approved-navy-900:var(--hotel-nav);--approved-blue:var(--hotel-accent);--approved-blue-strong:var(--hotel-accent-hover);--approved-blue-soft:var(--hotel-mist);
+  --approved-canvas:var(--hotel-canvas);--approved-card:var(--hotel-panel);--approved-border:var(--hotel-line);--approved-text:var(--hotel-ink);--approved-muted:var(--hotel-muted);
+  --ds-primary:var(--hotel-accent);--ds-primary-soft:var(--hotel-accent-soft);--ds-focus:var(--hotel-accent);
+  background:var(--hotel-canvas)!important;color:var(--hotel-ink)!important;
+}
+.application-root.screen-app.mode-dark {
+  --good:#8AD9A3!important;--good-soft:#254C38!important;--warn:#F2D085!important;--warn-soft:#514326!important;--bad:#FFB2AE!important;--bad-soft:#542D2D!important;
+}
+.application-root.screen-app[data-ui-version] :is(.neo-app-shell,.neo-app-main,.neo-workspace,.erp-page-heading) {
+  background:var(--hotel-canvas)!important;color:var(--hotel-ink)!important;
+}
+.application-root.screen-app[data-ui-version] .neo-sidebar {
+  background:var(--hotel-nav)!important;color:#F4FAF8!important;
+  box-shadow:none!important;border-right:0!important;
+}
+.application-root.screen-app[data-ui-version] .neo-sidebar :is(.neo-nav-heading,.neo-nav-icon,.neo-context-icon) {color:#E8C76B!important}
+.application-root.screen-app[data-ui-version] .neo-sidebar .neo-nav-item {border-radius:24px!important;color:#F4FAF8!important;box-shadow:none!important}
+.application-root.screen-app[data-ui-version] .neo-sidebar .neo-nav-item:hover {background:#4B6660!important}
+.application-root.screen-app[data-ui-version] .neo-sidebar .neo-nav-item.is-active {
+  background:#EAF1F1!important;color:#23312E!important;border-radius:24px 4px 4px 24px!important;box-shadow:none!important;
+}
+.application-root.screen-app[data-ui-version] .neo-sidebar .neo-nav-item.is-active .neo-nav-icon {color:#846315!important}
+.application-root.screen-app[data-ui-version] .neo-sidebar.is-collapsed .neo-nav-item.is-active {border-radius:14px!important}
+.application-root.screen-app[data-ui-version] .neo-sidebar .neo-context-card {border-radius:12px!important;background:#FFFFFF12!important}
+.application-root.screen-app[data-ui-version] .neo-header {background:var(--hotel-panel)!important;border-color:var(--hotel-line)!important;box-shadow:0 2px 8px rgba(35,49,46,.035)!important}
+.application-root.screen-app[data-ui-version] .neo-header :is(.neo-search,.neo-property-chip,.neo-fiscal-chip,.neo-header-icon,.neo-profile-trigger,.neo-search kbd) {
+  background:var(--hotel-soft)!important;color:var(--hotel-ink)!important;border-color:var(--hotel-line)!important;border-radius:999px!important;
+}
+.application-root.screen-app[data-ui-version] .neo-header .neo-profile-trigger strong{color:var(--hotel-ink)!important}
+.application-root.screen-app[data-ui-version] .neo-header .neo-profile-trigger small{color:var(--hotel-muted)!important}
+.application-root.screen-app[data-ui-version] .neo-workspace :is(
+  .panel,.card,.workspace-card,.table-card,.report-card,.dashboard-panel,.neo-dashboard-card,.neo-metric-card,
+  .mc-dense-panel,.mc-form-panel,.mc-detail-panel,.mc-master-list,.mc-footer-panel,.mc-invoice-detail,.mc-three-way,
+  .bp-panel,.ds-card,.ds-detail,.ds-panel,.soh-panel,.finance-table-card,.procurement-queue-card,.procurement-detail-panel,
+  .finance-action-panel,.access-card,.workflow-control-panel,.workflow-queue-panel,
+  .quote-v2-explorer,.quote-v2-selected-card,.quote-v2-comparison,.quote-v2-review-panel,.quote-v2-decision-card,.quote-v2-actions-card,
+  .hs-panel,.fr-controls
+) {background:var(--hotel-panel)!important;color:var(--hotel-ink)!important;border-color:var(--hotel-line)!important;border-radius:var(--hotel-card-radius)!important;box-shadow:var(--hotel-shadow)!important}
+.application-root.screen-app[data-ui-version] .neo-workspace :is(.neo-dashboard-intro h1,.mc-workspace-head h1,.workbench-hero h1,.ds-hero h1,.soh-title h1,.erp-page-heading h1,.fr-heading h1,.quote-v2-pagehead h1) {color:var(--hotel-ink)!important}
+.application-root.screen-app[data-ui-version] .neo-workspace table thead th {background:var(--hotel-soft)!important;color:var(--hotel-muted)!important;border-color:var(--hotel-line)!important}
+.application-root.screen-app[data-ui-version] .neo-workspace table tbody td {border-color:var(--hotel-line)!important}
+.application-root.screen-app[data-ui-version] .neo-workspace table tbody tr:hover {background:var(--hotel-soft)!important}
+.application-root.screen-app[data-ui-version] :is(.neo-workspace,[role="dialog"]) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea) {
+  border-radius:var(--hotel-control-radius)!important;
+}
+.application-root.screen-app[data-ui-version] .neo-workspace :is(.mc-primary,.erp-primary,.bp-primary,.ds-btn-primary,.hs-button-primary,.mc-action-primary,.btn-primary,.primary-action,.quote-v2-btn.primary,.quote-v2-action.primary):not(:disabled):not([aria-disabled=true]) {
+  background:var(--hotel-gold)!important;color:var(--hotel-gold-ink)!important;border-color:var(--hotel-gold)!important;border-radius:var(--hotel-control-radius)!important;box-shadow:none!important;
+}
+.application-root.screen-app[data-ui-version] .neo-workspace :is(.mc-primary,.erp-primary,.bp-primary,.ds-btn-primary,.hs-button-primary,.mc-action-primary,.btn-primary,.primary-action,.quote-v2-btn.primary,.quote-v2-action.primary):hover:not(:disabled):not([aria-disabled=true]) {
+  background:var(--hotel-gold-hover)!important;color:var(--hotel-gold-ink)!important;border-color:var(--hotel-gold-hover)!important;
+}
+.application-root.screen-app[data-ui-version] .neo-workspace :is(.mc-action,.mc-secondary,.bp-quiet,.ds-btn-secondary,.quote-v2-btn.secondary) {border-radius:var(--hotel-control-radius)!important;box-shadow:none!important}
+.application-root.screen-app[data-ui-version] .hs-selling-workspace {--pos-espresso:var(--hotel-nav);--pos-raised:var(--hotel-nav-secondary);--pos-gold:var(--hotel-gold);--pos-emerald:var(--hotel-nav);--pos-emerald-hover:var(--hotel-nav-secondary)}
+.application-root.screen-app[data-ui-version] .hs-pos-management .hs-menu-heading{background:var(--hotel-nav);border-bottom-color:var(--hotel-gold)}
+.application-root.screen-app[data-ui-version] .quote-v2{--quote-green:var(--hotel-nav);--quote-gold:#AD8134}
+.application-root.screen-launchpad :is(.neo-launchpad,.neo-launchpad-main){background:var(--hotel-canvas)!important;color:var(--hotel-ink)!important}
+.application-root.screen-launchpad :is(.neo-launchpad-header,.neo-module-card,.neo-session-card){background:var(--hotel-panel)!important;color:var(--hotel-ink)!important;border-color:var(--hotel-line)!important;border-radius:var(--hotel-card-radius)!important;box-shadow:var(--hotel-shadow)!important}
+.hotel-auth-page{background:var(--hotel-canvas);color:var(--hotel-ink)}
+.hotel-auth-page::before{background:var(--hotel-mist)}
+.hotel-auth-stage{background:linear-gradient(150deg,#FFFFFF,#DCE9E8);border-radius:22px;box-shadow:0 24px 45px rgba(35,49,46,.16)}
+.hotel-auth-brand span{background:var(--hotel-gold)}
+.hotel-auth-card{background:var(--hotel-panel);border-color:var(--hotel-line);border-radius:20px;box-shadow:var(--hotel-shadow)}
+.hotel-auth-card h1,.hotel-auth-card label,.hotel-auth-card button:not(.hotel-auth-submit){color:var(--hotel-nav)}
+.hotel-auth-card input:not([type=checkbox]){background:var(--hotel-soft);border-color:var(--hotel-line-strong);color:var(--hotel-ink);border-radius:var(--hotel-control-radius)}
+.hotel-auth-submit{background:var(--hotel-gold);color:var(--hotel-gold-ink);box-shadow:none}
+.hotel-auth-submit:hover:not(:disabled){background:var(--hotel-gold-hover)}
+.hotel-auth-card :is(input,button):focus-visible{outline-color:var(--hotel-nav)}
+.hotel-auth-options input{accent-color:var(--hotel-nav)}
+.hotel-auth-credit{color:var(--hotel-muted)}
+@media(max-width:680px){
+  .application-root.screen-app[data-ui-version] .neo-workspace{--hotel-card-radius:12px;--hotel-control-radius:9px}
+  .hotel-auth-stage{border-radius:14px}
+}
+}
