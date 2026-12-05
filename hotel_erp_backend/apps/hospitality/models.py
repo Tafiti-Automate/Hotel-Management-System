@@ -482,3 +482,37 @@ class POSElectronicEvidence(models.Model):
             models.UniqueConstraint(fields=("pos_check",), condition=models.Q(status__in=("pending", "matched")), name="pos_evidence_active_check"),
             models.CheckConstraint(condition=models.Q(amount__gt=0), name="pos_evidence_amount_positive"),
         ]
+
+
+class POSAccountCharge(models.Model):
+    """Property-scoped noncash receivable, not a payment or a tax invoice."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    pos_check = models.OneToOneField(POSCheck, on_delete=models.PROTECT, related_name="account_charge")
+    session = models.ForeignKey(CashierSession, on_delete=models.PROTECT)
+    journal = models.OneToOneField("finance.LedgerJournal", on_delete=models.PROTECT)
+    method = models.CharField(max_length=20, choices=[("credit_sale", "Credit sale"), ("room_charge", "Charge to room")])
+    customer = models.ForeignKey("customers.Customer", on_delete=models.PROTECT)
+    folio = models.ForeignKey(GuestFolio, on_delete=models.PROTECT, null=True, blank=True, related_name="pos_charges")
+    reference = models.CharField(max_length=50, unique=True)
+    fingerprint = models.CharField(max_length=64)
+    business_date = models.DateField()
+    gross = models.DecimalField(max_digits=15, decimal_places=2)
+    net = models.DecimalField(max_digits=15, decimal_places=2)
+    tax = models.DecimalField(max_digits=15, decimal_places=2)
+    cogs = models.DecimalField(max_digits=18, decimal_places=2)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(gross__gt=0, net__gte=0, tax__gte=0, cogs__gte=0), name="pos_account_charge_positive"),
+            models.CheckConstraint(condition=models.Q(gross=models.F("net")+models.F("tax")), name="pos_account_charge_tax_balance"),
+            models.CheckConstraint(condition=models.Q(method="credit_sale", folio__isnull=True)|models.Q(method="room_charge", folio__isnull=False), name="pos_account_charge_target"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Posted account charges are immutable.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Use an approved reversal rather than deleting a charge.")

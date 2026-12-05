@@ -153,16 +153,22 @@ class KitchenOrderTicketSerializer(serializers.ModelSerializer):
 
 class GuestFolioSerializer(serializers.ModelSerializer):
     balance = serializers.SerializerMethodField()
+    native_pos_charges = serializers.SerializerMethodField()
 
     class Meta:
         model = GuestFolio
-        fields = ("id", "branch", "reservation", "status", "opened_by", "created_at", "balance")
+        fields = ("id", "branch", "reservation", "status", "opened_by", "created_at", "balance", "native_pos_charges")
         read_only_fields = fields
 
     def get_balance(self, obj):
         # Posting journal is not yet available. Zero must not be presented
         # as a settled guest balance: it is an uninitialized ledger.
         return None
+
+    def get_native_pos_charges(self, obj):
+        from django.db.models import Sum
+        from decimal import Decimal
+        return format(obj.pos_charges.aggregate(total=Sum("gross"))["total"] or Decimal("0.00"), ".2f")
 
 
 class CashierSessionSerializer(serializers.ModelSerializer):

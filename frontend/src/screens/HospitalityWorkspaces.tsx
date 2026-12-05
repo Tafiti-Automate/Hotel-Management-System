@@ -260,6 +260,10 @@ export function BarPosWorkspace() {
   const [tenderAmount, setTenderAmount] = useState('')
   const [paymentReference, setPaymentReference] = useState('')
   const [electronicChannel, setElectronicChannel] = useState('mobile_money')
+  const [accountOptions, setAccountOptions] = useState<Row[]>([])
+  const [accountTarget, setAccountTarget] = useState('')
+  const [accountReview, setAccountReview] = useState<Row|null>(null)
+  const [accountRecord, setAccountRecord] = useState<Row|null>(null)
   const [evidenceStatus, setEvidenceStatus] = useState<Row[]>([])
   const [preflight, setPreflight] = useState<{check:string; method:string; bill_fingerprint:string; bill_total:string; tendered:string; change:string; settlement_enabled:boolean; blockers:string[]; notice:string} | null>(null)
   const [receipt, setReceipt] = useState<CashReceipt | null>(null)
@@ -388,7 +392,8 @@ export function BarPosWorkspace() {
   }
   useEffect(() => {setBillPreview(null);setBillError('');setPreflight(null);setTenderAmount('');setPaymentReference('')}, [selectedCheck, outlet, orderLines])
   useEffect(() => {setPreflight(null)}, [tenderMethod, tenderAmount, paymentReference, electronicChannel])
-  useEffect(() => {setEvidenceStatus([])}, [selectedCheck, outlet])
+  useEffect(() => {setEvidenceStatus([]);setAccountOptions([]);setAccountTarget('');setAccountReview(null);setAccountRecord(null)}, [selectedCheck, outlet])
+  useEffect(() => {setAccountReview(null)}, [accountTarget])
   const previewBill = async () => {
     if (!selectedCheck) return
     setBillBusy(true);setBillError('');setBillPreview(null)
@@ -411,6 +416,37 @@ export function BarPosWorkspace() {
       setPreflight(result as unknown as NonNullable<typeof preflight>)
     } catch(e) {setBillError(errorMessage(e))}
     finally {setBillBusy(false)}
+  }
+  const loadAccountTargets = async () => {
+    if (!visibleBill || !canOpenSession) return
+    setBillBusy(true);setBillError('');setAccountOptions([]);setAccountReview(null)
+    try {setAccountOptions(await readBackendPayload('hospitality-pos-checks/'+encodeURIComponent(visibleBill.check)+'/account-targets') as unknown as Row[])}
+    catch(e){setBillError(errorMessage(e))}
+    finally{setBillBusy(false)}
+  }
+  const accountAction = async (validateOnly:boolean) => {
+    const target=accountOptions.find(row=>val(row.method)+':'+val(row.id)===accountTarget)
+    if (!visibleBill || !target || !canOpenSession || billBusy || saving) return
+    if (!validateOnly && (!accountReview || val(accountReview.check)!==visibleBill.check ||
+      val(accountReview.bill_fingerprint)!==visibleBill.bill_fingerprint ||
+      val(accountReview.target)!==val(target.id) || val(accountReview.method)!==val(target.method))) return
+    if (!validateOnly && !window.confirm('Record an unpaid account charge and deduct stock? No payment will be recorded.')) return
+    setBillBusy(true);setBillError('')
+    try {
+      const row=await runBackendAction('hospitality-pos-checks',visibleBill.check,'account-charge',{
+        method:val(target.method),target:val(target.id),bill_fingerprint:visibleBill.bill_fingerprint,validate_only:validateOnly,
+      })
+      if (validateOnly) setAccountReview(row)
+      else {setAccountRecord(row);setAccountReview(null);setBillPreview(null);setSuccess('Account charge recorded. No payment collected.');await load()}
+    }catch(e){setBillError(errorMessage(e))}
+    finally{setBillBusy(false)}
+  }
+  const retrieveAccountCharge = async () => {
+    if (!selectedCheck) return
+    setBillBusy(true);setBillError('')
+    try {setAccountRecord(await readBackendPayload('hospitality-pos-checks/'+encodeURIComponent(selectedCheck)+'/account-charge-record') as unknown as Row)}
+    catch(e){setBillError(errorMessage(e))}
+    finally{setBillBusy(false)}
   }
   const refreshElectronicEvidence = async () => {
     if (!selectedCheck || !canOpenSession) return
@@ -549,6 +585,12 @@ export function BarPosWorkspace() {
             <div className="hs-inline-actions" aria-label="Planned settlement methods">{visibleBill.methods.map(method=><button key={method.code} type="button" className="hs-button" disabled title="Financial posting is not enabled">{method.label}</button>)}</div>
             <Notice message={visibleBill.notice} kind="info"/>
             {visibleBill.electronic_hold && <Notice message="Electronic evidence is awaiting resolution. Do not collect cash or change this bill." kind="info"/>}
+            {canOpenSession && visibleBill.cashier_session_open && !visibleBill.electronic_hold && <div className="hs-order-form">
+              <button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void loadAccountTargets()}>Load approved credit / room accounts</button>
+              {!!accountOptions.length && <><label>Account<select value={accountTarget} disabled={billBusy} onChange={e=>setAccountTarget(e.target.value)}><option value="">Choose approved account</option>{accountOptions.map(row=><option key={val(row.method)+':'+val(row.id)} value={val(row.method)+':'+val(row.id)}>{val(row.method).replace('_',' ')} · {val(row.label)}</option>)}</select></label>
+              <button type="button" className="hs-button" disabled={billBusy||saving||!accountTarget} onClick={()=>void accountAction(true)}>Validate account charge</button></>}
+              {accountReview && val(accountReview.check)===visibleBill.check && val(accountReview.bill_fingerprint)===visibleBill.bill_fingerprint && <><p>Validated receivable: UGX {val(accountReview.bill_total)}</p><button type="button" className="hs-button hs-button-primary" disabled={billBusy||saving} onClick={()=>void accountAction(false)}>Confirm account charge</button></>}
+            </div>}
             {canOpenSession && visibleBill.cashier_session_open && <form className="hs-order-form" onSubmit={e=>void prepareSettlement(e)}>
               <label>Settlement validation<select value={tenderMethod} disabled={billBusy} onChange={e=>setTenderMethod(e.target.value as 'cash'|'electronic')}><option value="cash">Cash</option><option value="electronic">Electronic</option></select></label>
               <label>{tenderMethod==='cash'?'Proposed cash tender':'Proposed electronic amount'}<input type="number" min="0.01" step="0.01" value={tenderAmount} disabled={billBusy} required onChange={e=>setTenderAmount(e.target.value)}/></label>
@@ -566,7 +608,8 @@ export function BarPosWorkspace() {
           </div>}
         </div>
         {canOpenSession && selectedCheck && <div className="hs-panel-body"><button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void refreshElectronicEvidence()}>Review electronic evidence status</button>{evidenceStatus.filter(row=>val(row.check)===selectedCheck).map(row=><p key={val(row.id)}>{val(row.channel)} · {val(row.reference)} · UGX {val(row.amount)} · {val(row.status)}. No settlement posted.</p>)}</div>}
-        {canOpenSession && selectedChecks.some(row=>val(row.id)===selectedCheck && row.status==='settled') && <div className="hs-panel-body"><button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void retrieveReceipt()}>Retrieve cash receipt</button></div>}
+        {canOpenSession && selectedChecks.some(row=>val(row.id)===selectedCheck && row.status==='settled') && <div className="hs-panel-body"><button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void retrieveReceipt()}>Retrieve cash receipt</button> <button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void retrieveAccountCharge()}>Retrieve account charge</button></div>}
+        {accountRecord && val(accountRecord.check)===selectedCheck && <div className="hs-panel-body"><h3>Recorded account charge</h3><p>{val(accountRecord.reference)} · {val(accountRecord.method)} · UGX {val(accountRecord.gross)}</p><Notice message={val(accountRecord.notice)} kind="info"/></div>}
         {receipt && receipt.check===selectedCheck && <div className="hs-panel-body">
           <h3>Recorded cash receipt</h3><p>{receipt.receipt_number}</p><p>Total: UGX {receipt.gross} · Change: UGX {receipt.change}</p><p>Finance journal: {receipt.journal_status}</p>
           <button type="button" className="hs-button" onClick={()=>{try{printCashReceipt(receipt)}catch(e){setBillError(errorMessage(e))}}}>Print internal cash receipt</button>

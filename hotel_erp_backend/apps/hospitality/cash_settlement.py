@@ -12,7 +12,8 @@ from apps.finance.ledger_models import LedgerAccount, LedgerJournal, LedgerLine
 from apps.finance.ledger_validation import validate_lines
 from apps.finance.models import CashFlow, PaymentMethod
 from apps.hospitality.cash_config import cash_config
-from apps.hospitality.models import CashierSession, POSCashReceipt, POSCheck
+from apps.hospitality.models import CashierSession, POSCashReceipt, POSAccountCharge, POSCheck
+from apps.hospitality.account_charges import resolve_target
 from apps.hospitality.services import require_outlet, require_property
 from apps.hospitality.settlement_preflight import bill_fingerprint, money_amount, validate_tender
 from apps.inventory.models import InventoryBalance, InventoryBatch, StockLedger
@@ -56,17 +57,26 @@ def receipt_payload(receipt):
 
 
 @transaction.atomic
-def settle_cash(user, check, *, amount, fingerprint, validate_only=False):
+def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method="cash", target_id=None):
     employee = cashier_for_check(user, check)
     Branch.objects.select_for_update().get(pk=check.branch_id)
     check = POSCheck.objects.select_for_update().get(pk=check.pk)
     cashier_for_check(user, check)
-    tendered = money_amount(amount)
+    if method not in ("cash", "credit_sale", "room_charge"):
+        raise ValidationError("Unsupported settlement method.")
+    noncash = method != "cash"
+    tendered = money_amount(amount) if not noncash else ZERO
+    prior_charge = POSAccountCharge.objects.filter(pos_check=check).select_related("session", "journal").first()
+    if prior_charge:
+        if (validate_only or prior_charge.session.cashier_id != employee.pk or prior_charge.fingerprint != fingerprint
+                or prior_charge.method != method or str(prior_charge.folio_id or prior_charge.customer_id) != str(target_id)):
+            raise ValidationError("Check already charged; do not collect another payment.")
+        return prior_charge, False
     prior = POSCashReceipt.objects.filter(pos_check=check).select_related("session", "journal").first()
     if prior:
         if validate_only:
             raise ValidationError("Check already settled.")
-        if prior.session.cashier_id != employee.pk or prior.fingerprint != fingerprint or prior.tendered != tendered:
+        if noncash or prior.session.cashier_id != employee.pk or prior.fingerprint != fingerprint or prior.tendered != tendered:
             raise ValidationError("Check already settled; do not collect another payment.")
         return prior, False
     cfg = cash_config(check.outlet_id)
@@ -76,8 +86,8 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False):
         raise ValidationError("Only open checks can be settled.")
     from apps.hospitality.electronic_evidence import require_unheld
     require_unheld(check)
-    if check.reservation_id:
-        raise ValidationError("Room-charge checks are not supported by this cash pilot.")
+    if check.reservation_id and method != "room_charge":
+        raise ValidationError("Use the matching room folio for this check.")
     session = CashierSession.objects.select_for_update().filter(
         branch_id=check.branch_id, outlet_id=check.outlet_id, cashier=employee,
         status=CashierSession.STATUS_OPEN,
@@ -91,7 +101,12 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False):
         raise ValidationError("Bill changed; review it again before settlement.")
     active = [x for x in lines if not x.voided_at]
     gross = sum((x.line_total for x in active), ZERO)
-    tendered, change, _ = validate_tender("cash", gross, tendered)
+    if noncash:
+        validate_tender("cash", gross, gross)
+        customer, folio, receivable_code = resolve_target(check, cfg, method, target_id, gross)
+        change = ZERO
+    else:
+        tendered, change, _ = validate_tender("cash", gross, tendered)
     today = timezone.localdate()
     if timezone.localdate(session.opened_at) != today:
         raise ValidationError("Close the earlier business-date till and open today's till.")
@@ -144,6 +159,10 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False):
     expected = {"cash": ("asset", True), "revenue": ("revenue", False),
                 "tax": ("liability", False), "inventory": ("asset", False), "cogs": ("expense", False)}
     account_codes = cfg.get("accounts")
+    if noncash and isinstance(account_codes, dict):
+        account_codes = {**account_codes, "receivable": receivable_code}
+        expected.pop("cash")
+        expected["receivable"] = ("asset", False)
     if not isinstance(account_codes, dict) or any(not isinstance(account_codes.get(k), str) for k in expected):
         raise ValidationError("Finance must configure all five ledger accounts.")
     if len({account_codes[k] for k in expected}) != len(expected):
@@ -158,45 +177,53 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False):
         accounts[key] = account
     # PaymentMethod is global master data. Pilot requires an explicitly chosen
     # active cash method and does not create or guess payment methods.
-    cash_name = cfg.get("cash_payment_method")
-    if not isinstance(cash_name, str) or not cash_name.strip():
-        raise ValidationError("Configure the cash payment method.")
-    payment_method = PaymentMethod.objects.filter(name=cash_name, is_active=True).first()
-    if not payment_method:
-        raise ValidationError("Configured cash payment method is unavailable.")
-    rows = [(accounts["cash"], gross, ZERO), (accounts["revenue"], ZERO, net)]
+    if not noncash:
+        cash_name = cfg.get("cash_payment_method")
+        if not isinstance(cash_name, str) or not cash_name.strip():
+            raise ValidationError("Configure the cash payment method.")
+        payment_method = PaymentMethod.objects.filter(name=cash_name, is_active=True).first()
+        if not payment_method:
+            raise ValidationError("Configured cash payment method is unavailable.")
+    activity = "" if noncash else "operating"
+    rows = [(accounts["receivable" if noncash else "cash"], gross, ZERO), (accounts["revenue"], ZERO, net)]
     if tax:
         rows.append((accounts["tax"], ZERO, tax))
     if cogs:
         rows.extend([(accounts["cogs"], cogs, ZERO), (accounts["inventory"], ZERO, cogs)])
     try:
-        validate_lines([(a.kind, a.is_cash, d, c) for a,d,c in rows], cash_activity="operating")
+        validate_lines([(a.kind, a.is_cash, d, c) for a,d,c in rows], cash_activity=activity)
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-    receipt_number = "POS-CASH-" + check.pk.hex.upper()
-    source_key = "native-pos-cash:" + str(check.pk)
+    receipt_number = ("POS-ACCT-" if noncash else "POS-CASH-") + check.pk.hex.upper()
+    source_key = ("native-pos-account:" if noncash else "native-pos-cash:") + str(check.pk)
     if LedgerJournal.objects.filter(branch_id=check.branch_id, source_key=source_key).exists():
         raise ValidationError("Existing POS journal requires Finance reconciliation.")
     if validate_only:
         return {
-            "check": str(check.pk), "method": "cash", "currency": "UGX",
+            "check": str(check.pk), "method": method, "currency": "UGX",
+            "target": str(target_id) if noncash else "",
             "bill_total": format(gross, ".2f"), "tendered": format(tendered, ".2f"),
             "change": format(change, ".2f"), "reference": "",
             "cashier_session": str(session.pk), "bill_fingerprint": fingerprint,
             "status": "preflight_only", "settlement_enabled": True,
             "blockers": [],
-            "notice": "Cash pilot checks passed. Confirm actual cash received before recording. Final posting revalidates all controls.",
+            "notice": "Account charge validated; no funds will be recorded." if noncash else "Cash pilot checks passed. Confirm actual cash received before recording. Final posting revalidates all controls.",
         }
     journal = LedgerJournal.objects.create(branch_id=check.branch_id, period=periods[0],
-        source_key=source_key, business_date=today, evidence="Internal cash receipt " + receipt_number,
-        cash_activity="operating", prepared_by=user)
+        source_key=source_key, business_date=today, evidence="Internal POS evidence " + receipt_number,
+        cash_activity=activity, prepared_by=user)
     LedgerLine.objects.bulk_create([LedgerLine(journal=journal, account=a, debit=d, credit=c) for a,d,c in rows])
-    flow = CashFlow.objects.create(store_id=check.outlet_id, amount=gross,
-        transaction_type=CashFlowType.INFLOW, reference=receipt_number, payment_method=payment_method,
-        note="Native POS cash receipt; journal awaits independent approval.", created_by=user)
-    receipt = POSCashReceipt.objects.create(pos_check=check, session=session, journal=journal, cashflow=flow,
-        receipt_number=receipt_number, fingerprint=fingerprint, business_date=today,
-        gross=gross, net=net, tax=tax, tendered=tendered, change=change, cogs=cogs)
+    if noncash:
+        receipt = POSAccountCharge.objects.create(pos_check=check, session=session, journal=journal,
+            method=method, customer=customer, folio=folio, reference=receipt_number,
+            fingerprint=fingerprint, business_date=today, gross=gross, net=net, tax=tax, cogs=cogs)
+    else:
+        flow = CashFlow.objects.create(store_id=check.outlet_id, amount=gross,
+            transaction_type=CashFlowType.INFLOW, reference=receipt_number, payment_method=payment_method,
+            note="Native POS cash receipt; journal awaits independent approval.", created_by=user)
+        receipt = POSCashReceipt.objects.create(pos_check=check, session=session, journal=journal, cashflow=flow,
+            receipt_number=receipt_number, fingerprint=fingerprint, business_date=today,
+            gross=gross, net=net, tax=tax, tendered=tendered, change=change, cogs=cogs)
     for item_id, qty in demand.items():
         bal = balances[item_id]
         bal.quantity_in_stock -= qty

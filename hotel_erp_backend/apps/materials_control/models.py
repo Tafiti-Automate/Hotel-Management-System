@@ -525,13 +525,13 @@ class POSImportBatch(BaseModel):
             # Native and imported sales must never deplete the same outlet/date.
             from apps.departments.models import Branch
             from apps.hospitality.cash_config import cash_config
-            from apps.hospitality.models import POSCashReceipt
+            from apps.hospitality.models import POSCashReceipt, POSAccountCharge
             Branch.objects.select_for_update().get(pk=self.outlet.branch_id)
             batch = POSImportBatch.objects.select_for_update().get(pk=self.pk)
             if cash_config(batch.outlet_id) or POSCashReceipt.objects.filter(
                 pos_check__outlet_id=batch.outlet_id, business_date=batch.business_date,
-            ).exists():
-                raise ValidationError("External POS depletion is blocked for a native cash outlet/date.")
+            ).exists() or POSAccountCharge.objects.filter(pos_check__outlet_id=batch.outlet_id, business_date=batch.business_date).exists():
+                raise ValidationError("External POS depletion is blocked for a native POS outlet/date.")
             lines = list(
                 batch.lines.filter(inventory_changes_applied=False).select_for_update()
             )
@@ -922,12 +922,12 @@ class FiscalPeriod(BaseModel):
             blockers.append(f"{unresolved_credits.count()} supplier credit note(s) need posting or resolution.")
         if unresolved_pos.exists():
             blockers.append(f"{unresolved_pos.count()} POS import(s) need depletion.")
-        from apps.hospitality.models import POSCashReceipt
+        from apps.hospitality.models import POSCashReceipt, POSAccountCharge
         pending_native = POSCashReceipt.objects.filter(
             pos_check__branch=self.branch, business_date__range=(self.start_date, self.end_date),
         ).exclude(journal__status="posted")
-        if pending_native.exists():
-            blockers.append("Native POS cash journals require independent approval and posting.")
+        if pending_native.exists() or POSAccountCharge.objects.filter(pos_check__branch=self.branch, business_date__range=(self.start_date,self.end_date)).exclude(journal__status="posted").exists():
+            blockers.append("Native POS journals require independent approval and posting.")
         if open_grns.exists():
             blockers.append(f"{open_grns.count()} GRN(s) are not posted or cancelled.")
         if open_transfers.exists():

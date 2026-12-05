@@ -12,11 +12,12 @@ from rest_framework.response import Response
 from apps.hospitality.bill_preview import build_bill_preview
 from apps.hospitality.cash_settlement import cashier_for_check, receipt_payload, settle_cash
 from apps.hospitality.cash_config import cash_config
+from apps.hospitality.account_charges import account_targets, charge_payload
 from apps.hospitality.electronic_evidence import evidence_enabled, evidence_payload, submit_evidence
 from apps.hospitality.settlement_preflight import preflight_settlement
 from apps.hospitality.models import (
     CashierSession, GuestFolio, KitchenOrderTicket, POSCheck, POSMembership,
-    POSCashReceipt, POSOrderLine, POSReservation, POSTable, PropertyGuest, Reservation, Room, RoomType,
+    POSCashReceipt, POSAccountCharge, POSOrderLine, POSReservation, POSTable, PropertyGuest, Reservation, Room, RoomType,
 )
 from apps.hospitality.serializers import (
     CashierSessionSerializer, GuestFolioSerializer, KitchenOrderTicketSerializer,
@@ -637,6 +638,46 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
         employee = cashier_for_check(request.user, check)
         rows = check.electronic_evidence.filter(session__cashier=employee).order_by("-created_at")
         response = Response([evidence_payload(row) for row in rows[:20]])
+        response["Cache-Control"] = "no-store"
+        return response
+
+    @action(detail=True, methods=("get",), url_path="account-targets")
+    def account_targets(self, request, pk=None):
+        check = self.get_object()
+        cashier_for_check(request.user, check)
+        response = Response(account_targets(check, cash_config(check.outlet_id)))
+        response["Cache-Control"] = "no-store"
+        return response
+
+    @action(detail=True, methods=("post",), url_path="account-charge")
+    def account_charge(self, request, pk=None):
+        method = request.data.get("method")
+        if method not in ("credit_sale", "room_charge"):
+            raise ValidationError("Select credit sale or room charge.")
+        validate_only = request.data.get("validate_only") is True
+        try:
+            result = settle_cash(request.user, self.get_object(), amount=None,
+                fingerprint=request.data.get("bill_fingerprint"), method=method,
+                target_id=request.data.get("target"), validate_only=validate_only)
+        except DjangoValidationError as error:
+            raise ValidationError(error.messages) from error
+        if validate_only:
+            response = Response(result)
+        else:
+            charge, created = result
+            response = Response(charge_payload(charge), status=201 if created else 200)
+        response["Cache-Control"] = "no-store"
+        return response
+
+    @action(detail=True, methods=("get",), url_path="account-charge-record")
+    def account_charge_record(self, request, pk=None):
+        check = self.get_object()
+        employee = cashier_for_check(request.user, check)
+        charge = POSAccountCharge.objects.filter(pos_check=check, session__cashier=employee).select_related("journal").first()
+        if not charge:
+            from rest_framework.exceptions import NotFound
+            raise NotFound("Account charge not found.")
+        response = Response(charge_payload(charge))
         response["Cache-Control"] = "no-store"
         return response
 
