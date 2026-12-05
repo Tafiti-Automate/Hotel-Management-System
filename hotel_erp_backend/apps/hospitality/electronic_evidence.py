@@ -70,6 +70,8 @@ def submit_evidence(user, pos_check, *, channel, reference, amount, fingerprint)
         raise ValidationError("At least one active menu item is required.")
     if pos_check.reservation_id:
         raise ValidationError("Room service uses its matching guest folio, not electronic evidence.")
+    from apps.hospitality.deposits import require_no_unapplied_deposit
+    require_no_unapplied_deposit(pos_check)
     validate_fee_for_settlement(pos_check)
     total = sum((r["line_total"] for r in rows if not r["voided_at"]), Decimal("0.00")) + extra_amount(pos_check)
     amount, _, _ = validate_tender("electronic", total, amount, reference)

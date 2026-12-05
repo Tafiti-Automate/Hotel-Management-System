@@ -15,6 +15,7 @@ from apps.hospitality.cash_config import cash_config
 from apps.hospitality.extra_charges import approved_options
 from apps.hospitality.room_service import room_options, open_room_service, confirm_delivery
 from apps.hospitality.cash_reversal import request_reversal, record_payout, payload as reversal_payload
+from apps.hospitality.deposits import deposit_options, collect, deposit_payload, own_till, booking_remaining
 from apps.hospitality.kot_cancellation import request_cancellation, review_cancellation, cancellation_payload
 from apps.hospitality.bill_operations import operate, operation_payload, supervisor, waiter_options
 from apps.hospitality.account_charges import account_targets, charge_payload
@@ -279,6 +280,26 @@ class CashierSessionViewSet(PropertyScopedMixin, viewsets.ReadOnlyModelViewSet):
         response["Cache-Control"] = "no-store"
         return response
 
+    @action(detail=True, methods=("get",), url_path="deposit-options")
+    def deposit_options(self,request,pk=None):
+        response=Response(deposit_options(request.user,self.get_object()))
+        response["Cache-Control"]="no-store"
+        return response
+
+    @action(detail=True, methods=("get",), url_path="deposits")
+    def deposits(self,request,pk=None):
+        session=self.get_object()
+        own_till(request.user,session)
+        response=Response([deposit_payload(row) for row in session.reservation_deposits.all().order_by("-created_at")[:200]])
+        response["Cache-Control"]="no-store"
+        return response
+
+    @action(detail=True, methods=("post",), url_path="collect-deposit")
+    def collect_deposit(self,request,pk=None):
+        row,created=collect(request.user,self.get_object(),kind=request.data.get("kind"),booking_id=request.data.get("booking"),
+            request_id=request.data.get("request_id"),amount=request.data.get("amount"),note=request.data.get("note"),confirmed=request.data.get("confirmed"))
+        return Response(deposit_payload(row),status=201 if created else 200)
+
     @action(detail=True, methods=("post",), url_path="close")
     def close(self, request, pk=None):
         session = self.get_object()
@@ -492,6 +513,15 @@ class POSReservationViewSet(POSOutletScopedMixin, viewsets.ModelViewSet):
         current = self.get_object()
         employee = require_property(self.request.user, current.branch_id)
         require_outlet(employee, current.outlet)
+        from apps.departments.models import Branch
+        Branch.objects.select_for_update().get(pk=current.branch_id)
+        current=POSReservation.objects.select_for_update().get(pk=current.pk)
+        if current.cash_deposits.exists():
+            for field in ("outlet","membership","guest_name","guest_phone","reference"):
+                if field in serializer.validated_data and serializer.validated_data[field]!=getattr(current,field):
+                    raise ValidationError("Deposit-linked reservation identity cannot change.")
+            if serializer.validated_data.get("status") in ("cancelled","no_show") and booking_remaining(current)>0:
+                raise ValidationError("Resolve unapplied deposits before cancelling the booking.")
         if "branch" in serializer.validated_data and serializer.validated_data["branch"].pk != current.branch_id:
             raise ValidationError({"branch": "A POS reservation cannot move between properties."})
         for field, value in serializer.validated_data.items():

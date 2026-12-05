@@ -177,7 +177,7 @@ type ProvisionalBill = {
 }
 
 type CashReceipt = {receipt_number:string; check:string; business_date:string; currency:string; gross:string; net:string; tax:string; tendered:string; change:string; journal_status:string; notice:string; status?:string; reversal_enabled?:boolean; reversal?:Row|null}
-type TillSummary = {session:string; status:string; opening_float:string; cash_sales:string; cash_refunds?:string; expected_cash:string; counted_cash:string|null; variance:string|null; receipt_count:number; notice:string}
+type TillSummary = {session:string; status:string; opening_float:string; cash_sales:string; cash_refunds?:string; cash_deposits?:string; expected_cash:string; counted_cash:string|null; variance:string|null; receipt_count:number; notice:string}
 
 function printCashReceipt(receipt: CashReceipt) {
   const popup = window.open('', '_blank', 'width=480,height=650')
@@ -275,6 +275,12 @@ export function BarPosWorkspace() {
   const [receipt, setReceipt] = useState<CashReceipt | null>(null)
   const [tillSummary, setTillSummary] = useState<TillSummary | null>(null)
   const [closingCount, setClosingCount] = useState('')
+  const [depositOptions,setDepositOptions]=useState<Row[]>([])
+  const [depositRows,setDepositRows]=useState<Row[]>([])
+  const [depositBooking,setDepositBooking]=useState('')
+  const [depositAmount,setDepositAmount]=useState('')
+  const [depositNote,setDepositNote]=useState('')
+  const [depositRequest,setDepositRequest]=useState('')
   const [closingNote, setClosingNote] = useState('')
   const [orderQuantity, setOrderQuantity] = useState('1')
   const [orderNote, setOrderNote] = useState('')
@@ -613,6 +619,39 @@ export function BarPosWorkspace() {
     finally{setBillBusy(false)}
   }
   const activeTill = cashierSessions.find(row=>row.status==='open')
+  const loadDeposits=async()=>{
+    if(!activeTill)return
+    setSaving(true);setError('')
+    try{
+      const prefix='hospitality-cashier-sessions/'+encodeURIComponent(val(activeTill.id))
+      const [options,rows]=await Promise.all([readBackendPayload(prefix+'/deposit-options'),readBackendPayload(prefix+'/deposits')])
+      setDepositOptions(options as unknown as Row[]);setDepositRows(rows as unknown as Row[])
+    }catch(e){setError(errorMessage(e))}
+    finally{setSaving(false)}
+  }
+  const collectDeposit=async(event:FormEvent<HTMLFormElement>)=>{
+    event.preventDefault()
+    const target=depositOptions.find(row=>val(row.kind)+':'+val(row.id)===depositBooking)
+    if(!activeTill||!target||saving||billBusy||Number(depositAmount)<=0||depositNote.trim().length<8)return
+    if(!window.confirm('Confirm actual cash received as a reservation advance. Do not collect it again on retry.'))return
+    const requestId=depositRequest||crypto.randomUUID()
+    setDepositRequest(requestId);setSaving(true);setError('')
+    try{
+      const row=await runBackendAction('hospitality-cashier-sessions',val(activeTill.id),'collect-deposit',{kind:val(target.kind),booking:val(target.id),amount:depositAmount,note:depositNote.trim(),request_id:requestId,confirmed:true})
+      setDepositRows(old=>[row,...old.filter(x=>val(x.id)!==val(row.id))]);setDepositAmount('');setDepositNote('');setDepositBooking('');setDepositRequest('');setTillSummary(null)
+      setSuccess('Advance deposit recorded. Journal awaits independent approval.')
+    }catch(e){setError(errorMessage(e))}
+    finally{setSaving(false)}
+  }
+  const printDeposit=(row:Row)=>{
+    const popup=window.open('','_blank','width=480,height=650')
+    if(!popup){setError('Allow pop-ups to print deposit receipts.');return}
+    popup.opener=null;popup.document.title='Reservation deposit receipt'
+    for(const value of ['INTERNAL RESERVATION DEPOSIT RECEIPT',val(row.reference),'Booking: '+val(row.booking),'Advance: UGX '+val(row.amount),val(row.business_date),val(row.notice)]){
+      const p=popup.document.createElement('p');p.textContent=value;popup.document.body.append(p)
+    }
+    popup.focus();popup.print()
+  }
   const viewTill = async (id:string) => {
     setSaving(true);setError('')
     try {setTillSummary(await readBackendPayload('hospitality-cashier-sessions/'+encodeURIComponent(id)+'/cash-summary') as unknown as TillSummary)}
@@ -770,6 +809,16 @@ export function BarPosWorkspace() {
           <button className="hs-button hs-button-primary" type="submit" disabled={saving || !outlet || cashierSessions.some(x=>x.status==='open')}>Open cashier session</button>
           <span className="hs-pill">{cashierSessions.find(x=>x.status==='open') ? 'Till open' : 'No open till'}</span>
         </form>}
+        {canOpenSession&&activeTill&&<div className="hs-panel-body"><h3>Deposits</h3><button type="button" className="hs-button" disabled={saving||billBusy} onClick={()=>void loadDeposits()}>Load reservation deposits</button>
+          {!!depositOptions.length&&<form className="hs-order-form" onSubmit={e=>void collectDeposit(e)}>
+            <label>Reservation<select value={depositBooking} disabled={saving} onChange={e=>{setDepositBooking(e.target.value);setDepositRequest('')}}><option value="">Select booking</option>{depositOptions.map(row=><option key={val(row.id)} value={val(row.kind)+':'+val(row.id)}>{val(row.kind)} · {val(row.label)} · unapplied UGX {val(row.unapplied)}</option>)}</select></label>
+            <label>Cash advance (UGX)<input type="number" min="0.01" step="0.01" required value={depositAmount} disabled={saving} onChange={e=>{setDepositAmount(e.target.value);setDepositRequest('')}}/></label>
+            <label>Deposit evidence<input maxLength={250} required value={depositNote} disabled={saving} onChange={e=>{setDepositNote(e.target.value);setDepositRequest('')}}/></label>
+            <button className="hs-button hs-button-primary" disabled={saving||billBusy||!depositBooking||!depositAmount||depositNote.trim().length<8}>Record cash deposit</button>
+          </form>}
+          {depositRows.map(row=><div key={val(row.id)}><p>{val(row.reference)} · {val(row.booking)} · UGX {val(row.amount)} · {val(row.journal_status)}</p><button type="button" className="hs-button" onClick={()=>printDeposit(row)}>Print deposit receipt</button></div>)}
+          <Notice message="Approved cash advances only. Deposits are liabilities, not sales revenue. Finance allocates posted advances to matching receivables." kind="info"/>
+        </div>}
         {canOpenSession && activeTill && <div className="hs-panel-body">
           <button type="button" className="hs-button" disabled={saving||billBusy} onClick={()=>void viewTill(val(activeTill.id))}>Review till totals</button>
           <form className="hs-order-form" onSubmit={e=>void closeTill(e)}>
@@ -779,7 +828,7 @@ export function BarPosWorkspace() {
           </form>
         </div>}
         {canOpenSession && tillSummary && <div className="hs-panel-body"><h3>Till reconciliation</h3>
-          <p>Opening float: UGX {tillSummary.opening_float} · Cash sales: UGX {tillSummary.cash_sales} · Cash refunds: UGX {tillSummary.cash_refunds||'0.00'}</p>
+          <p>Opening float: UGX {tillSummary.opening_float} · Cash sales: UGX {tillSummary.cash_sales} · Cash refunds: UGX {tillSummary.cash_refunds||'0.00'} · Deposits: UGX {tillSummary.cash_deposits||'0.00'}</p>
           <p>Expected cash: UGX {tillSummary.expected_cash} · Receipts: {tillSummary.receipt_count}</p>
           {tillSummary.counted_cash!==null && <p>Counted: UGX {tillSummary.counted_cash} · Variance: UGX {tillSummary.variance}</p>}
           <Notice message={tillSummary.notice} kind="info"/>

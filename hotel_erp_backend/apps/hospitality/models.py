@@ -625,3 +625,57 @@ class POSCashReversal(models.Model):
             models.CheckConstraint(condition=models.Q(amount__gt=0), name="pos_cash_reversal_positive"),
             models.CheckConstraint(condition=models.Q(status="paid", journal__isnull=False, cashflow__isnull=False, paid_at__isnull=False, paid_by__isnull=False, approved_by__isnull=False)|(~models.Q(status="paid")&models.Q(journal__isnull=True,cashflow__isnull=True,paid_at__isnull=True,paid_by__isnull=True)),name="pos_cash_reversal_payout"),
         ]
+
+
+class ReservationDeposit(models.Model):
+    """Cash advance tied to exactly one reservation; never sales revenue."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    session = models.ForeignKey(CashierSession, on_delete=models.PROTECT, related_name="reservation_deposits")
+    pos_reservation = models.ForeignKey(POSReservation, on_delete=models.PROTECT, null=True, blank=True, related_name="cash_deposits")
+    reservation = models.ForeignKey(Reservation, on_delete=models.PROTECT, null=True, blank=True, related_name="cash_deposits")
+    journal = models.OneToOneField("finance.LedgerJournal", on_delete=models.PROTECT)
+    cashflow = models.OneToOneField("finance.CashFlow", on_delete=models.PROTECT)
+    liability_account = models.ForeignKey("finance.LedgerAccount", on_delete=models.PROTECT)
+    request_id = models.UUIDField(unique=True)
+    reference = models.CharField(max_length=50, unique=True)
+    amount = models.DecimalField(max_digits=15, decimal_places=2)
+    note = models.CharField(max_length=250)
+    business_date = models.DateField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(amount__gt=0),name="reservation_deposit_positive"),
+            models.CheckConstraint(condition=models.Q(reservation__isnull=False,pos_reservation__isnull=True)|models.Q(reservation__isnull=True,pos_reservation__isnull=False),name="reservation_deposit_one_booking"),
+        ]
+
+    def save(self,*args,**kwargs):
+        if not self._state.adding:
+            raise ValidationError("Deposit receipts are immutable.")
+        return super().save(*args,**kwargs)
+
+    def delete(self,*args,**kwargs):
+        raise ValidationError("Deposit receipts cannot be deleted.")
+
+
+class ReservationDepositAllocation(models.Model):
+    """Noncash application to a matching posted POS receivable."""
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    deposit = models.ForeignKey(ReservationDeposit,on_delete=models.PROTECT,related_name="allocations")
+    charge = models.ForeignKey(POSAccountCharge,on_delete=models.PROTECT,related_name="deposit_allocations")
+    journal = models.OneToOneField("finance.LedgerJournal",on_delete=models.PROTECT)
+    request_id = models.UUIDField(unique=True)
+    amount = models.DecimalField(max_digits=15,decimal_places=2)
+    note = models.CharField(max_length=250)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints=[models.CheckConstraint(condition=models.Q(amount__gt=0),name="reservation_deposit_allocation_positive")]
+
+    def save(self,*args,**kwargs):
+        if not self._state.adding:
+            raise ValidationError("Deposit allocations are immutable.")
+        return super().save(*args,**kwargs)
+
+    def delete(self,*args,**kwargs):
+        raise ValidationError("Deposit allocations cannot be deleted.")

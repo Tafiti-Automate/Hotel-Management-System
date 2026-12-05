@@ -259,6 +259,9 @@ def transition_reservation(user, reservation, operation):
         if booked.status != Reservation.STATUS_RESERVED:
             raise ValidationError({"status": "Only reserved bookings can be checked in or cancelled."})
         if operation == "cancel":
+            from apps.hospitality.deposits import booking_remaining
+            if booking_remaining(booked)>0:
+                raise ValidationError("Resolve unapplied guest deposits before cancellation.")
             booked.status = Reservation.STATUS_CANCELLED
             booked.save(update_fields=("status", "updated_at"))
             return booked
@@ -394,7 +397,7 @@ def close_cashier_session(user, session, closing_count, note):
             raise PermissionDenied("Only the owning cashier can close their till.")
         if locked.cash_receipts.filter(reversal__status__in=("pending","approved")).exists():
             raise ValidationError("Resolve pending or approved cash reversals before closing the till.")
-        if locked.cash_receipts.exists():
+        if locked.cash_receipts.exists() or locked.reservation_deposits.exists():
             from apps.hospitality.till_reconciliation import till_summary
             expected = Decimal(till_summary(locked)["expected_cash"])
             if closing_count != expected and len(note) < 8:

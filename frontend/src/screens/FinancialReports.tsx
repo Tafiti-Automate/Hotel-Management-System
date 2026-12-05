@@ -20,6 +20,7 @@ const sections = [
   ['electronic_evidence', 'POS Electronic Payment Evidence'],
   ['pos_authorizations', 'POS Settlement Authorizations'],
   ['cash_reversals','POS Returns / Reversed Sale'],
+  ['deposits','Reservation Deposits'],
   ['fixed_assets', 'Fixed Assets Depreciation Schedule'],
   ['asset_register', 'Fixed Asset Register'],
   ['asset_reconciliation', 'Fixed Asset Reconciliation'],
@@ -98,6 +99,8 @@ export default function FinancialReports() {
         setData({ [section]: records })
       } else if (section in posSections) {
         setData({[section]: await readBackendRecords(root + '/pos-reports?start=' + encodeURIComponent(start) + '&end=' + encodeURIComponent(end) + '&type=' + posSections[section])})
+      } else if(section==='deposits') {
+        setData({deposits:await readBackendRecords(root+'/deposits')})
       } else if(section==='cash_reversals') {
         setData({cash_reversals:await readBackendRecords(root+'/cash-reversals')})
       } else if (section === 'pos_authorizations') {
@@ -159,6 +162,18 @@ export default function FinancialReports() {
       <button disabled={busy}>Prepare reconciliation</button>
     </form>}
     {section==='reconciliations' && rows.some(r=>r.status==='awaiting_review') && ['financial manager','general manager'].includes(role) && <div className="fr-action-form"><h2>Awaiting independent confirmation</h2>{rows.filter(r=>r.status==='awaiting_review').map(r=><div key={String(r.id)}>{cell(r.account)} · {cell(r.as_of)} · {cell(r.evidence)} <button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/reconciliations',String(r.id),'confirm'))}>Confirm evidence reviewed</button></div>)}</div>}
+    {section==='deposits'&&role==='financial manager'&&<div className="fr-action-form"><h2>Allocate posted reservation advances</h2><p>Apply only to a matching posted receivable. Independent approval and posting remain required.</p>{rows.filter(r=>r.journal_status==='posted'&&Number(r.available)>0).map(r=><div key={String(r.id)}>{cell(r.reference)} · UGX {cell(r.available)} <button type="button" disabled={busy} onClick={()=>void mutate(async()=>{
+      const options=await readBackendRecords(root+'/deposits/'+String(r.id)+'/options')
+      if(!options.length)throw new Error('No eligible posted receivables for this reservation.')
+      const choice=window.prompt('Select receivable number:\n'+options.map((row,i)=>String(i+1)+'. '+String(row.reference)+' — UGX '+String(row.available)).join('\n'))
+      const target=options[Number(choice)-1]
+      if(!choice||!target)return
+      const amount=window.prompt('Amount to allocate (UGX)')
+      const note=window.prompt('Allocation evidence (8+ characters)')
+      if(!amount||!note||note.trim().length<8||Number(amount)<=0)return
+      if(!window.confirm('Prepare this noncash allocation? No new payment will be collected.'))return
+      await runBackendAction(root+'/deposits',String(r.id),'allocate',{charge:String(target.id),amount,note:note.trim(),request_id:crypto.randomUUID()})
+    })}>Allocate deposit</button></div>)}</div>}
     {section==='cash_reversals'&&role==='general manager'&&<div className="fr-action-form"><h2>Independent cash refund review</h2><p>Review original receipt, guest evidence and approved tax policy. Approval does not transfer funds; cashier records the physical payout.</p>{rows.filter(r=>r.status==='pending'||r.status==='approved').map(r=><div key={String(r.id)}>{cell(r.receipt)} · UGX {cell(r.amount)} {(['approve','reject'] as const).filter(action=>action==='reject'||r.status==='pending').map(decision=><button type="button" key={decision} disabled={busy} onClick={()=>{const note=window.prompt('Record supporting evidence or rejection reason (12+ characters)');if(note&&note.trim().length>=12)void mutate(()=>runBackendAction(root+'/cash-reversals',String(r.id),'review',{decision,note:note.trim()}))}}>{decision==='approve'?'Approve refund':'Reject / revoke'}</button>)}</div>)}</div>}
     {section==='pos_authorizations' && role==='financial manager' && <form className="fr-action-form" onSubmit={e=>{e.preventDefault();void mutate(()=>createBackendRecord(root+'/pos-authorizations',{...authorization,customer_id:authorization.customer_id||null,funding_journal_id:authorization.funding_journal_id||null}))}}>
       <h2>Prepare settlement authorization</h2>

@@ -96,6 +96,9 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
         raise ValidationError("Only open checks can be settled.")
     from apps.hospitality.electronic_evidence import require_unheld
     require_unheld(check)
+    if method!="credit_sale":
+        from apps.hospitality.deposits import require_no_unapplied_deposit
+        require_no_unapplied_deposit(check)
     if check.reservation_id:
         if method != "room_charge":
             raise ValidationError("Use the matching room folio for this check.")

@@ -933,6 +933,9 @@ class FiscalPeriod(BaseModel):
             blockers.append("Native cash reversals await resolution.")
         if POSCashReversal.objects.filter(journal__branch=self.branch,journal__business_date__range=(self.start_date,self.end_date),status="paid").exclude(journal__status="posted").exists():
             blockers.append("Native cash refund journals require independent approval and posting.")
+        from apps.hospitality.models import ReservationDeposit, ReservationDepositAllocation
+        if ReservationDeposit.objects.filter(journal__branch=self.branch,journal__business_date__range=(self.start_date,self.end_date)).exclude(journal__status="posted").exists() or ReservationDepositAllocation.objects.filter(journal__branch=self.branch,journal__business_date__range=(self.start_date,self.end_date)).exclude(journal__status="posted").exists():
+            blockers.append("Reservation deposit and allocation journals require independent approval and posting.")
         if open_grns.exists():
             blockers.append(f"{open_grns.count()} GRN(s) are not posted or cancelled.")
         if open_transfers.exists():
