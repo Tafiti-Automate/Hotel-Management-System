@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { currencyMoney } from '../lib/theme'
+import { readBackendRecords } from '../lib/api'
 import { businessDate, comparableQuote, rankedQuotes } from '../lib/quotationComparison'
 import type { Row } from '../lib/data'
 import { useApp } from '../state/AppContext'
@@ -45,6 +46,10 @@ export default function SupplierQuotationOptionOne() {
   const quotes = app.data.supplierItems || []
 
   const [query, setQuery] = useState('')
+  const [quickFilter,setQuickFilter]=useState<'all'|'needs'|'expiring'>('all')
+  const [history,setHistory]=useState<Row[]>([])
+  const [historyState,setHistoryState]=useState<'loading'|'ready'|'error'>('ready')
+  const [quantity,setQuantity]=useState(1)
   const [categoryFilter, setCategoryFilter] = useState('')
   const [supplierFilter, setSupplierFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
@@ -130,12 +135,15 @@ export default function SupplierQuotationOptionOne() {
     const itemQuotes = quotesByArticle.get(articleKeyFromItem(item)) || quotesByArticle.get(`name:${key(item.name)}`) || []
     const filteredItemQuotes = itemQuotes.filter(quoteMatchesFilters)
     if ((supplierFilter || statusFilter) && !filteredItemQuotes.length) return false
+    const candidates=filteredItemQuotes.map(q=>comparableQuote(q,item,app.data.itemUnits||[],today))
+    if(quickFilter==='needs' && candidates.some(q=>q.eligible))return false
+    if(quickFilter==='expiring' && !candidates.some(q=>q.eligible && q.expiry.days!==null && q.expiry.days<=14))return false
     if (!normalizedQuery) return true
     const itemText = [item.name, item.sku, item.category, item.categoryPath].map(text).join(' ').toLowerCase()
     if (itemText.includes(normalizedQuery)) return true
     return filteredItemQuotes.some((quote) => [quote.supplier, quote.quotationReference, quote.supplierSku, quote.unit, quote.currency]
       .map(text).join(' ').toLowerCase().includes(normalizedQuery))
-  }), [items, categories, categoryFilter, quotesByArticle, supplierFilter, statusFilter, normalizedQuery])
+  }), [items, categories, categoryFilter, quotesByArticle, supplierFilter, statusFilter, normalizedQuery, quickFilter, app.data.itemUnits, today])
 
   const eligibleItemIds = useMemo(() => new Set(eligibleItems.map((item) => text(item.id))), [eligibleItems])
 
@@ -217,6 +225,16 @@ export default function SupplierQuotationOptionOne() {
   const selectedQuote = selectedComparison?.quote || null
   const selectedCurrency = selectedQuote ? text(selectedQuote.currency).toUpperCase() || 'UGX' : 'UGX'
   const selectedValidity = selectedComparison?.expiry || null
+  const historyId=text(selectedQuote?.id)
+  useEffect(()=>{
+    let cancelled=false
+    setHistory([]);setQuantity(1)
+    if(!historyId){setHistoryState('ready');return}
+    setHistoryState('loading')
+    readBackendRecords(`supplier-item-prices/${encodeURIComponent(historyId)}/history`).then(rows=>{if(!cancelled){setHistory(rows);setHistoryState('ready')}}).catch(()=>{if(!cancelled)setHistoryState('error')})
+    return ()=>{cancelled=true}
+  },[historyId])
+  const selectedSupplier=(app.data.suppliers||[]).find(row=>text(row.id)===text(selectedQuote?.supplierId))
   const isRecommended = Boolean(selectedComparison?.eligible && selectedQuote && recommendedQuote && text(selectedQuote.id) === text(recommendedQuote.id))
   const priceDelta = selectedComparison?.eligible && comparisonCurrency && selectedCurrency === comparisonCurrency
     ? Math.max(0, selectedComparison.basePrice - lowestPrice)
@@ -258,12 +276,14 @@ export default function SupplierQuotationOptionOne() {
       <div>
         <span className="quote-v2-eyebrow">Procurement · Supplier sourcing</span>
         <h1>Supplier Quotations</h1>
-        <p>Compare supplier prices, purchase units, quotation validity and lead times before procurement continues.</p>
+        <p>Compare prices, purchase units, and validity before procuring.</p>
       </div>
       <div className="quote-v2-filters" aria-label="Quotation filters">
+        <div className="quote-v2-segments" aria-label="Quotation coverage">{([["all","All"],["needs","Needs Quote"],["expiring","Expiring"]] as const).map(([v,label])=><button type="button" key={v} aria-pressed={quickFilter===v} onClick={()=>setQuickFilter(v)}>{label}</button>)}</div>
         <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} aria-label="Filter by category"><option value="">All categories</option>{categoryOptions.map((category) => <option key={text(category.id)} value={text(category.id)}>{text(category.name)}</option>)}</select>
         <select value={supplierFilter} onChange={(event) => setSupplierFilter(event.target.value)} aria-label="Filter by supplier"><option value="">All suppliers</option>{supplierOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
         <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter by status"><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select>
+        <button type="button" className="quote-v2-reset" onClick={()=>{setQuickFilter("all");setQuery("");setCategoryFilter("");setSupplierFilter("");setStatusFilter("")}}>Reset</button>
       </div>
     </header>
 
@@ -287,7 +307,8 @@ export default function SupplierQuotationOptionOne() {
       <main className="quote-v2-main">
         {selectedItem ? <>
           <section className="quote-v2-selected-card">
-            <div className="quote-v2-selected-top"><div className="quote-v2-product-mark"><Icon name="inventory_2" size={21} /></div><div className="quote-v2-selected-copy"><span>Selected article</span><h2>{text(selectedItem.name)}</h2><p>{[selectedMajor?.name, selectedCategory?.name, text(selectedItem.sku) && `SKU: ${text(selectedItem.sku)}`].filter(Boolean).join(' › ')}</p></div><div className="quote-v2-selected-actions"><button type="button" className="quote-v2-btn secondary" onClick={() => app.openDetail('items', text(selectedItem.id), 'supplierItems')}>View article details</button>{canAdd && <button type="button" className="quote-v2-btn primary" onClick={() => addQuotationForItem(selectedItem)}><Icon name="add" size={15} />Add quotation</button>}</div></div>
+            <div className="quote-v2-selected-label">Selected article</div>
+            <div className="quote-v2-selected-top"><div className="quote-v2-product-mark"><Icon name="inventory_2" size={21} /></div><div className="quote-v2-selected-copy"><h2>{text(selectedItem.name)} {text(selectedItem.sku)&&<small>({text(selectedItem.sku)})</small>}</h2><p>{[selectedMajor?.name, selectedCategory?.name].filter(Boolean).join(' › ')}</p></div><div className="quote-v2-selected-actions"><button type="button" className="quote-v2-btn secondary" onClick={() => app.openDetail('items', text(selectedItem.id), 'supplierItems')}>View article details</button>{canAdd && <button type="button" className="quote-v2-btn primary" onClick={() => addQuotationForItem(selectedItem)}><Icon name="add" size={15} />Add quotation</button>}</div></div>
             <div className="quote-v2-summary-grid">
               <Summary label="Eligible suppliers" value={String(supplierCount)} sub={`${eligibleQuotes.length} eligible of ${filteredQuotes.length} shown quotations`} />
               <Summary label={`Lowest / ${text(selectedItem.uom) || 'base unit'}`} value={comparisonCurrency && ranked.length ? currencyMoney(lowestPrice, comparisonCurrency) : eligibleCurrencies.size > 1 ? 'Mixed currencies' : '—'} sub={comparisonCurrency && highestPrice > lowestPrice ? `Range up to ${currencyMoney(highestPrice, comparisonCurrency)}` : comparisonCurrency ? 'Normalized eligible price' : 'No comparable price'} />
@@ -295,20 +316,19 @@ export default function SupplierQuotationOptionOne() {
             </div>
           </section>
 
-          <section className="quote-v2-comparison"><header><div><span>Supplier price comparison</span><h3>Compare quotations</h3></div><small>{filteredQuotes.length} quotation{filteredQuotes.length === 1 ? '' : 's'} · {eligibleQuotes.length} eligible</small></header>
-            <p className="quote-v2-table-guidance">Select a supplier to review the full quotation. Scroll sideways for more columns on smaller screens.</p>
+          <section className="quote-v2-comparison"><header><h3>Supplier Price Comparison</h3><small>{filteredQuotes.length} quotation{filteredQuotes.length === 1 ? '' : 's'} · {eligibleQuotes.length} eligible</small></header>
             <div className="quote-v2-table-wrap" tabIndex={0} role="region" aria-label="Scrollable supplier quotation comparison">
               <table className="quote-v2-table"><thead><tr><th scope="col">Supplier / reference</th><th scope="col">Purchase unit</th><th scope="col" className="quote-v2-number">Quoted price</th><th scope="col" className="quote-v2-number">Per {text(selectedItem.uom)||'base unit'}</th><th scope="col">Validity</th><th scope="col">Lead time</th></tr></thead>
                 <tbody>{filteredQuotes.slice().sort((a,b)=>(a.eligible===b.eligible?0:a.eligible?-1:1) || (a.currency===b.currency?a.basePrice-b.basePrice:0)).map((row) => {
                   const quote=row.quote, quoteId=text(quote.id),selected=selectedQuoteId===quoteId
                   const lowest=Boolean(row.eligible && recommended && row.currency===recommended.currency && row.basePrice===lowestPrice)
                   return <tr key={quoteId} className={`${lowest?'is-lowest':''} ${selected?'is-selected':''}`} aria-selected={selected} onClick={()=>setSelectedQuoteId(quoteId)}>
-                    <td><div className="quote-v2-supplier-cell">{lowest&&<span className="quote-v2-lowest-badge">Lowest eligible price</span>}<button type="button" className="quote-v2-supplier-button" aria-pressed={selected} title={text(quote.supplier)} onClick={()=>setSelectedQuoteId(quoteId)}>{text(quote.supplier)||'Unnamed supplier'}</button><small title={text(quote.quotationReference)||'No reference'}>{text(quote.quotationReference) ? `Quote: ${text(quote.quotationReference)}` : 'Quotation reference not recorded'}</small></div></td>
+                    <td><div className="quote-v2-row-select"><span className={`quote-v2-radio ${selected?"is-selected":""}`} aria-hidden="true"/><div className="quote-v2-supplier-cell"><button type="button" className="quote-v2-supplier-button" aria-pressed={selected} title={text(quote.supplier)} onClick={()=>setSelectedQuoteId(quoteId)}>{text(quote.supplier)||'Unnamed supplier'}</button><small title={text(quote.quotationReference)||'No reference'}>{text(quote.quotationReference) ? `Quote: ${text(quote.quotationReference)}` : 'Quotation reference not recorded'}</small>{lowest&&<span className="quote-v2-lowest-badge">★ Lowest eligible price</span>}</div></div></td>
                     <td><div className="quote-v2-uom"><strong>{text(quote.unit)||'—'}</strong><small>{Number.isFinite(row.factor)&&row.factor>0?`1 ${text(quote.unit)} = ${row.factor.toLocaleString('en-UG',{maximumFractionDigits:4})} ${text(selectedItem.uom)}`:'Conversion unavailable'}</small></div></td>
                     <td className="quote-v2-number"><strong className="quote-v2-price">{currencyMoney(quote.price||0,row.currency)}</strong></td>
                     <td className="quote-v2-number"><strong className="quote-v2-price">{Number.isFinite(row.basePrice)&&row.basePrice>0?currencyMoney(row.basePrice,row.currency):'—'}</strong></td>
                     
-                    <td><span className={`quote-v2-validity tone-${row.expiry.tone}`} title={text(quote.quotationValidUntil)}>{row.expiry.label}</span>{!row.eligible&&<small className="quote-v2-ineligible">{row.reason}</small>}</td>
+                    <td><span className={`quote-v2-validity tone-${row.expiry.tone}`} title={text(quote.quotationValidUntil)}>{row.expiry.days!==null&&row.expiry.days>=0?`${text(quote.quotationValidUntil).slice(0,10)} (${row.expiry.days}d)`:row.expiry.label}</span>{!row.eligible&&<small className="quote-v2-ineligible">{row.reason}</small>}</td>
                     <td className="quote-v2-lead">{num(quote.leadTime)} day{num(quote.leadTime)===1?'':'s'}</td>
                     
                   </tr>
@@ -316,21 +336,23 @@ export default function SupplierQuotationOptionOne() {
               </table>{!filteredQuotes.length&&<div className="quote-v2-empty"><Icon name="request_quote" size={24}/><strong>No quotations match</strong><span>Change supplier/status filters or add a quotation.</span></div>}
             </div></section>
             {selectedQuote && <section className="quote-v2-review-panel" aria-label="Selected quotation details">
-              <header><span>Selected quotation details</span><strong>{text(selectedQuote.supplier) || 'Supplier'}</strong></header>
               <dl>
-                <div><dt>Quotation reference</dt><dd>{text(selectedQuote.quotationReference) || 'Not recorded'}</dd></div>
-                <div><dt>Supplier item code</dt><dd>{text(selectedQuote.supplierSku) || 'Not recorded'}</dd></div>
-                <div><dt>Effective from</dt><dd>{text(selectedQuote.effectiveFrom).slice(0, 10) || 'Not recorded'}</dd></div>
-                <div><dt>Valid until</dt><dd>{text(selectedQuote.quotationValidUntil).slice(0, 10) || 'Not recorded'}</dd></div>
+                <div><dt>Quotation reference</dt><dd>{text(selectedQuote.quotationReference)||"Not recorded"}</dd></div>
+                <div><dt>Valid from</dt><dd>{text(selectedQuote.effectiveFrom).slice(0,10)||"Not recorded"}</dd></div>
+                <div><dt>Payment terms</dt><dd>{text(selectedSupplier?.paymentTerms)||"Not recorded"}</dd></div>
+                <div><dt>Tax status</dt><dd>{text(selectedQuote.taxStatus)||"Not recorded"}</dd></div>
+                <div><dt>Supplier item code</dt><dd>{text(selectedQuote.supplierSku)||"Not recorded"}</dd></div>
+                <div><dt>Last LPO date</dt><dd>{text(selectedQuote.lastLpoDate)||"Not recorded"}</dd></div>
+                <div><dt>Valid until</dt><dd>{text(selectedQuote.quotationValidUntil).slice(0,10)||"Not recorded"}</dd></div>
+                <div><dt>Minimum order</dt><dd>{num(selectedQuote.minimumOrder)||"Not recorded"}</dd></div>
               </dl>
-              <p>Eligible quotations are ranked by normalized base-unit price within one currency. Selecting a quotation does not approve an LPO.</p>
             </section>}
         </> : <div className="quote-v2-empty quote-v2-main-empty"><Icon name="inventory_2" size={24} /><strong>Select an article</strong><span>Choose an article from the explorer to compare supplier quotations.</span></div>}
       </main>
 
       <aside className="quote-v2-decision">
         <section className="quote-v2-decision-card"><header><span>Decision support</span><h3>Why choose this supplier?</h3></header>{selectedQuote ? <><div className="quote-v2-choice"><span className={`quote-v2-choice-icon ${isRecommended ? 'is-best' : ''}`}><Icon name={isRecommended ? 'verified' : 'local_shipping'} size={18} /></span><div><small>{isRecommended ? 'Recommended eligible option' : selectedComparison?.eligible ? 'Selected eligible option' : 'Not eligible for recommendation'}</small><strong>{text(selectedQuote.supplier) || 'Supplier'}</strong><span>{currencyMoney(selectedQuote.price || 0, selectedCurrency)} · {text(selectedQuote.unit) || 'UOM not set'}</span></div></div><div className="quote-v2-checks"><DecisionCheck icon="payments" title="Cost position" value={!selectedComparison?.eligible ? selectedComparison?.reason || 'Not eligible' : isRecommended ? 'Lowest eligible normalized price' : priceDelta > 0 && comparisonCurrency ? `${currencyMoney(priceDelta, comparisonCurrency)} per base unit above lowest` : 'Eligible normalized quote'} tone={isRecommended ? 'good' : !selectedComparison?.eligible ? 'bad' : 'info'} /><DecisionCheck icon="verified_user" title="Supplier record" value={selectedComparison?.eligible ? 'Eligible quotation' : 'Not eligible for recommendation'} tone={selectedComparison?.eligible ? 'good' : 'bad'} /><DecisionCheck icon="event_available" title="Quotation validity" value={selectedValidity?.label || 'Not recorded'} tone={selectedValidity?.tone === 'good' ? 'good' : selectedValidity?.tone === 'bad' ? 'bad' : 'warn'} /><DecisionCheck icon="schedule" title="Lead time" value={`${num(selectedQuote.leadTime)} day${num(selectedQuote.leadTime) === 1 ? '' : 's'}`} tone="info" />{selectedValidity?.days !== null && selectedValidity?.days !== undefined && selectedValidity.days >= 0 && selectedValidity.days <= 7 && <div className="quote-v2-expiry-alert" role="status"><Icon name="warning_amber" size={17}/><span>Quotation expires {selectedValidity.days === 0 ? 'today' : `in ${selectedValidity.days} day${selectedValidity.days === 1 ? '' : 's'}`}. Verify its validity for the intended purchase date.</span></div>}<div className="quote-v2-selection-reason">{isRecommended && ranked.length>1 && ranked[1].basePrice===lowestPrice ? `Price tie resolved by lead time, then quotation validity. ${text(selectedQuote.supplier)} ranks first.` : eligibleCurrencies.size > 1 ? "Eligible quotations use different currencies. Do not compare their nominal prices without an approved exchange rate." : !recommended ? "No currently eligible quotation can be recommended." : isRecommended ? "Lowest comparable eligible base-unit price." : "This selection is shown for review; it is not the recommended quote."}</div></div></> : <div className="quote-v2-empty-small"><Icon name="info" size={19} /><strong>No supplier selected</strong><span>Select a quotation to see decision support.</span></div>}</section>
-        <section className="quote-v2-actions-card"><header><span>Quick actions</span></header><button type="button" className="quote-v2-action primary" onClick={() => app.navTo('workflow-procure', 'Procurement workbench')}><Icon name="shopping_cart" size={16} /><span>Open Procurement Workbench</span><Icon name="arrow_forward" size={14} /></button>{selectedQuote && canEdit && <button type="button" className="quote-v2-action" onClick={() => app.openEdit(text(selectedQuote.id), 'supplierItems')}><Icon name="edit" size={16} /><span>Edit selected quotation</span><Icon name="chevron_right" size={14} /></button>}{selectedItem && canAdd && <button type="button" className="quote-v2-action" onClick={() => addQuotationForItem(selectedItem)}><Icon name="add" size={16} /><span>Add quotation for article</span><Icon name="chevron_right" size={14} /></button>}</section>
+        <section className="quote-v2-actions-card"><header><h3>Supplier Intelligence</h3></header><div className="quote-v2-intelligence"><strong>6-Month Price Trend</strong><small>Recorded quotation prices for this article/supplier</small><PriceHistory history={history} state={historyState} quote={selectedQuote} today={today}/><div className="quote-v2-quantity"><label htmlFor="quote-v2-quantity">Quick-Order Quantity</label><div><button type="button" aria-label="Decrease quantity" disabled={quantity<=1} onClick={()=>setQuantity(q=>Math.max(1,q-1))}>−</button><input id="quote-v2-quantity" type="number" min="1" max="999999" value={quantity} onChange={e=>setQuantity(Math.max(1,Math.min(999999,Math.floor(num(e.target.value)))))} /><button type="button" aria-label="Increase quantity" disabled={quantity>=999999} onClick={()=>setQuantity(q=>q+1)}>+</button></div></div>{selectedQuote&&<small>Indicative quoted subtotal: {currencyMoney(quantity*num(selectedQuote.price),selectedCurrency)} · {text(selectedQuote.unit)}. Quantity is an estimate only.</small>}</div><button type="button" className="quote-v2-action primary" onClick={() => app.navTo('workflow-procure', 'Procurement workbench')}><Icon name="shopping_cart" size={16} /><span>Open Procurement Workbench</span><Icon name="arrow_forward" size={14} /></button>{selectedQuote && canEdit && <button type="button" className="quote-v2-action" onClick={() => app.openEdit(text(selectedQuote.id), 'supplierItems')}><Icon name="edit" size={16} /><span>Edit selected quotation</span><Icon name="chevron_right" size={14} /></button>}{selectedItem && canAdd && <button type="button" className="quote-v2-action" onClick={() => addQuotationForItem(selectedItem)}><Icon name="add" size={16} /><span>Add quotation for article</span><Icon name="chevron_right" size={14} /></button>}</section>
         <section className="quote-v2-note"><Icon name="info" size={16} /><p>Price selection is decision support only. Procurement workflow, approval rules and LPO controls remain unchanged.</p></section>
       </aside>
     </div>
@@ -343,4 +365,18 @@ function Summary({ label, value, sub }: { label: string; value: string; sub: str
 
 function DecisionCheck({ icon, title, value, tone }: { icon: string; title: string; value: string; tone: 'good' | 'warn' | 'bad' | 'info' }) {
   return <div className={`quote-v2-check tone-${tone}`}><span><Icon name={icon} size={15} /></span><div><strong>{title}</strong><small>{value}</small></div></div>
+}
+
+function PriceHistory({history,state,quote,today}:{history:Row[];state:string;quote:Row|null;today:string}){
+  if(!quote)return <p className="quote-v2-chart-empty">Select a quotation.</p>
+  if(state==="loading")return <p className="quote-v2-chart-empty">Loading price history…</p>
+  if(state==="error")return <p className="quote-v2-chart-empty">Price history unavailable.</p>
+  const cutoff=new Date(today+"T00:00:00Z");cutoff.setUTCMonth(cutoff.getUTCMonth()-6)
+  const points=[...history.filter(r=>text(r.currency).toUpperCase()===text(quote.currency).toUpperCase()&&text(r.unit)===text(quote.unitId)).map(r=>({date:text(r.effective_to).slice(0,10),price:num(r.unit_price)})),{date:text(quote.effectiveFrom).slice(0,10),price:num(quote.price)}].filter(p=>p.date>=cutoff.toISOString().slice(0,10)&&p.date<=today&&p.price>0).sort((a,b)=>a.date.localeCompare(b.date))
+  if(points.length<2)return <p className="quote-v2-chart-empty">Insufficient comparable recorded history.</p>
+  const low=Math.min(...points.map(p=>p.price)),high=Math.max(...points.map(p=>p.price))
+  const first=Date.parse(points[0].date),last=Date.parse(points[points.length-1].date)
+  const coords=points.map((p,i)=>[8+(last>first?(Date.parse(p.date)-first)/(last-first):i/(points.length-1))*224,76-(p.price-low)/(high-low||1)*62])
+  const path=coords.map(([x,y])=>x+","+y).join(" ")
+  return <div className="quote-v2-chart"><svg viewBox="0 0 240 86" role="img" aria-label="Recorded comparable quotation prices over time"><path d="M8 14H232 M8 45H232 M8 76H232" stroke="currentColor" opacity=".15" fill="none"/><polygon points={`8,76 ${path} 232,76`} fill="currentColor" opacity=".09"/><polyline points={path} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round"/>{coords.map(([x,y],i)=><circle key={i} cx={x} cy={y} r="2.5" fill="currentColor"><title>{points[i].date}: {currencyMoney(points[i].price,text(quote.currency))}</title></circle>)}</svg><div><span>{points[0].date}</span><span>{points[points.length-1].date}</span></div><small>Historical price index: {(points[points.length-1].price/points[0].price*100).toFixed(1)} (first recorded price = 100)</small></div>
 }
