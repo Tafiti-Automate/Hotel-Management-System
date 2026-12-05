@@ -26,3 +26,11 @@ test('other long forms retain four fields per page', () => {
     [4, 3],
   )
 })
+
+
+test('new employee wizard groups personal and employment fields and reserves access and review steps',()=>{
+ const keys=['firstName','lastName','email','contact','branch','department','designation','gender','dateJoined','address']
+ const pages=formWizardPages('employees',fields(keys),true)
+ assert.deepEqual(pages.map(page=>page.map(f=>f.key)),[['firstName','lastName','gender','contact','email','address'],['branch','department','designation','dateJoined'],[],[]])
+ assert.equal(formWizardPages('employees',fields(keys),false).length,3)
+})

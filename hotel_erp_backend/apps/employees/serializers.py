@@ -29,6 +29,8 @@ class EmployeeSerializer(serializers.ModelSerializer):
     user_phone = serializers.CharField(source="user.phone", required=False, allow_blank=True)
     password = serializers.CharField(write_only=True, required=False, allow_blank=True)
     role = serializers.PrimaryKeyRelatedField(queryset=Group.objects.all(), write_only=True, required=False, allow_null=True)
+    access_request_role = serializers.CharField(max_length=150,required=False,allow_blank=True,write_only=True)
+    access_request_reason = serializers.CharField(max_length=500,required=False,allow_blank=True,write_only=True)
     role_name = serializers.SerializerMethodField()
     account_active = serializers.BooleanField(source='user.is_active',read_only=True)
     account_provisioned = serializers.SerializerMethodField()
@@ -83,6 +85,8 @@ class EmployeeSerializer(serializers.ModelSerializer):
             "password",
             "role",
             "role_name",
+            "access_request_role",
+            "access_request_reason",
             "account_active",
             "account_provisioned",
             "branch",
@@ -119,6 +123,19 @@ class EmployeeSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"password":"Register without a password. Provision access in User accounts."})
         if attrs.get("role") is not None:
             raise serializers.ValidationError({"role":"Assign roles in User accounts."})
+        request_role=attrs.get("access_request_role","")
+        request_reason=attrs.get("access_request_reason","")
+        if "access_request_role" in attrs or "access_request_reason" in attrs:
+            if self.instance:
+                raise serializers.ValidationError({"access_request_role":"Use the Access requests workspace for existing employees."})
+            if request_role or request_reason:
+                from apps.accounts.access_requests import check_actor, roles
+                if not actor or check_actor(actor)!="hr":
+                    raise serializers.ValidationError({"access_request_role":"Only HR may request system access during registration."})
+                if request_role not in roles() or not Group.objects.filter(name=request_role).exists():
+                    raise serializers.ValidationError({"access_request_role":"Choose a configured approved operational role."})
+                if len(request_reason.strip())<12:
+                    raise serializers.ValidationError({"access_request_reason":"Provide at least 12 characters of business justification."})
         branch=attrs.get("branch",getattr(self.instance,"branch",None))
         department=attrs.get("department",getattr(self.instance,"department",None))
         designation=attrs.get("designation_record",getattr(self.instance,"designation_record",None))
@@ -126,8 +143,10 @@ class EmployeeSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"branch":"Select an active property."})
         if ("department" in attrs or not self.instance) and department and not department.is_active:
             raise serializers.ValidationError({"department":"Select an active department."})
-        if designation and (not designation.is_active or designation.department_id!=department.pk):
+        if designation and (not designation.is_active or not department or designation.department_id!=department.pk):
             raise serializers.ValidationError({"designation_record":"Choose an active designation in the selected department."})
+        if not self.instance and designation:
+            attrs["designation"]=designation.title
         if not self.instance:
             if user_data.get("employee_code") or user_data.get("username"):
                 raise serializers.ValidationError({"employee_code":"Employee identifiers are generated automatically."})
@@ -161,6 +180,8 @@ class EmployeeSerializer(serializers.ModelSerializer):
     @transaction.atomic
     def create(self, validated_data):
         validated_data["is_active"]=True
+        request_role=validated_data.pop("access_request_role","")
+        request_reason=validated_data.pop("access_request_reason","")
         user_data=validated_data.pop("user",{})
         validated_data.pop("password",None)
         validated_data.pop("role",None)
@@ -170,7 +191,16 @@ class EmployeeSerializer(serializers.ModelSerializer):
         user=get_user_model().objects.create_user(username=code.lower(),employee_code=code,
             password=None,is_active=False,account_type=get_user_model().ACCOUNT_EMPLOYEE,**user_data)
         employee=Employee.objects.create(user=user,**validated_data)
-        revoke_access(user,getattr(self.context.get("request"),"user",None),"employee_identity_registered")
+        actor=getattr(self.context.get("request"),"user",None)
+        revoke_access(user,actor,"employee_identity_registered")
+        if request_role:
+            from apps.accounts.models import EmployeeAccessRequest
+            from apps.accounts.access_requests import audit
+            access_request=EmployeeAccessRequest.objects.create(
+                employee=employee,property=employee.branch,department=employee.department,
+                requested_role=request_role,reason=request_reason,requested_by=actor,
+            )
+            audit(access_request,actor,"employee_access_requested")
         return employee
 
     @transaction.atomic

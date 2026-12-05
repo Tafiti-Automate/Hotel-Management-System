@@ -539,7 +539,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         } else {
           patch({ form: null })
         }
-        showToast(target.id ? `${recordName} updated successfully` : `${recordName} created successfully`)
+        showToast(!target.id&&target.entity==='employees'&&values.requestedAccessRole?'Employee registered; access request submitted for IT review':target.id ? `${recordName} updated successfully` : `${recordName} created successfully`)
       })
       .catch((error) => {
         if (isUnauthorizedError(error)) {

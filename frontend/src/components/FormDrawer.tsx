@@ -4,7 +4,8 @@ import { HelpLabel } from './HelpLabel'
 import { Icon } from './Icon'
 import { cfg, getOptions, type Row } from '../lib/data'
 import { normalizeUgandaPhone, UGANDA_PHONE_HINT } from '../lib/ugandaPhone'
-import { formWizardPages } from '../features/shared/formWizard'
+import { EMPLOYEE_REGISTRATION_STEPS, formWizardPages } from '../features/shared/formWizard'
+import { errorMessage, readBackendPayload } from '../lib/api'
 
 
 function SmallFolderGraphic({ open = false, color = "var(--accent)" }: { open?: boolean; color?: string }) {
@@ -72,6 +73,13 @@ export default function FormDrawer() {
   const searchInputRefs = useRef<Record<string, HTMLInputElement | null>>({})
   const [employeePhoto, setEmployeePhoto] = useState<File | null>(null)
   const [employeePhotoPreview, setEmployeePhotoPreview] = useState('')
+  const [registrationOptions,setRegistrationOptions]=useState<Record<string,Row[]>|null>(null)
+  const [registrationError,setRegistrationError]=useState('')
+  const [registrationRetry,setRegistrationRetry]=useState(0)
+  const [requestAccess,setRequestAccess]=useState(false)
+  const [requestedRole,setRequestedRole]=useState('')
+  const [accessReason,setAccessReason]=useState('')
+  const newEmployee=f?.entity==='employees'&&!f.id
   const roleKey = app.user.role.trim().toLowerCase()
   const canRequestOnBehalf = app.user.isSuperuser || roleKey === 'system administrator'
   const canPurchaseOnBehalf = app.user.isSuperuser || ['system administrator', 'general manager'].includes(roleKey)
@@ -143,13 +151,27 @@ export default function FormDrawer() {
         seed.majorGroup = majorGroup?.name || ''
       }
     }
+    if(f.entity==='employees'&&!f.id){
+      seed.registrationPropertyId=roleKey==='hr manager'?app.user.branchId||'':''
+      seed.registrationDepartmentId=''
+      seed.registrationDesignationId=''
+    }
     setValues(seed)
+    setRequestAccess(false);setRequestedRole('');setAccessReason('')
     setEmployeePhoto(null)
     setEmployeePhotoPreview(f.entity === 'employees' ? String(existing?.photo || '') : '')
     setStep(0)
     setRequestedSearchField('')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [f?.entity, f?.id, f?.preset, f?.initialValues, canPurchaseOnBehalf, canRequestOnBehalf, signedInEmployee?.id])
+
+  useEffect(()=>{
+    setRegistrationOptions(null);setRegistrationError('')
+    if(!newEmployee)return
+    let current=true
+    void readBackendPayload('employees/registration-options').then(result=>{if(current)setRegistrationOptions(result)}).catch(e=>{if(current)setRegistrationError(errorMessage(e))})
+    return ()=>{current=false}
+  },[newEmployee,registrationRetry])
 
   useEffect(() => {
     return () => {
@@ -185,7 +207,7 @@ export default function FormDrawer() {
     if (f.entity === 'categories' && !f.id && f.preset === 'majorGroup' && fd.key === 'parent') return false
     return true
   })
-  const wizardPages = formWizardPages(f.entity, visibleFields)
+  const wizardPages = formWizardPages(f.entity, visibleFields,newEmployee)
   const wizard = wizardPages.length > 1
   const pageCount = wizardPages.length
   const pageFields = wizardPages[Math.min(step, pageCount - 1)]
@@ -227,7 +249,27 @@ export default function FormDrawer() {
       return next
     })
 
+  const validateRegistrationStep=(index:number)=>{
+    if(!newEmployee)return true
+    let message=''
+    if(index===0){
+      if(!String(values.firstName||'').trim()||!String(values.lastName||'').trim())message='Enter the employee’s first and last names.'
+      else if(String(values.email||'').trim()&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(values.email).trim()))message='Enter a valid email address or leave it blank.'
+      else try{normalizeUgandaPhone(values.contact)}catch{message=UGANDA_PHONE_HINT}
+    }
+    if(index===1){
+      if(!registrationOptions)message='Registration options are unavailable. Retry before continuing.'
+      else if(!registrationOptions.properties?.some(row=>String(row.id)===String(values.registrationPropertyId)))message='Select an active property.'
+      else if(!registrationOptions.departments?.some(row=>String(row.id)===String(values.registrationDepartmentId)))message='Select an active department.'
+      else if(!String(values.designation||'').trim())message='Choose or enter the employee’s job title.'
+      else if(values.registrationDesignationId&&!registrationOptions.designations?.some(row=>String(row.id)===String(values.registrationDesignationId)&&String(row.department)===String(values.registrationDepartmentId)))message='Choose a designation in the selected department.'
+    }
+    if(index===2&&requestAccess&&(!registrationOptions?.roles?.some(row=>String(row.name)===requestedRole)||accessReason.trim().length<12))message='Select a requested role and enter at least 12 characters of business justification.'
+    if(message){app.showWorkflowAlert('Complete registration details',message,'warning');return false}
+    return true
+  }
   const submit = async () => {
+    if(newEmployee){for(let i=0;i<3;i++){if(!validateRegistrationStep(i)){setStep(i);return}}}
     if (f.entity === 'itemUnits' && values.role !== 'Base unit' && Number(values.conversionFactor || 0) <= 1) {
       app.showWorkflowAlert(
         'Invalid unit conversion',
@@ -257,6 +299,12 @@ export default function FormDrawer() {
     if (f.entity === 'employees') {
       if (employeePhoto) out.photoFile = employeePhoto
       if (!f.id) out.status = 'Active'
+      if(newEmployee){
+        out.registrationPropertyId=values.registrationPropertyId
+        out.registrationDepartmentId=values.registrationDepartmentId
+        out.registrationDesignationId=values.registrationDesignationId
+        if(requestAccess){out.requestedAccessRole=requestedRole;out.requestedAccessReason=accessReason.trim()}
+      }
     }
     if (f.entity === 'requisitions') {
       out.request_type = 'department'
@@ -327,13 +375,13 @@ export default function FormDrawer() {
   return (
     <>
       <div className="form-overlay" onClick={app.formSaving ? undefined : app.closeForm} style={{ position: 'fixed', inset: 0, zIndex: 70, background: 'rgba(16,17,33,.4)' }} />
-      <div className="form-drawer" style={{ position: 'fixed', top: 0, right: 0, bottom: 0, zIndex: 71, width: 520, maxWidth: '94vw', background: 'var(--surface)', boxShadow: '-8px 0 28px rgba(15,23,42,.16)', display: 'flex', flexDirection: 'column', animation: 'slideIn .22s ease' }}>
+      <div className="form-drawer" style={{ position: 'fixed', top: 0, right: 0, bottom: 0, zIndex: 71, width: newEmployee?640:520, maxWidth: '94vw', background: 'var(--surface)', boxShadow: '-8px 0 28px rgba(15,23,42,.16)', display: 'flex', flexDirection: 'column', animation: 'slideIn .22s ease' }}>
         <div className="form-page-header" style={{ padding: '18px 22px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div className="form-page-title">
             <div style={{ fontSize: 17, fontWeight: 650, color: 'var(--text)' }}>{title}</div>
             <div className="form-page-subtitle" style={{ marginTop: 4, color: 'var(--text-faint)', fontSize: 12 }}>
               {wizard
-                ? `Step ${step + 1} of ${pageCount}`
+                ? `Step ${step + 1} of ${pageCount}${newEmployee?' · '+EMPLOYEE_REGISTRATION_STEPS[step]:''}`
                 : f.id
                   ? `Update this ${String(conf.singular || 'record').toLowerCase()}`
                   : `Create a new ${String(conf.singular || 'record').toLowerCase()}`}
@@ -349,8 +397,9 @@ export default function FormDrawer() {
 
         {wizard && <div className="form-step-progress" style={{ display: 'grid', gridTemplateColumns: `repeat(${pageCount},1fr)`, gap: 5, padding: '12px 22px', borderBottom: '1px solid var(--border)' }}>{Array.from({ length: pageCount }).map((_, index) => <span key={index} style={{ height: 3, borderRadius: 2, background: index <= step ? 'var(--accent)' : 'var(--border)' }} />)}</div>}
 
+        {newEmployee&&<div aria-label="Registration progress" style={{display:'grid',gridTemplateColumns:'repeat(4,minmax(0,1fr))',gap:6,padding:'10px 22px',background:'var(--surface-2)'}}>{EMPLOYEE_REGISTRATION_STEPS.map((label,index)=><span key={label} aria-current={index===step?'step':undefined} style={{fontSize:11,fontWeight:index===step?800:500,color:index===step?'var(--accent)':'var(--text-muted)'}}>{index+1}. {label}</span>)}</div>}
         <div className="form-body" style={{ flex: 1, overflowY: 'auto', padding: 22, display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {f.entity === 'employees' && <section style={{ display: 'grid', gridTemplateColumns: '88px minmax(0,1fr)', gap: 18, padding: 18, border: '1px solid color-mix(in srgb, var(--accent) 16%, var(--border))', borderRadius: 14, background: 'linear-gradient(180deg, color-mix(in srgb, var(--accent) 4%, white), var(--surface))', boxShadow: '0 1px 2px rgba(15,23,42,.04)' }}>
+          {f.entity === 'employees' && (!newEmployee||step===0) && <section style={{ display: 'grid', gridTemplateColumns: '88px minmax(0,1fr)', gap: 18, padding: 18, border: '1px solid color-mix(in srgb, var(--accent) 16%, var(--border))', borderRadius: 14, background: 'linear-gradient(180deg, color-mix(in srgb, var(--accent) 4%, white), var(--surface))', boxShadow: '0 1px 2px rgba(15,23,42,.04)' }}>
             <span style={{ width: 88, height: 88, flex: 'none', borderRadius: '50%', overflow: 'hidden', display: 'grid', placeItems: 'center', background: employeePhotoPreview ? 'var(--surface)' : 'linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, white), color-mix(in srgb, var(--accent) 8%, white))', border: '1px solid color-mix(in srgb, var(--accent) 16%, var(--border))', color: 'var(--accent)', fontSize: 24, fontWeight: 850, boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.55)' }}>
               {employeePhotoPreview ? <img src={employeePhotoPreview} alt="Employee preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : String(`${values.firstName || ''} ${values.lastName || ''}`.trim() || 'EP').split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()}
             </span>
@@ -379,13 +428,22 @@ export default function FormDrawer() {
               </div>
             </div>
           </section>}
-          {f.entity === 'employees' && roleKey === 'hr manager' && <div className="form-helper-card" role="note" style={{ padding: 12, borderRadius: 9, background: 'var(--surface-2)', color: 'var(--text-muted)' }}>Register employment details only. Employee IDs are generated automatically. System roles, account identifiers and password resets are controlled by the System Administrator. New staff cannot sign in until IT provisions access.</div>}
+          {f.entity === 'employees' && roleKey === 'hr manager' && (!newEmployee||step===0) && <div className="form-helper-card" role="note" style={{ padding: 12, borderRadius: 9, background: 'var(--surface-2)', color: 'var(--text-muted)' }}>Register employment details only. Employee IDs are generated automatically. System roles, account identifiers and password resets are controlled by the System Administrator. New staff cannot sign in until IT provisions access.</div>}
           {f.entity === 'categories' && !f.id && f.preset === 'majorGroup' && <div className="form-helper-card" style={helperCardStyle}><span style={{ display: 'grid', placeItems: 'center', width: 24, height: 24, borderRadius: 6, background: 'rgba(37,99,235,.10)' }}><SmallFolderGraphic color="var(--accent)" /></span><div><strong>Major Group:</strong> the top level of the catalogue, such as Beverages, Food Supplies or Stationery.</div></div>}
           {f.entity === 'categories' && !f.id && f.preset === 'itemGroup' && <div className="form-helper-card" style={helperCardStyle}><span style={{ display: 'grid', placeItems: 'center', width: 24, height: 24, borderRadius: 6, background: 'rgba(37,99,235,.10)' }}><SmallFolderGraphic open color="var(--accent)" /></span><div><strong>Item Group:</strong> select the Major Group first, then name the group beneath it. Example: Beverages → Soft Drinks.</div></div>}
           {f.entity === 'categories' && (f.id || !f.preset) && <div className="form-helper-card" style={{ display: 'flex', alignItems: 'flex-start', gap: 9, padding: 12, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface-2)', color: 'var(--text-muted)', fontSize: 12, lineHeight: 1.5 }}><Icon name="account_tree" size={18} color="var(--accent)" style={{ marginTop: 1 }} /><div>Catalogue hierarchy: <strong>Major Group → Item Group → Item</strong>.</div></div>}
           {f.entity === 'items' && !f.id && f.preset === 'item' && <div className="form-helper-card" style={helperCardStyle}><span style={{ display: 'grid', placeItems: 'center', width: 24, height: 24, borderRadius: 6, background: 'rgba(37,99,235,.10)' }}><SmallItemGraphic color="var(--accent)" /></span><div><strong>Item:</strong> choose its Major Group, then choose the Item Group inside that Major Group.</div></div>}
           {f.entity === 'itemUnits' && values.item && values.unit && Number(values.conversionFactor || 0) > 0 && <div className="form-helper-card" style={{ padding: 12, borderRadius: 8, background: 'var(--good-soft)', color: 'var(--good)', fontSize: 12, fontWeight: 750 }}>1 {String(values.unit)} = {Number(values.conversionFactor)} {String(app.data.items.find((item) => item.name === values.item)?.uom || 'base units')}</div>}
+          {newEmployee&&step===1&&!registrationOptions&&<div role="status" style={helperCardStyle}>{registrationError?<><span>{registrationError}</span><button type="button" onClick={()=>setRegistrationRetry(n=>n+1)}>Retry</button></>:<span>Loading authorized properties and job titles…</span>}</div>}
+          {newEmployee&&step===2&&<section style={{display:'grid',gap:14}}><h3>Does this employee require system access?</h3><p style={{color:'var(--text-muted)'}}>Employment records are saved independently of login access. HR requests access; IT approves and provisions it.</p>{roleKey==='hr manager'&&!app.user.isSuperuser?<><label style={{display:'flex',gap:8,alignItems:'center'}}><input type="checkbox" checked={requestAccess} onChange={e=>setRequestAccess(e.target.checked)}/> Request system access</label>{requestAccess&&<><label>Requested operational role<select style={{display:'block',width:'100%',padding:10,marginTop:6}} value={requestedRole} onChange={e=>setRequestedRole(e.target.value)}><option value="">Select role</option>{(registrationOptions?.roles||[]).map(row=><option key={String(row.name)}>{String(row.name)}</option>)}</select></label><label>Business justification<textarea style={{display:'block',width:'100%',minHeight:100,marginTop:6}} maxLength={500} value={accessReason} onChange={e=>setAccessReason(e.target.value)} placeholder="Explain why this employee needs access"/></label></>}</>:<p>IT can provision the registered employee through User Accounts. This registration will not enable a login.</p>}<div style={helperCardStyle}><Icon name="lock" size={18}/><span>No credentials are entered here. Login remains disabled after registration.</span></div></section>}
+          {newEmployee&&step===3&&<section style={{display:'grid',gap:14}}><h3>Review employee registration</h3>{[['Employee',String(values.firstName||'')+' '+String(values.lastName||'')],['Email',values.email||'Not provided'],['Contact',values.contact||'Not provided'],['Gender',values.gender||'Not provided'],['Address',values.address||'Not provided'],['Property',registrationOptions?.properties?.find(row=>String(row.id)===String(values.registrationPropertyId))?.name],['Department',registrationOptions?.departments?.find(row=>String(row.id)===String(values.registrationDepartmentId))?.name],['Job title',values.designation],['Date joined',values.dateJoined||'Not provided'],['Photo',employeePhoto?.name||'Not provided'],['Employee ID','Automatically generated'],['Employment','Active'],['System access',requestAccess?'Pending IT approval':'Not requested'],...(requestAccess?[['Requested role',requestedRole],['Justification',accessReason]]:[])].map(([label,value])=><div key={String(label)} style={{display:'grid',gridTemplateColumns:'minmax(110px,1fr) minmax(0,2fr)',gap:12,borderBottom:'1px solid var(--border)',paddingBottom:9}}><span style={{color:'var(--text-muted)',fontSize:12}}>{String(label)}</span><strong style={{overflowWrap:'anywhere'}}>{String(value||'—')}</strong></div>)}<div style={helperCardStyle}>The employee and optional request are saved together. No login is granted.</div></section>}
           {pageFields.map((fd) => {
+            if(newEmployee&&['branch','department','designation'].includes(fd.key)){
+              const property=fd.key==='branch',department=fd.key==='department'
+              const choices=property?registrationOptions?.properties||[]:department?registrationOptions?.departments||[]:(registrationOptions?.designations||[]).filter(row=>String(row.department)===String(values.registrationDepartmentId))
+              const key=property?'registrationPropertyId':department?'registrationDepartmentId':'registrationDesignationId'
+              return <div key={fd.key}><label style={{fontSize:12,fontWeight:700,color:'var(--text-muted)'}}>{property?'Property':fd.label}</label><select aria-label={property?'Property':fd.label} disabled={!registrationOptions||app.formSaving||(!property&&!department&&!values.registrationDepartmentId)} value={String(values[key]||'')} onChange={e=>{const id=e.target.value;const chosen=choices.find(row=>String(row.id)===id);setValues(old=>({...old,[key]:id,[fd.key]:String(chosen?.name||chosen?.title||''),...(department?{registrationDesignationId:'',designation:''}:{})}))}} style={{display:'block',width:'100%',height:42,padding:'0 12px',border:'1px solid var(--border)',background:'var(--surface-2)',color:'var(--text)',borderRadius:10,marginTop:7}}><option value="">{fd.key==='designation'?'Choose designation or enter job title below':'Select '+(property?'property':'department')}</option>{choices.map(row=><option key={String(row.id)} value={String(row.id)}>{String(row.name||row.title)}{property&&row.hotel?' · '+String(row.hotel):''}</option>)}</select>{fd.key==='designation'&&!values.registrationDesignationId&&<input aria-label="Job title" disabled={!values.registrationDepartmentId} value={String(values.designation||'')} onChange={e=>setVal('designation',e.target.value,false)} placeholder="Enter job title if not configured" maxLength={100} style={{width:'100%',height:42,marginTop:8,padding:10,border:'1px solid var(--border)',background:'var(--surface-2)',color:'var(--text)',borderRadius:10}}/>}</div>
+            }
             const isSelect = fd.type === 'select'
             const numeric = fd.type === 'number'
             let options = fd.opts === 'categoryParents'
@@ -522,8 +580,8 @@ export default function FormDrawer() {
           <button type="button" onClick={app.closeForm} disabled={app.formSaving} className="hover-surface2" style={{ height: 40, padding: '0 15px', border: '1px solid var(--border)', cursor: app.formSaving ? 'wait' : 'pointer', background: 'var(--surface)', color: 'var(--text-muted)', borderRadius: 6, font: 'inherit', fontSize: 12.5, fontWeight: 550 }}>Cancel</button>
           {wizard && step > 0 && <button onClick={() => setStep((value) => value - 1)} className="hover-surface2" style={{ height: 40, padding: '0 15px', border: '1px solid var(--border)', cursor: 'pointer', background: 'var(--surface)', color: 'var(--text)', borderRadius: 6, font: 'inherit', fontSize: 12.5, fontWeight: 550 }}>Back</button>}
           {wizard && step < pageCount - 1
-            ? <button onClick={() => setStep((value) => value + 1)} className="hover-accent" style={{ height: 40, padding: '0 17px', border: 0, cursor: 'pointer', background: 'var(--accent)', color: '#fff', borderRadius: 6, font: 'inherit', fontSize: 12.5, fontWeight: 600 }}>Continue</button>
-            : <button type="button" onClick={submit} disabled={app.formSaving} className="hover-accent" style={{ height: 40, padding: '0 17px', border: 0, cursor: app.formSaving ? 'wait' : 'pointer', opacity: app.formSaving ? .65 : 1, background: 'var(--accent)', color: '#fff', borderRadius: 6, font: 'inherit', fontSize: 12.5, fontWeight: 600 }}>{app.formSaving ? 'Saving…' : f.entity === 'storeRequisitions' && !f.id ? 'Save & add items' : 'Save'}</button>}
+            ? <button type="button" disabled={app.formSaving} onClick={() => {if(validateRegistrationStep(step))setStep((value) => value + 1)}} className="hover-accent" style={{ height: 40, padding: '0 17px', border: 0, cursor: 'pointer', background: 'var(--accent)', color: '#fff', borderRadius: 6, font: 'inherit', fontSize: 12.5, fontWeight: 600 }}>Continue</button>
+            : <button type="button" onClick={submit} disabled={app.formSaving} className="hover-accent" style={{ height: 40, padding: '0 17px', border: 0, cursor: app.formSaving ? 'wait' : 'pointer', opacity: app.formSaving ? .65 : 1, background: 'var(--accent)', color: '#fff', borderRadius: 6, font: 'inherit', fontSize: 12.5, fontWeight: 600 }}>{app.formSaving ? 'Saving…' : newEmployee ? requestAccess?'Register & request access':'Register employee' : f.entity === 'storeRequisitions' && !f.id ? 'Save & add items' : 'Save'}</button>}
         </div>
       </div>
     </>

@@ -7,7 +7,12 @@ const SUPPLIER_QUOTATION_STEPS = [
 type FormField = { key: string }
 
 /** Keep long forms readable without leaving a nearly empty final wizard page. */
-export function formWizardPages<T extends FormField>(entity: string, fields: T[]): T[][] {
+export const EMPLOYEE_REGISTRATION_STEPS=['Personal details','Employment details','System access request','Review & submit'] as const
+export function formWizardPages<T extends FormField>(entity: string, fields: T[], newEmployee=false): T[][] {
+  if (entity==='employees'&&newEmployee){
+    const personal=['firstName','lastName','gender','contact','email','address']
+    return [personal.map(key=>fields.find(f=>f.key===key)).filter((field):field is T=>Boolean(field)),fields.filter(field=>!personal.includes(field.key)),[],[]]
+  }
   if (fields.length <= 6 || entity === 'items') return [fields]
 
   if (entity === 'supplierItems') {

@@ -1,7 +1,12 @@
 from django.db import transaction
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from apps.accounts.lifecycle import revoke_access
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from apps.departments.models import Branch, Department
+from django.contrib.auth.models import Group
+from apps.employees.security import assigned_branch
 from rest_framework.viewsets import ModelViewSet
 
 from apps.employees.models import Designation, Employee
@@ -35,6 +40,29 @@ class EmployeeViewSet(CreatedByModelMixin, ModelViewSet):
 
     def get_queryset(self):
         return employee_queryset_for_user(super().get_queryset(), self.request.user)
+
+    @action(detail=False,methods=["get"],url_path="registration-options")
+    def registration_options(self,request):
+        actor=request.user
+        admin=is_system_administrator(actor)
+        home=assigned_branch(actor)
+        if not actor.is_active or (not admin and (not home or not actor.groups.filter(name="HR Manager").exists())):
+            raise PermissionDenied("Only HR and IT can register employees.")
+        properties=Branch.objects.filter(is_active=True)
+        if not admin:
+            properties=properties.filter(hotel_id=home.hotel_id) if home.hotel_id else properties.filter(pk=home.pk)
+        departments=Department.objects.filter(is_active=True)
+        designations=Designation.objects.filter(is_active=True,department__is_active=True)
+        from apps.accounts.access_requests import roles
+        configured=set(Group.objects.filter(name__in=roles()).values_list("name",flat=True))
+        result=Response({
+            "properties":[{"id":str(b.pk),"name":b.name,"hotel":b.hotel.name if b.hotel_id else ""} for b in properties.select_related("hotel").order_by("name","pk")],
+            "departments":[{"id":str(d.pk),"name":d.name} for d in departments.order_by("name","pk")],
+            "designations":[{"id":str(d.pk),"department":str(d.department_id),"title":d.title} for d in designations.order_by("title","pk")],
+            "roles":[{"name":r} for r in sorted(configured)] if not admin else [],
+        })
+        result["Cache-Control"]="no-store"
+        return result
 
     def perform_create(self, serializer):
         require_employee_write_scope(self.request.user, serializer.validated_data.get("branch"))

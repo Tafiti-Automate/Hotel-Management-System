@@ -856,8 +856,8 @@ export function toBackendPayload(entity: EntityKey, values: Row, data: Record<En
   }
 
   if (entity === 'employees') {
-    const departmentId = findDataId(data, 'departments', values.department)
-    const branchId = findDataId(data, 'branches', values.branch)
+    const departmentId = text(values.registrationDepartmentId) || findDataId(data, 'departments', values.department)
+    const branchId = text(values.registrationPropertyId) || findDataId(data, 'branches', values.branch)
     if (!departmentId) throw new Error('Choose a backend department before registering this employee.')
     const payload: Row = {
       first_name: text(values.firstName),
@@ -867,6 +867,8 @@ export function toBackendPayload(entity: EntityKey, values: Row, data: Record<En
       department: departmentId,
       branch: branchId || null,
       designation: text(values.designation),
+      ...(values.registrationDesignationId ? {designation_record:text(values.registrationDesignationId)} : {}),
+      ...(values.requestedAccessRole ? {access_request_role:text(values.requestedAccessRole),access_request_reason:text(values.requestedAccessReason)} : {}),
       gender: text(values.gender),
       contact: text(values.contact),
       address: text(values.address),
@@ -1736,7 +1738,7 @@ export async function saveBackendRecord(entity: EntityKey, id: string | null, va
     const method = id ? 'PATCH' : 'POST'
     const target = id ? `${endpoint}/${id}` : endpoint
     const photoKey = `${values.photoFile.name}:${values.photoFile.size}:${values.photoFile.lastModified}`
-    return singleFlightMutation(`${method}:${endpointUrl(target)}:${photoKey}`, async () => {
+    return singleFlightMutation(`${method}:${endpointUrl(target)}:${photoKey}:${JSON.stringify(payload)}`, async () => {
       const response = await fetchWithTimeout(endpointUrl(target), {
         method,
         headers: { Accept: 'application/json', ...authHeaders() },
