@@ -24,7 +24,7 @@ export const workspaceRoutes = [
   'storeRequisitions', 'stockIssues', 'storeReturns',
   'requisitions', 'approvals', 'orders', 'grns',
   'inspections', 'supplierReturns', 'reports',
-  'audit-log', 'access-management', 'hotel-profile',
+  'audit-log', 'access-management', 'employee-access-requests', 'hotel-profile',
 ] as const
 
 export type WorkspaceRoute = (typeof workspaceRoutes)[number]
@@ -112,6 +112,7 @@ const semanticPaths: Partial<Record<WorkspaceRoute, string>> = {
   itemUnits: '/admin/unit-conversions',
   locations: '/admin/stores',
   'access-management': '/admin/users',
+  'employee-access-requests': '/hr/access-requests',
   'audit-log': '/admin/audit-logs',
   'hotel-profile': '/admin/property',
   'workflow-configure': '/admin/workflow',
@@ -209,6 +210,7 @@ export function labelForRoute(route: string): string {
     grns: 'Goods received',
     'audit-log': 'Audit trail',
     'access-management': 'User access',
+    'employee-access-requests': 'Employee access requests',
     'hotel-profile': 'Hotel settings',
   }
   return special[route] || route.replace(/([a-z])([A-Z])/g, '$1 $2')

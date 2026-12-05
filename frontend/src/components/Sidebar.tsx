@@ -179,6 +179,7 @@ const adminNavigation: NavGroup[] = [
   ] },
   { heading: 'System controls', items: [
     { route:'access-management', label:'Users / Roles', icon:'manage_accounts' },
+    { route:'employee-access-requests', label:'Employee access requests', icon:'verified_user' },
     { route:'audit-log', label:'Immutable audit', icon:'history' },
     { route:'integration-control', label:'Integrations', icon:'hub' },
     { route:'hotel-profile', label:'Property setup', icon:'settings' },
@@ -189,6 +190,7 @@ const hrNavigation: NavGroup[] = [
   { heading: 'Human resources', items: [
     { route: 'hr-dashboard', label: 'People overview', icon: 'groups' },
     { route: 'employees', label: 'Employee management', icon: 'badge' },
+    { route: 'employee-access-requests', label: 'Access requests', icon: 'verified_user' },
     { route: 'departments', label: 'Departments', icon: 'account_tree' },
   ] },
   { heading: 'Payroll', items: [

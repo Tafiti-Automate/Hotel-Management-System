@@ -1,5 +1,6 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
+from apps.accounts.access_requests import AccessRequests, RequestCandidates, RequestReview, RequestFulfillment
 
 from apps.accounts.views import CurrentUserView, LoginView, LogoutView, PasswordResetRequestView, PasswordResetConfirmView, PermissionViewSet, RoleViewSet, UserViewSet
 
@@ -10,6 +11,10 @@ router.register("roles", RoleViewSet, basename="role")
 router.register("permissions", PermissionViewSet, basename="permission")
 
 urlpatterns = [
+    path("employee-access-requests/",AccessRequests.as_view()),
+    path("employee-access-requests/candidates/",RequestCandidates.as_view()),
+    path("employee-access-requests/<uuid:request_id>/review/",RequestReview.as_view()),
+    path("employee-access-requests/<uuid:request_id>/fulfill/",RequestFulfillment.as_view()),
     path("auth/login/", LoginView.as_view(), name="auth-login"),
     path("auth/logout/", LogoutView.as_view(), name="auth-logout"),
     path("auth/password-reset/request/", PasswordResetRequestView.as_view(), name="password-reset-request"),

@@ -40,6 +40,7 @@ const InventoryCatalogue = lazy(() => import('./InventoryCatalogue'))
 const ArticleManagement = lazy(() => import('./ArticleManagement'))
 const AuditLog = lazy(() => import('./AuditLog'))
 const AccessManagement = lazy(() => import('./AccessManagement'))
+const EmployeeAccessRequests = lazy(() => import('./EmployeeAccessRequests'))
 const SupplierManagement = lazy(() => import('./SupplierManagement'))
 const SupplierQuotationOptionOne = lazy(() => import('./SupplierQuotationOptionOne'))
 const ReceptionWorkspace = lazy(() => import('./HospitalityWorkspaces').then(module => ({default: module.ReceptionWorkspace})))
@@ -186,6 +187,7 @@ export default function AppShell() {
   else if (route === 'hotel-profile') content = <HotelProfile />
   else if (route === 'audit-log') content = <AuditLog />
   else if (route === 'access-management') content = <AccessManagement />
+  else if (route === 'employee-access-requests') content = <EmployeeAccessRequests />
   else content = <Dashboard />
 
   return <DocumentDrawerProvider><div className="neo-app-shell" data-ui-design="hospitality-evergreen">

@@ -110,6 +110,11 @@ class UserSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"is_active":"Active employment, property and department are required."})
             if not attrs.get("password") and not (user and user.has_usable_password()):
                 raise serializers.ValidationError({"password":"Set a password before enabling access."})
+        if employee and active and not user.is_active:
+            from apps.accounts.models import EmployeeAccessRequest
+            open_request=EmployeeAccessRequest.objects.filter(employee=employee,status__in=("pending","approved")).first()
+            if open_request and (open_request.status!="approved" or self.context.get("approved_access_request")!=open_request.pk):
+                raise serializers.ValidationError({"is_active":"Complete the open employee access request before activating this account."})
         validate_assignment(user,role_name,active,attrs)
         password=attrs.get("password")
         if password:
