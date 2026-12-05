@@ -568,7 +568,6 @@ export function POSManagementWorkspace() {
 }
 
 export function KitchenDisplayWorkspace() {
-  const app = useApp()
   const [tickets, setTickets] = useState<Row[]>([])
   const [password, setPassword] = useState('')
   const [verified, setVerified] = useState(false)

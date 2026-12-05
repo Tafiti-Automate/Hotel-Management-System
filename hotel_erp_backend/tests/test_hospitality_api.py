@@ -107,8 +107,14 @@ def test_inventory_ten_roles_remain_distinct_from_erp_hr_and_hospitality(operati
     )
     assert len(MATERIALS_CONTROL_ROLE_NAMES) == 10
     assert len(ROLE_SPECS) == 12
-    assert len(HOSPITALITY_ROLE_SPECS) == 10
-    assert Group.objects.filter(name__in=HOSPITALITY_ROLE_SPECS).count() == 10
+    expected_hospitality = {
+        "Receptionist", "Reservations Agent", "Front Office Manager",
+        "Housekeeper", "Housekeeping Supervisor", "Bartender", "Waiter",
+        "Cashier", "Bar Supervisor", "F&B Manager", "Chef",
+    }
+    assert set(HOSPITALITY_ROLE_SPECS) == expected_hospitality
+    assert set(Group.objects.filter(name__in=expected_hospitality).values_list("name", flat=True)) == expected_hospitality
+    assert not expected_hospitality.intersection(ROLE_SPECS)
 
 @pytest.mark.django_db
 def test_property_guest_registration_scoped_and_required_for_booking(operational_context):
