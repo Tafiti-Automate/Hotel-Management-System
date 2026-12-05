@@ -196,6 +196,7 @@ REST_FRAMEWORK = {
 
 # Disabled by default; per-outlet, explicitly approved cash pilot JSON.
 POS_CASH_SETTLEMENT_CONFIG = os.environ.get("POS_CASH_SETTLEMENT_CONFIG", "")
+HOTEL_PROFITABILITY_MAPPING = os.environ.get("HOTEL_PROFITABILITY_MAPPING", "")
 POS_ELECTRONIC_EVIDENCE_OUTLETS = os.environ.get("POS_ELECTRONIC_EVIDENCE_OUTLETS", "")
 
 # Authentication sessions are intentionally short for shared operational terminals.
