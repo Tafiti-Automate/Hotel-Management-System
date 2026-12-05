@@ -217,7 +217,7 @@ def dispatch_kitchen_order_ticket(user, check):
 def transition_kitchen_order_ticket(user, ticket, operation):
     """Chef-only, ordered KOT progression: New -> Seen -> Processing -> Ready."""
     from django.utils import timezone
-    from apps.hospitality.models import KitchenOrderTicket
+    from apps.hospitality.models import KitchenOrderTicket, POSCheck
 
     employee = require_property(user, ticket.branch_id)
     require_outlet(employee, ticket.outlet)
@@ -232,7 +232,11 @@ def transition_kitchen_order_ticket(user, ticket, operation):
         raise ValidationError({"operation": "Unsupported kitchen progress action."})
     expected, target, timestamp_field = states[operation]
     with transaction.atomic():
+        Branch.objects.select_for_update().get(pk=ticket.branch_id)
+        POSCheck.objects.select_for_update().get(pk=ticket.pos_check_id)
         locked = KitchenOrderTicket.objects.select_for_update().get(pk=ticket.pk)
+        if operation == "start" and locked.source_lines.filter(kitchen_cancellations__status="pending").exists():
+            raise ValidationError("Review pending cancellations before starting preparation.")
         if locked.status != expected:
             raise ValidationError({"status": f"This KOT must be {expected} before it can be marked {target}."})
         locked.status = target

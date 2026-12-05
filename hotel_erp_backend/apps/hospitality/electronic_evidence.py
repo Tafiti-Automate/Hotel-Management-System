@@ -21,6 +21,8 @@ def evidence_enabled(outlet_id):
 def require_unheld(pos_check):
     if pos_check.electronic_evidence.filter(status__in=("pending", "matched")).exists():
         raise ValidationError("Electronic evidence is awaiting resolution. Do not collect another payment or change the bill.")
+    if pos_check.order_lines.filter(kitchen_cancellations__status="pending").exists():
+        raise ValidationError("A kitchen cancellation awaits chef review. Resolve before changing or settling the bill.")
 
 
 def snapshot(pos_check):

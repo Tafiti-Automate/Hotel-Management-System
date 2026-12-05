@@ -171,7 +171,7 @@ type ProvisionalBill = {
   check: string; reference: string; outlet: string; table: string; as_of: string;
   status: 'provisional'; currency: string; draft_total: string; active_line_count: number;
   cashier_session_open: boolean; settlement_enabled: boolean; notice: string; bill_fingerprint: string; discount_total?:string;
-  electronic_evidence_enabled?: boolean; electronic_hold?: boolean;
+  electronic_evidence_enabled?: boolean; electronic_hold?: boolean; kitchen_hold?:boolean;
   lines: {item: string; quantity: string; unit_price: string; line_total: string}[];
   methods: {code: string; label: string; enabled: boolean}[];
 }
@@ -428,6 +428,19 @@ export function BarPosWorkspace() {
     } catch(e) {setBillError(errorMessage(e))}
     finally {setBillBusy(false)}
   }
+  const requestKitchenCancellation = async (line:string) => {
+    if (!selectedCheck||!canAdjustBill||billBusy||saving) return
+    const reason=window.prompt('Reason for cancelling the dispatched item (8+ characters)')
+    if(!reason||reason.trim().length<8)return
+    setBillBusy(true);setBillError('')
+    try{
+      const bill=await readBackendPayload('hospitality-pos-checks/'+encodeURIComponent(selectedCheck)+'/bill-preview') as unknown as ProvisionalBill
+      await runBackendAction('hospitality-pos-checks',selectedCheck,'request-kot-cancellation',{line,request_id:crypto.randomUUID(),reason:reason.trim(),bill_fingerprint:bill.bill_fingerprint})
+      setSuccess('Cancellation requested. Chef must confirm before the bill changes.');setBillPreview(null);setPreflight(null);await load()
+      setOrderLines(await readBackendRecords('hospitality-pos-checks/'+encodeURIComponent(selectedCheck)+'/lines'))
+    }catch(e){setBillError(errorMessage(e))}
+    finally{setBillBusy(false)}
+  }
   const loadAdjustmentOptions = async () => {
     if(!selectedCheck||!canAdjustBill)return
     setBillBusy(true);setBillError('')
@@ -613,7 +626,7 @@ export function BarPosWorkspace() {
             <button className="hs-button hs-button-primary" disabled={!canAddLine || !selectedCheck || !selectedRecipe || saving || Number(orderQuantity)<=0} type="submit">{saving?'Adding…':'Add draft order item'}</button>
           </form>
           <label>Kitchen order note (optional)<input maxLength={250} value={orderNote} disabled={!canAddLine || !selectedCheck || saving} onChange={e=>setOrderNote(e.target.value)} placeholder="e.g. no onions, well done, serve together"/></label>
-          <div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Menu item</th><th>Qty</th><th>Kitchen note</th><th>Unit price</th><th>Line total</th><th>Status</th></tr></thead><tbody>{orderLines.map(line=>{const ticket=tickets.find(row=>val(row.id)===val(line.kitchen_ticket));return <tr key={val(line.id)}><td>{val(line.item_name_snapshot)}</td><td>{val(line.quantity)}</td><td>{val(line.order_note)||'—'}</td><td>{val(line.unit_price_snapshot)}</td><td>{val(line.line_total)}</td><td>{line.voided_at ? <span className="hs-pill">Voided — {val(line.void_reason)}</span> : ticket ? <span className={`hs-pill hs-kot-${val(ticket.status)}`}>KOT · {val(ticket.status)}</span> : canVoidLine ? <button className="hs-button" disabled={saving} type="button" onClick={() => void voidLine(val(line.id))}>Void</button> : <span className="hs-pill">Draft</span>}</td></tr>})}</tbody></table></div>
+          <div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Menu item</th><th>Qty</th><th>Kitchen note</th><th>Unit price</th><th>Line total</th><th>Status</th></tr></thead><tbody>{orderLines.map(line=>{const ticket=tickets.find(row=>val(row.id)===val(line.kitchen_ticket));const cancellation=line.cancellation as Row|null|undefined;return <tr key={val(line.id)}><td>{val(line.item_name_snapshot)}</td><td>{val(line.quantity)}</td><td>{val(line.order_note)||'—'}</td><td>{val(line.unit_price_snapshot)}</td><td>{val(line.line_total)}</td><td>{line.voided_at ? <span className="hs-pill">Voided — {val(line.void_reason)}</span> : ticket ? <><span className={`hs-pill hs-kot-${val(ticket.status)}`}>KOT · {val(ticket.status)}</span>{cancellation?.status==='pending'?<small>Awaiting chef review</small>:canAdjustBill&&['new','seen'].includes(val(ticket.status))&&<button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void requestKitchenCancellation(val(line.id))}>Delete Item(s)</button>}</> : canVoidLine ? <button className="hs-button" disabled={saving} type="button" onClick={() => void voidLine(val(line.id))}>Void</button> : <span className="hs-pill">Draft</span>}</td></tr>})}</tbody></table></div>
           <strong className="hs-order-total">Draft total: {orderLines.filter(row=>!row.voided_at).reduce((sum,row)=>sum+Number(row.line_total||0),0).toLocaleString('en-UG',{maximumFractionDigits:2})}</strong>
           <div className="hs-inline-actions"><button type="button" className="hs-button hs-button-primary" disabled={!canSendKot || !selectedCheck || saving || !orderLines.some(row=>!row.voided_at&&!row.kitchen_ticket)} onClick={() => void sendKot()}><Icon name="restaurant" size={16}/> Send KOT to kitchen</button>{tickets.map(ticket=><span key={val(ticket.id)} className={`hs-pill hs-kot-${val(ticket.status)}`}>{val(ticket.ticket_number)} · {val(ticket.status)}</span>)}</div>
         </div>
@@ -632,7 +645,8 @@ export function BarPosWorkspace() {
             <div className="hs-inline-actions" aria-label="Planned settlement methods">{visibleBill.methods.map(method=><button key={method.code} type="button" className="hs-button" disabled title="Financial posting is not enabled">{method.label}</button>)}</div>
             <Notice message={visibleBill.notice} kind="info"/>
             {visibleBill.electronic_hold && <Notice message="Electronic evidence is awaiting resolution. Do not collect cash or change this bill." kind="info"/>}
-            {canAdjustBill&&!visibleBill.electronic_hold&&<div className="hs-order-form">
+            {visibleBill.kitchen_hold&&<Notice message="Kitchen cancellation pending. Wait for chef acknowledgement before settling or changing this bill." kind="info"/>}
+            {canAdjustBill&&!visibleBill.electronic_hold&&!visibleBill.kitchen_hold&&<div className="hs-order-form">
               <h3>Supervisor bill operations</h3>
               <label>Operation<select value={adjustAction} disabled={billBusy} onChange={e=>{setAdjustAction(e.target.value);setAdjustTarget('');setAdjustLines([]);setPartialQuantities({});setDiscountAmount('')}}>{['split','merge','transfer_table','transfer_waiter','cancel','discount'].map(k=><option key={k} value={k}>{k.replace(/_/g,' ')}</option>)}</select></label>
               {adjustAction==='split'&&<fieldset><legend>Select undispatched items; optional quantity to move</legend>{orderLines.filter(row=>!row.voided_at&&!row.kitchen_ticket).map(row=><div key={val(row.id)}><label><input type="checkbox" checked={adjustLines.includes(val(row.id))} onChange={e=>setAdjustLines(old=>e.target.checked?[...old,val(row.id)]:old.filter(id=>id!==val(row.id)))}/> {val(row.item_name_snapshot)} · {val(row.quantity)}</label>{adjustLines.includes(val(row.id))&&<label>Quantity to move<input type="number" min="0.0001" max={val(row.quantity)} step="0.0001" value={partialQuantities[val(row.id)]||''} placeholder="Whole item" onChange={e=>setPartialQuantities(old=>({...old,[val(row.id)]:e.target.value}))}/></label>}</div>)}</fieldset>}
@@ -809,11 +823,17 @@ export function KitchenDisplayWorkspace() {
     setBusy(true);setError('');setSuccess('')
     try {await runBackendAction('hospitality-kitchen-tickets',id,action);setSuccess('KOT progress updated.');await load()} catch(e) {setError(errorMessage(e))} finally {setBusy(false)}
   }
-  const groups: Array<[string,string]> = [['new','New'],['seen','Seen'],['processing','Processing'],['ready','Ready']]
+  const reviewCancellation = async (ticket:string,cancellation:string,decision:'approved'|'rejected') => {
+    const note=window.prompt(decision==='approved'?'Confirm preparation has NOT begun. Record reason (8+ characters).':'Record rejection reason (8+ characters).')
+    if(!note||note.trim().length<8)return
+    setBusy(true);setError('');setSuccess('')
+    try{await runBackendAction('hospitality-kitchen-tickets',ticket,'review-cancellation',{cancellation,decision,note:note.trim()});setSuccess('Cancellation decision recorded.');await load()}catch(e){setError(errorMessage(e))}finally{setBusy(false)}
+  }
+  const groups: Array<[string,string]> = [['new','New'],['seen','Seen'],['processing','Processing'],['ready','Ready'],['cancelled','Cancelled']]
   return <div className="hs-workspace hs-kitchen-workspace">
     <PageHeader eyebrow="Food & beverage · Chef station" title="Kitchen Display System" subtitle="Chef-controlled KOT queue. New, Seen, Processing and Ready are visible back in the POS order." refresh={()=>void load()} busy={busy}/>
     <Notice message={error}/><Notice message={success} kind="success"/>
     {!verified ? <section className="hs-panel hs-kitchen-unlock"><div className="hs-panel-head"><h2>Enter chef password</h2><span>Uses the signed-in chef account; no password is stored by the POS.</span></div><form className="hs-panel-body hs-booking-form" onSubmit={e=>void unlock(e)}><label>Account password<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} /></label><button className="hs-button hs-button-primary" disabled={busy||!password}>Access kitchen queue</button></form></section>
-    : <div className="hs-kitchen-columns">{groups.map(([status,label]) => <section className="hs-kitchen-column" key={status}><header><h2>{label}</h2><span>{tickets.filter(ticket=>val(ticket.status)===status).length}</span></header><div>{tickets.filter(ticket=>val(ticket.status)===status).map(ticket=>{const lines=Array.isArray(ticket.lines)?ticket.lines as Row[]:[];const action=status==='new'?'seen':status==='seen'?'start':status==='processing'?'ready':'';return <article className={`hs-kot-card hs-kot-${status}`} key={val(ticket.id)}><div className="hs-kot-card-head"><strong>{val(ticket.ticket_number)}</strong><span>{val(ticket.table_reference)||'Walk-in'}</span></div><p>{val(ticket.outlet)} · Check {val(ticket.check_reference)}</p><ul>{lines.map(line=><li key={val(line.id)}><strong>{val(line.quantity)}×</strong> {val(line.item_name_snapshot)}{line.order_note&&<small>{val(line.order_note)}</small>}</li>)}</ul><footer><small>Sent {val(ticket.created_at).replace('T',' ').slice(0,16)}</small>{action&&<button className="hs-button hs-button-primary" disabled={busy} onClick={()=>void progress(val(ticket.id),action as 'seen'|'start'|'ready')}>{action==='seen'?'Mark seen':action==='start'?'Start preparation':'Mark ready'}</button>}</footer></article>})}{!tickets.some(ticket=>val(ticket.status)===status)&&<p className="hs-kitchen-empty">No {label.toLowerCase()} KOTs.</p>}</div></section>)}</div>}
+    : <div className="hs-kitchen-columns">{groups.map(([status,label]) => <section className="hs-kitchen-column" key={status}><header><h2>{label}</h2><span>{tickets.filter(ticket=>val(ticket.status)===status).length}</span></header><div>{tickets.filter(ticket=>val(ticket.status)===status).map(ticket=>{const lines=Array.isArray(ticket.lines)?ticket.lines as Row[]:[];const action=status==='new'?'seen':status==='seen'?'start':status==='processing'?'ready':'';return <article className={`hs-kot-card hs-kot-${status}`} key={val(ticket.id)}><div className="hs-kot-card-head"><strong>{val(ticket.ticket_number)}</strong><span>{val(ticket.table_reference)||'Walk-in'}</span></div><p>{val(ticket.outlet)} · Check {val(ticket.check_reference)}</p><ul>{lines.map(line=>{const cancellation=line.cancellation as Row|null|undefined;return <li key={val(line.id)}><strong>{val(line.quantity)}×</strong> {val(line.item_name_snapshot)}{line.order_note&&<small>{val(line.order_note)}</small>}{line.voided_at?<small>Cancelled — do not prepare</small>:cancellation?.status==='pending'&&<div><small>Cancellation requested: {val(cancellation.reason)}</small><button type="button" className="hs-button" disabled={busy} onClick={()=>void reviewCancellation(val(ticket.id),val(cancellation.id),'approved')}>Confirm not prepared</button><button type="button" className="hs-button" disabled={busy} onClick={()=>void reviewCancellation(val(ticket.id),val(cancellation.id),'rejected')}>Reject</button></div>}</li>})}</ul><footer><small>Sent {val(ticket.created_at).replace('T',' ').slice(0,16)}</small>{action&&<button className="hs-button hs-button-primary" disabled={busy||(action==='start'&&lines.some(line=>(line.cancellation as Row|null|undefined)?.status==='pending'))} onClick={()=>void progress(val(ticket.id),action as 'seen'|'start'|'ready')}>{action==='seen'?'Mark seen':action==='start'?'Start preparation':'Mark ready'}</button>}</footer></article>})}{!tickets.some(ticket=>val(ticket.status)===status)&&<p className="hs-kitchen-empty">No {label.toLowerCase()} KOTs.</p>}</div></section>)}</div>}
   </div>
 }

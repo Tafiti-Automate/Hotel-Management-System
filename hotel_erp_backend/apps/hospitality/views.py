@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from apps.hospitality.bill_preview import build_bill_preview
 from apps.hospitality.cash_settlement import cashier_for_check, receipt_payload, settle_cash
 from apps.hospitality.cash_config import cash_config
+from apps.hospitality.kot_cancellation import request_cancellation, review_cancellation, cancellation_payload
 from apps.hospitality.bill_operations import operate, operation_payload, supervisor, waiter_options
 from apps.hospitality.account_charges import account_targets, charge_payload
 from apps.hospitality.electronic_evidence import evidence_enabled, evidence_payload, submit_evidence
@@ -540,6 +541,12 @@ class KitchenOrderTicketViewSet(POSOutletScopedMixin, viewsets.ReadOnlyModelView
     def start(self, request, pk=None):
         return self._transition(request, pk, "start")
 
+    @action(detail=True, methods=("post",), url_path="review-cancellation")
+    def review_cancellation(self,request,pk=None):
+        self._require_chef(request)
+        row=review_cancellation(request.user,self.get_object(),cancellation_id=request.data.get("cancellation"),decision=request.data.get("decision"),note=request.data.get("note"))
+        return Response(cancellation_payload(row))
+
     @action(detail=True, methods=("post",), url_path="ready")
     def ready(self, request, pk=None):
         return self._transition(request, pk, "ready")
@@ -600,6 +607,7 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
         preview = build_bill_preview(check, lines, cashier_session_open=cashier_session_open)
         preview["electronic_evidence_enabled"] = cashier_session_open and evidence_enabled(check.outlet_id)
         preview["electronic_hold"] = check.electronic_evidence.filter(status__in=("pending", "matched")).exists()
+        preview["kitchen_hold"] = check.order_lines.filter(kitchen_cancellations__status="pending").exists()
         if cashier_session_open and request.user.has_perm("hospitality.change_poscheck") and cash_config(check.outlet_id):
             preview["notice"] = "Provisional bill. Cash pilot is configured; validate settlement before confirming actual cash received."
         response = Response(preview)
@@ -780,6 +788,11 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
             outlet__branch_id=employee.branch_id,
         ).select_related("outlet").order_by("outlet__name")
         return Response([{"id": str(row.outlet_id), "name": row.outlet.name} for row in assignments])
+
+    @action(detail=True, methods=("post",), url_path="request-kot-cancellation")
+    def request_kot_cancellation(self,request,pk=None):
+        row,created=request_cancellation(request.user,self.get_object(),line_id=request.data.get("line"),request_id=request.data.get("request_id"),reason=request.data.get("reason"),expected=request.data.get("bill_fingerprint"))
+        return Response(cancellation_payload(row),status=201 if created else 200)
 
     @action(detail=True, methods=("post",), url_path="void-line")
     def void_line(self, request, pk=None):

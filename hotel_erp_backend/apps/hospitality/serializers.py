@@ -75,11 +75,17 @@ class PropertyGuestSerializer(serializers.ModelSerializer):
 
 
 class POSOrderLineSerializer(serializers.ModelSerializer):
+    cancellation=serializers.SerializerMethodField()
+
+    def get_cancellation(self,obj):
+        from apps.hospitality.kot_cancellation import latest_cancellation
+        return latest_cancellation(obj)
+
     class Meta:
         model = POSOrderLine
         fields = (
             "id", "pos_check", "recipe", "item_name_snapshot", "quantity", "unit_price_snapshot", "line_total", "discount_amount",
-            "order_note", "kitchen_ticket", "voided_at", "void_reason", "created_at",
+            "order_note", "kitchen_ticket", "voided_at", "void_reason", "created_at", "cancellation",
         )
         read_only_fields = fields
 
@@ -121,10 +127,15 @@ class POSReservationSerializer(serializers.ModelSerializer):
 
 class KitchenOrderTicketLineSerializer(serializers.ModelSerializer):
     voided_at = serializers.DateTimeField(source="pos_order_line.voided_at", read_only=True)
+    cancellation=serializers.SerializerMethodField()
+
+    def get_cancellation(self,obj):
+        from apps.hospitality.kot_cancellation import latest_cancellation
+        return latest_cancellation(obj.pos_order_line)
 
     class Meta:
         model = KitchenOrderTicketLine
-        fields = ("id", "pos_order_line", "item_name_snapshot", "quantity", "order_note", "voided_at")
+        fields = ("id", "pos_order_line", "item_name_snapshot", "quantity", "order_note", "voided_at", "cancellation")
         read_only_fields = fields
 
 

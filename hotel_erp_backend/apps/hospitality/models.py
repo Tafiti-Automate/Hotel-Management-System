@@ -321,9 +321,11 @@ class KitchenOrderTicket(BaseModel):
     STATUS_SEEN = "seen"
     STATUS_PROCESSING = "processing"
     STATUS_READY = "ready"
+    STATUS_CANCELLED = "cancelled"
     STATUS_CHOICES = [
         (STATUS_NEW, "New"), (STATUS_SEEN, "Seen"),
         (STATUS_PROCESSING, "Processing"), (STATUS_READY, "Ready"),
+        (STATUS_CANCELLED, "Cancelled"),
     ]
     branch = models.ForeignKey("departments.Branch", on_delete=models.PROTECT, related_name="kitchen_order_tickets")
     outlet = models.ForeignKey("inventory.StoreLocation", on_delete=models.PROTECT, related_name="kitchen_order_tickets")
@@ -574,3 +576,21 @@ class POSBillOperation(models.Model):
 
     def delete(self,*args,**kwargs):
         raise ValidationError("Bill operation evidence cannot be deleted.")
+
+
+class KOTCancellation(models.Model):
+    """Supervisor request and independent chef decision before preparation."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    line = models.ForeignKey(POSOrderLine, on_delete=models.PROTECT, related_name="kitchen_cancellations")
+    request_id = models.UUIDField(unique=True)
+    reason = models.CharField(max_length=250)
+    requested_by = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    status = models.CharField(max_length=16, choices=[("pending","Pending"),("approved","Approved"),("rejected","Rejected")], default="pending")
+    reviewed_by = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_note = models.CharField(max_length=250, blank=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        constraints = [models.UniqueConstraint(fields=("line",), condition=models.Q(status__in=("pending","approved")), name="kot_cancel_active_line")]
