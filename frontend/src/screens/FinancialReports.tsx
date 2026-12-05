@@ -187,7 +187,7 @@ export default function FinancialReports() {
       <label>Report <select value={section} disabled={busy} onChange={e=>selectReport(e.target.value)}>{sections.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
       {section!=='pos_sales'&&<><label>{profitability?'MTD from (automatic)':'From'} <input type="date" value={profitability?(selectedPeriod?.start || ''):start} readOnly={profitability} disabled={busy} onChange={e=>{setStart(e.target.value);setData({});setError('')}} /></label>
       <label>{profitability?'Reporting date':'To'} <input type="date" value={end} disabled={busy} max={profitability?reportingToday():undefined} min={profitability?'1901-01-01':undefined} onChange={e=>changeEnd(e.target.value)} /></label>
-      <button type="button" disabled={busy||(profitability&&!selectedPeriod)} onClick={()=>void refresh()}>{busy?'Loading…':'Load report'}</button>
+      <button type="button" className="fr-load-primary" disabled={busy||(profitability&&!selectedPeriod)} onClick={()=>void refresh()}>{busy?'Loading…':'Load report'}</button>
       <button type="button" disabled={!rows.length||busy} onClick={exportCsv}>Export CSV</button>
       {['hotel_profitability','hotel_department_profitability'].includes(section)&&<button type="button" disabled={busy||!selectedPeriod} onClick={()=>void exportExcel()}>Export Excel (.xlsx)</button>}
       <button type="button" disabled={!rows.length||busy} onClick={()=>window.print()}>Print</button></> }

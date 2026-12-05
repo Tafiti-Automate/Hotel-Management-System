@@ -113,3 +113,85 @@
   .hotel-auth-stage{border-radius:14px}
 }
 }
+
+/* Phase 2: operational modules. Keep transaction/status colors and print layouts separate. */
+@media screen {
+.application-root.screen-app[data-ui-version] .neo-workspace :is(
+ .hr-panel,.hr-metric,.ed-panel,.hs-metric,.rm-form,.market-list-panel,.store-inventory-card,
+ .fr-action-form,.fr-data-table,.fr-document,.soh-mobile-card,.procurement-review-page
+) {background:var(--hotel-panel)!important;border-color:var(--hotel-line)!important;color:var(--hotel-ink)!important;border-radius:var(--hotel-card-radius)!important;box-shadow:var(--hotel-shadow)!important}
+.application-root.screen-app[data-ui-version] .neo-workspace :is(
+ .hr-page-head h1,.hs-heading h1,.market-list-header h1,.soh-header h1,.store-inventory-header h1
+) {color:var(--hotel-ink)!important;font-weight:750!important;letter-spacing:-.025em!important}
+.application-root.screen-app[data-ui-version] .neo-workspace :is(
+ .hr-page-head .hr-eyebrow,.hs-eyebrow,.mc-section-path,.fr-heading span,.quote-v2-eyebrow
+) {color:var(--hotel-accent)!important}
+.application-root.screen-app[data-ui-version] .neo-workspace :is(
+ .hr-panel>header,.ed-section-heading,.hs-panel-head,.market-list-panel>header,.mc-dense-toolbar,
+ .soh-toolbar,.ds-receiving-filter,.ed-filters,.fr-document>header
+) {background:var(--hotel-soft)!important;border-color:var(--hotel-line)!important;color:var(--hotel-ink)!important}
+.application-root.screen-app[data-ui-version] .neo-workspace :is(
+ .hr-btn.primary,.ed-primary,.store-inventory-primary,.fr-load-primary
+):not(:disabled):not([aria-disabled=true]),
+.application-root.screen-app[data-ui-version] .form-footer button.hover-accent:not(:disabled) {
+ background:var(--hotel-gold)!important;border-color:var(--hotel-gold)!important;color:var(--hotel-gold-ink)!important;
+ border-radius:var(--hotel-control-radius)!important;box-shadow:none!important
+}
+.application-root.screen-app[data-ui-version] .neo-workspace :is(
+ .hr-btn.primary,.ed-primary,.store-inventory-primary,.fr-load-primary
+):hover:not(:disabled):not([aria-disabled=true]),
+.application-root.screen-app[data-ui-version] .form-footer button.hover-accent:hover:not(:disabled) {
+ background:var(--hotel-gold-hover)!important;border-color:var(--hotel-gold-hover)!important;color:var(--hotel-gold-ink)!important
+}
+.application-root.screen-app[data-ui-version] .neo-workspace :is(
+ .fr-controls button:not(.fr-load-primary),.hs-button:not(.hs-button-primary),.hr-btn:not(.primary):not(.danger),.store-inventory-secondary
+) {border-radius:var(--hotel-control-radius)!important}
+.application-root.screen-app[data-ui-version] .neo-workspace .fr-controls button:not(.fr-load-primary):not(:disabled) {
+ background:var(--hotel-panel)!important;color:var(--hotel-ink)!important;border-color:var(--hotel-line-strong)!important
+}
+.application-root.screen-app[data-ui-version] .neo-workspace .fr-hotel-profitability thead th {
+ background:var(--hotel-nav)!important;color:#FFFFFF!important;border-color:#58746E!important
+}
+.application-root.screen-app[data-ui-version] .neo-workspace :is(.fr-pos-sales>header,.employee-directory .ed-heading,.hs-pos-management .hs-menu-heading) {
+ background:var(--hotel-nav)!important;color:#FFFFFF!important;border-bottom-color:var(--hotel-gold)!important;border-radius:var(--hotel-card-radius)!important
+}
+.application-root.screen-app[data-ui-version] .neo-workspace :is(.fr-pos-sales>header h2,.ed-heading p,.hs-menu-heading h1){color:#F3D77F!important}
+.application-root.screen-app[data-ui-version] .neo-workspace .ed-heading h1{color:#FFFFFF!important}
+.application-root.screen-app[data-ui-version] .neo-workspace .mc-enterprise {
+ --mc-navy:var(--hotel-nav);--mc-ink:var(--hotel-ink);--mc-teal:var(--hotel-accent);--mc-line:var(--hotel-line);--mc-muted:var(--hotel-muted);--mc-fill:var(--hotel-soft);--mc-panel:var(--hotel-panel);
+ color:var(--hotel-ink)
+}
+.application-root.screen-app[data-ui-version] .neo-workspace :is(.mc-enterprise,.hr-workspace,.hs-workspace,.fr-workspace,.employee-directory) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea) {
+ background:var(--hotel-panel)!important;color:var(--hotel-ink)!important;border-color:var(--hotel-line-strong)!important
+}
+.application-root.screen-app[data-ui-version] .neo-workspace :is(.mc-count,.mc-key-hint,.neo-metric-copy small,.neo-metric-copy em){color:var(--hotel-muted)!important}
+.application-root.screen-app[data-ui-version] .neo-workspace :is(.mc-search-wrap,.quote-v2-search,.hr-search,.soh-search){border-radius:var(--hotel-control-radius)!important;border-color:var(--hotel-line-strong)!important}
+.application-root.screen-app[data-ui-version] .neo-workspace :is(.store-inventory-tabs button.active,.soh-store-tabs button.active,.soh-filter.active,.ed-tabs button[aria-pressed=true]) {
+ background:var(--hotel-accent-soft)!important;color:var(--hotel-ink)!important;border-color:var(--hotel-accent)!important
+}
+.application-root.screen-app[data-ui-version] .hs-selling-workspace {
+ --surface-2:var(--hotel-soft)!important;--border:var(--hotel-line)!important;--pos-focus:var(--hotel-accent);
+}
+.application-root.screen-app[data-ui-version] .hs-selling-workspace .hs-selling-actions {
+ background:var(--hotel-nav)!important;border-radius:var(--hotel-control-radius)!important;border-color:var(--hotel-nav)!important
+}
+.application-root.screen-app[data-ui-version] .hs-selling-workspace .hs-selling-actions button {color:#FFFFFF!important;background:transparent!important}
+.application-root.screen-app[data-ui-version] .hs-selling-workspace .hs-selling-actions button[aria-pressed=true] {
+ color:#F3D77F!important;background:var(--hotel-nav-secondary)!important;box-shadow:inset 0 -3px 0 var(--hotel-gold)!important
+}
+.application-root.screen-app[data-ui-version] .hs-selling-workspace .hs-selling-actions button:hover:not(:disabled){background:var(--hotel-nav-secondary)!important}
+.application-root.screen-app[data-ui-version] .hs-selling-workspace .hs-product-icon{background:var(--hotel-accent-soft)!important;color:var(--hotel-accent)!important}
+.application-root.screen-app[data-ui-version] .hs-selling-workspace .hs-menu-subtotal{background:var(--hotel-nav)!important;color:#F3D77F!important;border-color:var(--hotel-gold)!important}
+.application-root.screen-app[data-ui-version] .hs-selling-workspace .hs-menu-subtotal :is(span,strong,small){color:inherit!important}
+.application-root.screen-app[data-ui-version] .form-drawer{background:var(--hotel-panel)!important;color:var(--hotel-ink)!important}
+.application-root.screen-app[data-ui-version] .form-drawer :is(.form-page-header,.form-footer){background:var(--hotel-soft)!important;border-color:var(--hotel-line)!important}
+.application-root.screen-app[data-ui-version] .form-drawer .form-step-progress span{border-radius:999px!important}
+.application-root.screen-app[data-ui-version] .form-drawer :is(input:not([type=checkbox]):not([type=radio]),select,textarea){border-radius:var(--hotel-control-radius)!important}
+.application-root.screen-app[data-ui-version] .neo-workspace :is(.hr-workspace,.hs-workspace,.mc-enterprise,.fr-workspace,.employee-directory) :is(button,a,input,select,textarea):focus-visible {
+ outline:2px solid var(--hotel-accent)!important;outline-offset:3px
+}
+@media(max-width:680px){
+ .application-root.screen-app[data-ui-version] .neo-workspace :is(.hr-workspace,.hs-workspace,.fr-workspace){max-width:100%;min-width:0}
+ .application-root.screen-app[data-ui-version] .neo-workspace :is(.hr-page-head,.hs-heading,.market-list-header){flex-wrap:wrap}
+}
+}
