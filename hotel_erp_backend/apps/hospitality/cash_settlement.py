@@ -74,6 +74,8 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False):
         raise ValidationError("Cash settlement is not enabled for this outlet.")
     if check.status != POSCheck.STATUS_OPEN:
         raise ValidationError("Only open checks can be settled.")
+    from apps.hospitality.electronic_evidence import require_unheld
+    require_unheld(check)
     if check.reservation_id:
         raise ValidationError("Room-charge checks are not supported by this cash pilot.")
     session = CashierSession.objects.select_for_update().filter(

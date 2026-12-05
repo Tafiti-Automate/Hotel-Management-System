@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from apps.hospitality.bill_preview import build_bill_preview
 from apps.hospitality.cash_settlement import cashier_for_check, receipt_payload, settle_cash
 from apps.hospitality.cash_config import cash_config
+from apps.hospitality.electronic_evidence import evidence_enabled, evidence_payload, submit_evidence
 from apps.hospitality.settlement_preflight import preflight_settlement
 from apps.hospitality.models import (
     CashierSession, GuestFolio, KitchenOrderTicket, POSCheck, POSMembership,
@@ -595,6 +596,8 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
             "id", "item_name_snapshot", "quantity", "unit_price_snapshot", "line_total", "voided_at",
         )
         preview = build_bill_preview(check, lines, cashier_session_open=cashier_session_open)
+        preview["electronic_evidence_enabled"] = cashier_session_open and evidence_enabled(check.outlet_id)
+        preview["electronic_hold"] = check.electronic_evidence.filter(status__in=("pending", "matched")).exists()
         if cashier_session_open and request.user.has_perm("hospitality.change_poscheck") and cash_config(check.outlet_id):
             preview["notice"] = "Provisional bill. Cash pilot is configured; validate settlement before confirming actual cash received."
         response = Response(preview)
@@ -616,6 +619,24 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
                 fingerprint=request.data.get("bill_fingerprint"),
             )
         response = Response(result)
+        response["Cache-Control"] = "no-store"
+        return response
+
+    @action(detail=True, methods=("post",), url_path="electronic-evidence")
+    def electronic_evidence(self, request, pk=None):
+        row, created = submit_evidence(request.user, self.get_object(),
+            channel=request.data.get("channel"), reference=request.data.get("reference"),
+            amount=request.data.get("amount"), fingerprint=request.data.get("bill_fingerprint"))
+        response = Response(evidence_payload(row), status=201 if created else 200)
+        response["Cache-Control"] = "no-store"
+        return response
+
+    @action(detail=True, methods=("get",), url_path="electronic-evidence-status")
+    def electronic_evidence_status(self, request, pk=None):
+        check = self.get_object()
+        employee = cashier_for_check(request.user, check)
+        rows = check.electronic_evidence.filter(session__cashier=employee).order_by("-created_at")
+        response = Response([evidence_payload(row) for row in rows[:20]])
         response["Cache-Control"] = "no-store"
         return response
 

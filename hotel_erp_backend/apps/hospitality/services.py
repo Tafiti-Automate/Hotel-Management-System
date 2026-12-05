@@ -110,6 +110,8 @@ def add_pos_line(user, check, recipe, quantity, client_reference, order_note="")
         locked = POSCheck.objects.select_for_update().get(pk=check.pk)
         if locked.status != POSCheck.STATUS_OPEN:
             raise ValidationError({"check": "Only open checks accept order lines."})
+        from apps.hospitality.electronic_evidence import require_unheld
+        require_unheld(locked)
         existing = POSOrderLine.objects.filter(
             pos_check=locked, client_reference=client_reference,
         ).first()
@@ -294,6 +296,8 @@ def void_pos_order_line(user, pos_check, line_id, reason):
         locked = POSCheck.objects.select_for_update().get(pk=pos_check.pk)
         if locked.status != POSCheck.STATUS_OPEN:
             raise ValidationError({"check": "Closed checks cannot be adjusted."})
+        from apps.hospitality.electronic_evidence import require_unheld
+        require_unheld(locked)
         try:
             line = POSOrderLine.objects.select_for_update().get(pk=line_id, pos_check=locked)
         except (POSOrderLine.DoesNotExist, TypeError, ValueError):

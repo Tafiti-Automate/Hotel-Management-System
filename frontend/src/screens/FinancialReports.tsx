@@ -17,6 +17,7 @@ const sections = [
   ['accounts', 'Chart of Accounts'],
   ['journals', 'Journal Register'],
   ['reconciliations', 'Financial Reconciliation'],
+  ['electronic_evidence', 'POS Electronic Payment Evidence'],
   ['fixed_assets', 'Fixed Assets Depreciation Schedule'],
   ['asset_register', 'Fixed Asset Register'],
   ['asset_reconciliation', 'Fixed Asset Reconciliation'],
@@ -94,6 +95,8 @@ export default function FinancialReports() {
         setData({ [section]: records })
       } else if (section in posSections) {
         setData({[section]: await readBackendRecords(root + '/pos-reports?start=' + encodeURIComponent(start) + '&end=' + encodeURIComponent(end) + '&type=' + posSections[section])})
+      } else if (section === 'electronic_evidence') {
+        setData({electronic_evidence: await readBackendRecords(root+'/electronic-evidence?start='+encodeURIComponent(start)+'&end='+encodeURIComponent(end))})
       } else if (section === 'reconciliations') {
         setData({reconciliations: await readBackendRecords(root + '/reconciliations?start=' + encodeURIComponent(start) + '&end=' + encodeURIComponent(end))})
       } else if (assetSections.includes(section)) {
@@ -149,6 +152,7 @@ export default function FinancialReports() {
       <button disabled={busy}>Prepare reconciliation</button>
     </form>}
     {section==='reconciliations' && rows.some(r=>r.status==='awaiting_review') && ['financial manager','general manager'].includes(role) && <div className="fr-action-form"><h2>Awaiting independent confirmation</h2>{rows.filter(r=>r.status==='awaiting_review').map(r=><div key={String(r.id)}>{cell(r.account)} · {cell(r.as_of)} · {cell(r.evidence)} <button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/reconciliations',String(r.id),'confirm'))}>Confirm evidence reviewed</button></div>)}</div>}
+    {section==='electronic_evidence' && role==='financial manager' && <div className="fr-action-form"><h2>Independent provider statement review</h2><p>Match only after inspecting the actual provider or bank statement. Reject only when no funds were received. Matching does not settle a bill or post money.</p>{rows.filter(r=>r.status==='pending').map(r=><div key={String(r.id)}>{cell(r.check_reference)} · {cell(r.reference)} · UGX {cell(r.amount)} {(['matched','rejected'] as const).map(decision=><button key={decision} type="button" disabled={busy} onClick={()=>{const note=window.prompt(decision==='matched'?'Enter the independently checked statement reference (at least 12 characters)':'Explain why no funds were received (at least 12 characters)');if(note&&note.trim().length>=12)void mutate(()=>runBackendAction(root+'/electronic-evidence',String(r.id),'review',{decision,note:note.trim()}))}}>{decision==='matched'?'Match statement':'Reject evidence'}</button>)}</div>)}</div>}
     {section==='accounts' && role==='financial manager' && <form className="fr-action-form" onSubmit={e=>{e.preventDefault();void mutate(()=>createBackendRecord(root+'/accounts',account))}}>
       <h2 className="font-semibold">Create ledger account</h2>
       <label>Code <input required maxLength={50} value={account.code} onChange={e=>setAccount({...account,code:e.target.value})}/></label>

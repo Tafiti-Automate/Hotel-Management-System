@@ -1,0 +1,113 @@
+"""Independent manual statement matching; never collect or post electronic funds."""
+from decimal import Decimal
+import re
+
+from django.conf import settings
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+
+from apps.departments.models import Branch
+from apps.hospitality.models import CashierSession, POSCheck, POSElectronicEvidence
+from apps.hospitality.services import require_property, require_outlet
+from apps.hospitality.settlement_preflight import bill_fingerprint, validate_tender
+
+
+def evidence_enabled(outlet_id):
+    raw = getattr(settings, "POS_ELECTRONIC_EVIDENCE_OUTLETS", "")
+    return str(outlet_id) in {part.strip() for part in raw.split(",") if part.strip()}
+
+
+def require_unheld(pos_check):
+    if pos_check.electronic_evidence.filter(status__in=("pending", "matched")).exists():
+        raise ValidationError("Electronic evidence is awaiting resolution. Do not collect another payment or change the bill.")
+
+
+def snapshot(pos_check):
+    return list(pos_check.order_lines.select_for_update().order_by("pk").values(
+        "id", "quantity", "unit_price_snapshot", "line_total", "voided_at"))
+
+
+def evidence_payload(row):
+    return {
+        "id": str(row.pk), "check": str(row.pos_check_id),
+        "check_reference": row.pos_check.reference, "outlet": row.pos_check.outlet.name,
+        "channel": row.channel, "reference": row.reference,
+        "amount": format(row.amount, ".2f"), "currency": "UGX",
+        "business_date": row.business_date.isoformat(), "status": row.status,
+        "review_note": row.review_note,
+        "settlement_enabled": False,
+        "notice": "Evidence only. No payment, receipt, stock movement or journal posted.",
+    }
+
+
+@transaction.atomic
+def submit_evidence(user, pos_check, *, channel, reference, amount, fingerprint):
+    employee = require_property(user, pos_check.branch_id)
+    require_outlet(employee, pos_check.outlet)
+    if not user.groups.filter(name="Cashier").exists() or not user.has_perm("hospitality.change_poscheck"):
+        raise PermissionDenied("Only an assigned cashier may submit payment evidence.")
+    Branch.objects.select_for_update().get(pk=pos_check.branch_id)
+    pos_check = POSCheck.objects.select_for_update().get(pk=pos_check.pk)
+    require_outlet(employee, pos_check.outlet)
+    if not evidence_enabled(pos_check.outlet_id):
+        raise ValidationError("Electronic evidence is not enabled for this outlet.")
+    if channel not in ("mobile_money", "card", "bank_transfer"):
+        raise ValidationError("Select a supported payment channel.")
+    if not isinstance(reference, str):
+        raise ValidationError("Enter the provider transaction reference.")
+    reference = reference.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9][A-Z0-9._/-]{2,99}", reference):
+        raise ValidationError("Use a transaction reference of 3–100 letters, digits or . _ / -.")
+    rows = snapshot(pos_check)
+    current = bill_fingerprint(pos_check, rows)
+    if fingerprint != current or pos_check.status != POSCheck.STATUS_OPEN:
+        raise ValidationError("The open bill has changed. Refresh before submitting evidence.")
+    total = sum((r["line_total"] for r in rows if not r["voided_at"]), Decimal("0.00"))
+    amount, _, _ = validate_tender("electronic", total, amount, reference)
+    previous = POSElectronicEvidence.objects.filter(channel=channel, reference=reference).first()
+    if previous:
+        if (previous.pos_check_id == pos_check.pk and previous.session.cashier_id == employee.pk
+                and previous.amount == amount and previous.fingerprint == current):
+            return previous, False
+        raise ValidationError("This transaction reference is already recorded; contact Finance.")
+    require_unheld(pos_check)
+    session = CashierSession.objects.select_for_update().filter(
+        branch_id=pos_check.branch_id, outlet_id=pos_check.outlet_id,
+        cashier=employee, status=CashierSession.STATUS_OPEN).first()
+    if not session:
+        raise ValidationError("Open your own till at this outlet first.")
+    try:
+        with transaction.atomic():
+            row = POSElectronicEvidence.objects.create(pos_check=pos_check, session=session,
+                channel=channel, reference=reference, fingerprint=current, amount=amount,
+                business_date=timezone.localdate())
+    except IntegrityError as exc:
+        raise ValidationError("Reference or bill already has electronic evidence.") from exc
+    return row, True
+
+
+@transaction.atomic
+def review_evidence(user, branch_id, evidence_id, *, decision, note):
+    employee = require_property(user, branch_id)
+    if not user.groups.filter(name="Financial Manager").exists():
+        raise PermissionDenied("Financial Manager review required.")
+    if decision not in ("matched", "rejected") or not isinstance(note, str) or not 12 <= len(note.strip()) <= 500:
+        raise ValidationError("Choose a decision and record a 12–500 character statement reference or rejection reason.")
+    Branch.objects.select_for_update().get(pk=branch_id)
+    row = POSElectronicEvidence.objects.filter(pk=evidence_id, pos_check__branch_id=branch_id).first()
+    if not row:
+        raise NotFound("Evidence not found in this property.")
+    pos_check = POSCheck.objects.select_for_update().get(pk=row.pos_check_id)
+    row = POSElectronicEvidence.objects.select_for_update().get(pk=row.pk)
+    if row.session.cashier_id == employee.pk or row.session.cashier.user_id == user.pk:
+        raise PermissionDenied("An independent reviewer is required.")
+    if row.status != "pending":
+        raise ValidationError("Evidence has already been reviewed.")
+    if decision == "matched" and (pos_check.status != POSCheck.STATUS_OPEN or
+            bill_fingerprint(pos_check, snapshot(pos_check)) != row.fingerprint):
+        raise ValidationError("Bill changed; investigate before matching.")
+    row.status, row.review_note = decision, note.strip()
+    row.reviewed_by, row.reviewed_at = user, timezone.now()
+    row.save(update_fields=("status", "review_note", "reviewed_by", "reviewed_at"))
+    return row

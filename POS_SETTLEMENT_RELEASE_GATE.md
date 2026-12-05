@@ -46,3 +46,6 @@ The environment variable is POS_CASH_SETTLEMENT_CONFIG. Leave it unset in produc
 
 ## Cashier pilot UI
 The configured outlet can validate the same posting controls without writes, then explicitly confirm cash received. Receipt retrieval and internal receipt printing are connected. Native till summary records opening float + net cash receipts and compares the physical close count; discrepancies require a reason. Cash drops, refunds, supervisor variance approval, fiscal invoices and full reconciliation remain release gates. No production config is enabled.
+
+## Electronic evidence pilot
+Explicit outlet opt-in via POS_ELECTRONIC_EVIDENCE_OUTLETS (comma-separated outlet UUIDs, empty by default). Cashier submits exact bill amount and channel/reference; references are normalized and unique per channel across the system. Finance independently matches or rejects with statement evidence. Pending or matched evidence holds the bill against edits and cash settlement. Matching is NOT provider verification, payment settlement, or a receipt. Rejected references remain reserved. Do not enable this pilot in production before electronic posting, reversal and exception-resolution workflows are delivered.

@@ -1,4 +1,5 @@
 from django.urls import path
+from apps.hospitality.electronic_finance_api import ElectronicEvidenceRegister, ElectronicEvidenceReview
 from rest_framework.routers import DefaultRouter
 from .financial_reports import FinancialStatements, FinancialAccounts, FinancialJournals, FinancialJournalAction, FinancialAssets, FinancialAssetDepreciation, FinancialPOSReports, FinancialReconciliations, FinancialReconciliationConfirm
 
@@ -33,6 +34,8 @@ router.register("supplier-credit-notes", SupplierCreditNoteViewSet, basename="su
 router.register("supplier-payment-reconciliations", SupplierPaymentReconciliationViewSet, basename="supplier-payment-reconciliation")
 
 urlpatterns = router.urls + [
+    path('financial-reports/electronic-evidence/', ElectronicEvidenceRegister.as_view()),
+    path('financial-reports/electronic-evidence/<uuid:evidence_id>/review/', ElectronicEvidenceReview.as_view()),
     path('financial-reports/reconciliations/', FinancialReconciliations.as_view()),
     path('financial-reports/reconciliations/<uuid:entry_id>/confirm/', FinancialReconciliationConfirm.as_view()),
     path('financial-reports/assets/', FinancialAssets.as_view()),

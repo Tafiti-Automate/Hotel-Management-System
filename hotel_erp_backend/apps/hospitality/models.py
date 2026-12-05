@@ -458,3 +458,27 @@ class POSCashReceipt(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValidationError("Posted cash receipts cannot be deleted; use an approved reversal.")
+
+
+class POSElectronicEvidence(models.Model):
+    """Externally reported payment evidence; never a receipt or posted payment."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    pos_check = models.ForeignKey(POSCheck, on_delete=models.PROTECT, related_name="electronic_evidence")
+    session = models.ForeignKey(CashierSession, on_delete=models.PROTECT)
+    channel = models.CharField(max_length=20, choices=[("mobile_money", "Mobile money"), ("card", "Card"), ("bank_transfer", "Bank transfer")])
+    reference = models.CharField(max_length=100)
+    fingerprint = models.CharField(max_length=64)
+    amount = models.DecimalField(max_digits=15, decimal_places=2)
+    business_date = models.DateField()
+    status = models.CharField(max_length=16, choices=[("pending", "Pending review"), ("matched", "Statement matched"), ("rejected", "Rejected")], default="pending")
+    created_at = models.DateTimeField(auto_now_add=True)
+    reviewed_by = models.ForeignKey("accounts.User", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_note = models.CharField(max_length=500, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("channel", "reference"), name="pos_evidence_unique_reference"),
+            models.UniqueConstraint(fields=("pos_check",), condition=models.Q(status__in=("pending", "matched")), name="pos_evidence_active_check"),
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name="pos_evidence_amount_positive"),
+        ]
