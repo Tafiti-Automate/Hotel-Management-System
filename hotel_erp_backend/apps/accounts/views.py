@@ -20,6 +20,8 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework import mixins
+from rest_framework.decorators import action
+from apps.accounts.provisioning import provisioning_options
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.viewsets import GenericViewSet, ModelViewSet, ReadOnlyModelViewSet
 
@@ -287,6 +289,12 @@ class UserViewSet(ModelViewSet):
     search_fields = ("username", "email", "employee_code", "first_name", "last_name")
     ordering_fields = ("username", "employee_code", "date_joined")
     http_method_names = ["get","post","patch","put","head","options"]
+
+    @action(detail=True,methods=["get"],url_path="provisioning-options")
+    def provisioning(self,request,pk=None):
+        response=Response(provisioning_options(self.get_object()))
+        response["Cache-Control"]="no-store"
+        return response
 
     @transaction.atomic
     def update(self,request,*args,**kwargs):

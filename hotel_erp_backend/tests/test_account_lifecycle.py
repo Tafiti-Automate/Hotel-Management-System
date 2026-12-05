@@ -4,6 +4,15 @@ from django.contrib.auth.models import Group
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 from .test_employee_access_boundaries import hr_security
+from django.core.cache import cache
+from apps.inventory.models import StoreLocation
+from apps.materials_control.models import OutletAssignment
+
+@pytest.fixture(autouse=True)
+def isolate_login_throttle():
+    cache.clear()
+    yield
+    cache.clear()
 
 @pytest.mark.django_db
 def test_staff_registration_provisioning_suspension_and_reactivation(hr_security):
@@ -17,9 +26,11 @@ def test_staff_registration_provisioning_suspension_and_reactivation(hr_security
     assert not user.is_active and not user.has_usable_password()
     url="/api/v1/users/"+str(user.pk)+"/"
     role=Group.objects.get(name="Waiter")
+    outlet=StoreLocation.objects.create(branch=c["home"],name="Restaurant")
+    assignment={"outlet_ids":[str(outlet.pk)],"primary_outlet_id":str(outlet.pk)}
     assert c["admin_client"].patch(url,{"role":role.pk,"is_active":True},format="json").status_code==400
     assert c["admin_client"].patch(url,{"role":role.pk,"is_active":True,"password":"123"},format="json").status_code==400
-    provision=c["admin_client"].patch(url,{"role":role.pk,"is_active":True,"password":"Unique-long-credential-986"},format="json")
+    provision=c["admin_client"].patch(url,{"role":role.pk,"is_active":True,"password":"Unique-long-credential-986",**assignment},format="json")
     assert provision.status_code==200,provision.data
     login=APIClient().post("/api/v1/auth/login/",{"username":user.username,"password":"Unique-long-credential-986"},format="json")
     assert login.status_code==409 and login.data["code"]=="password_setup_required"

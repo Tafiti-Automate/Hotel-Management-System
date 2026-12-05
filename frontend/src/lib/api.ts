@@ -509,6 +509,20 @@ export async function markAllNotificationsRead(): Promise<number> {
   return Number(body.updated || 0)
 }
 
+export interface ProvisioningOptions {
+  property:string
+  property_id:string
+  outlets:{id:string;name:string}[]
+  assigned_outlet_ids:string[]
+  primary_outlet_id:string
+  outlet_roles:string[]
+  assignable_roles:string[]
+}
+export async function fetchProvisioningOptions(id:string):Promise<ProvisioningOptions>{
+  const response=await fetch(endpointUrl('users/'+encodeURIComponent(id)+'/provisioning-options'),{headers:{Accept:'application/json',...authHeaders()},cache:'no-store'})
+  if(!response.ok)throw new Error(apiErrorDetail(await response.json().catch(()=>null),'Unable to load outlet assignments.'))
+  return response.json() as Promise<ProvisioningOptions>
+}
 export async function fetchAccounts(): Promise<AccountRecord[]> {
   return (await readList('users?ordering=username')) as unknown as AccountRecord[]
 }

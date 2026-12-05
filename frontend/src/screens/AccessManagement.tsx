@@ -4,13 +4,14 @@ import { Avatar } from '../components/Avatar'
 import RecordDetailDrawer from '../components/RecordDetailDrawer'
 import { useApp } from '../state/AppContext'
 import {
-  errorMessage, fetchAccounts, fetchRoles, saveAccount,
+  errorMessage, fetchAccounts, fetchRoles, saveAccount, fetchProvisioningOptions,
+  type ProvisioningOptions,
   type AccountRecord, type RoleRecord,
 } from '../lib/api'
 import { normalizeUgandaPhone, UGANDA_PHONE_HINT } from '../lib/ugandaPhone'
 
 type Tab = 'accounts' | 'roles'
-type AccountDraft = Partial<AccountRecord> & { password?: string; role?: string }
+type AccountDraft = Partial<AccountRecord> & { password?: string; role?: string; outlet_ids?:string[]; primary_outlet_id?:string|null }
 
 const emptyAccount: AccountDraft = { username: '', first_name: '', last_name: '', email: '', employee_code: '', phone: '', account_type: 'system', role: '', password: '', is_active: false, is_staff: false }
 
@@ -24,6 +25,9 @@ export default function AccessManagement() {
   const [error, setError] = useState('')
   const [accountDraft, setAccountDraft] = useState<AccountDraft | null>(null)
   const [saving, setSaving] = useState(false)
+  const [provisioning,setProvisioning]=useState<ProvisioningOptions|null>(null)
+  const [provisionBusy,setProvisionBusy]=useState(false)
+  const [outletsEdited,setOutletsEdited]=useState(false)
   const [selectedAccessRecord, setSelectedAccessRecord] = useState<{ title: string; subtitle: string; record: Record<string, unknown> } | null>(null)
 
   const load = async () => {
@@ -43,10 +47,17 @@ export default function AccessManagement() {
   const visibleRoles = useMemo(() => roles.filter((role) => role.name.toLowerCase().includes(term.toLowerCase())), [roles, term])
   const activeCount = accounts.filter((account) => account.is_active).length
 
-  const editAccount = (account?: AccountRecord) => {
-    setAccountDraft(account
-      ? { ...account, role: roles.find((role) => role.name === account.role_name)?.id || '', password: '' }
-      : { ...emptyAccount })
+  const editAccount = async (account?: AccountRecord) => {
+    if(provisionBusy||saving)return
+    setError('');setProvisioning(null);setOutletsEdited(false)
+    if(account?.linked_employee){
+      setProvisionBusy(true)
+      try{
+        const options=await fetchProvisioningOptions(account.id)
+        setProvisioning(options)
+        setAccountDraft({...account,role:roles.find(role=>role.name===account.role_name)?.id||'',password:'',outlet_ids:options.assigned_outlet_ids,primary_outlet_id:options.primary_outlet_id||null})
+      }catch(reason){setError(errorMessage(reason))}finally{setProvisionBusy(false)}
+    }else setAccountDraft(account?{...account,role:roles.find(role=>role.name===account.role_name)?.id||'',password:''}:{...emptyAccount})
   }
   const submitAccount = async () => {
     if (!accountDraft?.username) return
@@ -55,6 +66,7 @@ export default function AccessManagement() {
       const payload = { ...accountDraft }
       if(payload.linked_employee){delete payload.first_name;delete payload.last_name}
       delete payload.employee_code
+      if(!outletsEdited){delete payload.outlet_ids;delete payload.primary_outlet_id}
       try { payload.phone = normalizeUgandaPhone(payload.phone) }
       catch { throw new Error(UGANDA_PHONE_HINT) }
       if (!payload.password) delete payload.password
@@ -64,6 +76,8 @@ export default function AccessManagement() {
     finally { setSaving(false) }
   }
   const toggleAccount = async (account: AccountRecord) => {
+    if(provisionBusy||saving)return
+    if(!account.is_active&&account.linked_employee){void editAccount(account);return}
     if(!window.confirm(account.is_active?'Suspend this login and revoke its token?':'Enable this account with its assigned role?'))return
     try {
       await saveAccount(account.id, { is_active: !account.is_active })
@@ -73,6 +87,9 @@ export default function AccessManagement() {
 
 
 
+  const selectedRole=roles.find(role=>role.id===accountDraft?.role)?.name||''
+  const outletRequired=Boolean(provisioning?.outlet_roles.includes(selectedRole))
+  const outletAssignable=Boolean(provisioning?.assignable_roles.includes(selectedRole))
   return <div className="enterprise-workspace access-page">
     <div className="access-heading">
       <div>
@@ -102,7 +119,7 @@ export default function AccessManagement() {
       </div>
 
       {error && <div className="access-error"><Icon name="error" size={17} />{error}<button onClick={() => setError('')}><Icon name="close" size={16} /></button></div>}
-      {loading ? <div className="access-empty">Loading access controls…</div> : tab === 'accounts' ? <>
+      {loading||provisionBusy ? <div className="access-empty">Loading access controls…</div> : tab === 'accounts' ? <>
         <div className="access-table-head account-grid"><span>User</span><span>Account</span><span>Role</span><span>Last sign-in</span><span>Status</span><span /></div>
         {visibleAccounts.map((account) => <div className="access-table-row account-grid" key={account.id} role="button" tabIndex={0} onClick={() => setSelectedAccessRecord({ title: 'User account', subtitle: fullName(account), record: { ...account } })} onKeyDown={(event) => { if (event.key === 'Enter') setSelectedAccessRecord({ title: 'User account', subtitle: fullName(account), record: { ...account } }) }} style={{ cursor: 'pointer' }}>
           <div className="access-person"><Avatar className="access-avatar" src={account.linked_employee?.photo_url || ''} name={fullName(account)} size={35} radius={8} /><span><b>{fullName(account)}</b><small>{account.email || `@${account.username}`}</small></span></div>
@@ -136,9 +153,18 @@ export default function AccessManagement() {
         {accountDraft.id && <Field label="Account reference"><input disabled value={accountDraft.employee_code || ''} /></Field>}
         <Field label="Email address"><input type="email" value={accountDraft.email || ''} onChange={(e) => setAccountDraft({ ...accountDraft, email: e.target.value })} /></Field>
         <Field label="Phone number"><input value={accountDraft.phone || ''} onChange={(e) => setAccountDraft({ ...accountDraft, phone: e.target.value })} /></Field>
-        <Field label="Role"><select value={accountDraft.role || ''} onChange={(e) => setAccountDraft({ ...accountDraft, role: e.target.value })}><option value="">Select role</option>{roles.filter((role) => accountDraft.id || ['administrator', 'system administrator', 'platform administrator', 'technical support', 'implementation consultant'].includes(role.name.toLowerCase())).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</select></Field>
+        <Field label="Role"><select value={accountDraft.role || ''} onChange={(e) => {const name=roles.find(role=>role.id===e.target.value)?.name||'';if(provisioning){setOutletsEdited(true);setAccountDraft({...accountDraft,role:e.target.value,outlet_ids:provisioning.assignable_roles.includes(name)?accountDraft.outlet_ids:[],primary_outlet_id:provisioning.assignable_roles.includes(name)?accountDraft.primary_outlet_id:null})}else setAccountDraft({...accountDraft,role:e.target.value})}}><option value="">Select role</option>{roles.filter((role) => accountDraft.id || ['administrator', 'system administrator', 'platform administrator', 'technical support', 'implementation consultant'].includes(role.name.toLowerCase())).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</select></Field>
         <Field label={accountDraft.id ? 'Temporary reset password (optional)' : 'Temporary password'}><input type="password" value={accountDraft.password || ''} onChange={(e) => setAccountDraft({ ...accountDraft, password: e.target.value })} /></Field>
       </div>
+      {provisioning&&<section style={{border:'1px solid var(--border)',padding:14,borderRadius:10,marginTop:12}}>
+        <h3>Property & operational access</h3><p>{provisioning.property||'No assigned property'} · {outletRequired?'Outlet required':outletAssignable?'Outlet assignment optional':'Property/department access'}</p>
+        {outletAssignable&&<><p>Choose authorized outlets only. All selections belong to the employee's assigned property.</p>
+        {provisioning.outlets.map(outlet=><label key={outlet.id} className="access-check"><input type="checkbox" checked={accountDraft.outlet_ids?.includes(outlet.id)||false} onChange={event=>{const ids=event.target.checked?[...(accountDraft.outlet_ids||[]),outlet.id]:(accountDraft.outlet_ids||[]).filter(id=>id!==outlet.id);setOutletsEdited(true);setAccountDraft({...accountDraft,outlet_ids:ids,primary_outlet_id:ids.includes(accountDraft.primary_outlet_id||'')?accountDraft.primary_outlet_id:ids[0]||null})}}/><span>{outlet.name}</span></label>)}
+        {!provisioning.outlets.length&&<p>No active operational locations available in this property.</p>}
+        <Field label="Primary outlet"><select value={accountDraft.primary_outlet_id||''} onChange={event=>{setOutletsEdited(true);setAccountDraft({...accountDraft,primary_outlet_id:event.target.value||null})}}><option value="">Select primary outlet</option>{provisioning.outlets.filter(o=>accountDraft.outlet_ids?.includes(o.id)).map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
+        </>}
+        {(!outletAssignable&&Boolean(accountDraft.outlet_ids?.length))&&<p>Existing outlet assignments are retained unless the role is changed and saved.</p>}
+      </section>}
       <label className="access-check"><input type="checkbox" checked={Boolean(accountDraft.is_active)} onChange={(e) => setAccountDraft({ ...accountDraft, is_active: e.target.checked })} /><span><b>Account is active</b><small>IT-issued passwords expire after 24 hours and must be replaced before access is granted. Suspension revokes the login token.</small></span></label>
       <ModalActions saving={saving} onCancel={() => setAccountDraft(null)} onSave={() => void submitAccount()} label={accountDraft.id ? 'Save changes' : 'Create system account'} />
     </Modal>}

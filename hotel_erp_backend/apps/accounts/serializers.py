@@ -5,6 +5,7 @@ from django.db import transaction
 from django.utils import timezone
 from datetime import timedelta
 from apps.accounts.lifecycle import approved_roles,password_check,revoke_access
+from apps.accounts.provisioning import validate_assignment,apply_assignment
 
 from core.phone_validation import normalize_uganda_phone
 
@@ -21,6 +22,8 @@ TECHNICAL_ROLE_NAMES = {
 class UserSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, required=False, trim_whitespace=False, max_length=256)
     role = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    outlet_ids = serializers.ListField(child=serializers.UUIDField(),required=False,write_only=True,max_length=100)
+    primary_outlet_id = serializers.UUIDField(required=False,allow_null=True,write_only=True)
     role_name = serializers.SerializerMethodField()
     linked_employee = serializers.SerializerMethodField()
     password_configured = serializers.SerializerMethodField()
@@ -49,6 +52,8 @@ class UserSerializer(serializers.ModelSerializer):
             "last_login",
             "role",
             "role_name",
+            "outlet_ids",
+            "primary_outlet_id",
         )
         read_only_fields = ("id", "date_joined", "last_login", "linked_employee", "is_staff", "is_superuser", "password_configured", "employee_code", "must_change_password", "temporary_password_expires_at")
 
@@ -105,6 +110,7 @@ class UserSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"is_active":"Active employment, property and department are required."})
             if not attrs.get("password") and not (user and user.has_usable_password()):
                 raise serializers.ValidationError({"password":"Set a password before enabling access."})
+        validate_assignment(user,role_name,active,attrs)
         password=attrs.get("password")
         if password:
             candidate=User(username=attrs.get("username",getattr(user,"username","")),email=attrs.get("email",getattr(user,"email","")),first_name=attrs.get("first_name",getattr(user,"first_name","")),last_name=attrs.get("last_name",getattr(user,"last_name","")))
@@ -137,6 +143,8 @@ class UserSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         role=validated_data.pop("role",None)
         password=validated_data.pop("password",None)
+        outlet_ids=validated_data.pop("outlet_ids",None)
+        primary_outlet=validated_data.pop("primary_outlet_id",None)
         security_changed=any(k in validated_data and validated_data[k]!=getattr(instance,k) for k in ("is_active","username","email")) or password is not None or role is not None
         instance=super().update(instance,validated_data)
         if role is not None:
@@ -147,8 +155,11 @@ class UserSerializer(serializers.ModelSerializer):
             instance.must_change_password=True
             instance.temporary_password_expires_at=timezone.now()+timedelta(hours=24)
             instance.save(update_fields=["password","must_change_password","temporary_password_expires_at"])
-        if security_changed:
-            revoke_access(instance,getattr(self.context.get("request"),"user",None))
+        actor=getattr(self.context.get("request"),"user",None)
+        if outlet_ids is not None:
+            apply_assignment(instance,outlet_ids,primary_outlet,actor)
+        if security_changed or outlet_ids is not None:
+            revoke_access(instance,actor)
         return instance
 
     def get_linked_employee(self, obj):

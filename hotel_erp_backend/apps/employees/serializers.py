@@ -175,8 +175,8 @@ class EmployeeSerializer(serializers.ModelSerializer):
 
     @transaction.atomic
     def update(self, instance, validated_data):
-        instance=Employee.objects.select_for_update().get(pk=instance.pk)
         user=get_user_model().objects.select_for_update().get(pk=instance.user_id)
+        instance=Employee.objects.select_for_update().get(pk=instance.pk)
         user_data=validated_data.pop("user",{})
         validated_data.pop("password",None)
         validated_data.pop("role",None)
@@ -191,7 +191,9 @@ class EmployeeSerializer(serializers.ModelSerializer):
         result=super().update(instance,validated_data)
         if old_branch!=result.branch_id:
             from apps.materials_control.models import OutletAssignment
-            OutletAssignment.objects.filter(employee=result,is_active=True).update(is_active=False)
+            OutletAssignment.objects.filter(employee=result,is_active=True).update(is_active=False,is_primary=False)
+            from apps.inventory.models import StoreKeeperAssignment
+            StoreKeeperAssignment.objects.filter(employee=result,is_active=True).update(is_active=False)
         if scope_changed or disabled:
             revoke_access(user,getattr(self.context.get("request"),"user",None),"employee_scope_or_status_changed")
         return result
