@@ -288,6 +288,7 @@ export function BarPosWorkspace() {
   const [tickets, setTickets] = useState<Row[]>([])
   const [selectedRecipe, setSelectedRecipe] = useState('')
   const [menuSearch, setMenuSearch] = useState('')
+  const [menuCategory,setMenuCategory]=useState('')
   const [billPreview, setBillPreview] = useState<ProvisionalBill | null>(null)
   const [billBusy, setBillBusy] = useState(false)
   const [billError, setBillError] = useState('')
@@ -372,7 +373,7 @@ export function BarPosWorkspace() {
     finally { setSaving(false) }
   }
   useEffect(() => {
-    setLoadedOutlet('');setMenu([]);setSelectedRecipe('')
+    setLoadedOutlet('');setMenu([]);setSelectedRecipe('');setMenuCategory('')
     if (!outlet) return
     let active = true
     void (async () => {
@@ -442,7 +443,7 @@ export function BarPosWorkspace() {
     setSaving(true);setError('');setSuccess('')
     try {
       const row = await runBackendAction('hospitality-pos-checks', selectedCheck, 'add-line', {
-        recipe:selectedRecipe, quantity:orderQuantity, order_note:orderNote.trim(), client_reference:generateRef('LINE'),
+        recipe:selectedRecipe, quantity:orderQuantity, order_note:orderNote.trim(), client_reference:generateRef('LINE'), expected_price:val(menu.find(row=>val(row.id)===selectedRecipe)?.price),
       })
       setSuccess(val(row.item_name_snapshot) + ' added as a draft line. No payment or stock deduction was posted.')
       setOrderQuantity('1');setOrderNote('')
@@ -732,7 +733,8 @@ export function BarPosWorkspace() {
   const readyCheck=Boolean(currentCheck&&loadedCheck===selectedCheck)
   const canOrder=readyCheck&&currentCheck?.status==='open'&&!roomOrder?.room_service_delivered_at&&canAddLine&&loadedOutlet===outlet&&!saving&&!billBusy
   const canDispatch=readyCheck&&currentCheck?.status==='open'&&canSendKot&&!roomOrder?.room_service_delivered_at&&!saving&&!billBusy&&orderLines.some(row=>!row.voided_at&&!row.kitchen_ticket)
-  const menuResults=loadedOutlet===outlet?menu.filter(row=>val(row.name).toLowerCase().includes(menuSearch.trim().toLowerCase())):[]
+  const menuCategories=Array.from(new Set(menu.map(row=>val(row.category)||'Uncategorized'))).sort()
+  const menuResults=loadedOutlet===outlet?menu.filter(row=>(!menuCategory||(val(row.category)||'Uncategorized')===menuCategory)&&val(row.name).toLowerCase().includes(menuSearch.trim().toLowerCase())):[]
   const navigateBill=(pane:'bill'|'settle'|'options')=>{setPosPane(pane);if(currentCheck?.status==='open'&&readyCheck)void previewBill()}
   return <div className="hs-workspace hs-selling-workspace">
     <PageHeader eyebrow="Food & beverage · Point of sale" title="Selling Interface"
@@ -800,6 +802,7 @@ export function BarPosWorkspace() {
         <section className="hs-panel"><div className="hs-panel-head"><h2>Published menu</h2><span>{menuResults.length} items</span></div><div className="hs-panel-body">
           <form className="hs-selling-menu-form" onSubmit={e => void addOrderLine(e)}>
             <label>Find menu item<input value={menuSearch} onChange={e => {setMenuSearch(e.target.value);setSelectedRecipe('')}} placeholder="Search published menu" disabled={!canOrder}/></label>
+            {menuCategories.length>0&&<label>Menu category<select value={menuCategory} disabled={!canOrder} onChange={e=>{setMenuCategory(e.target.value);setSelectedRecipe('')}}><option value="">All categories</option>{menuCategories.map(category=><option key={category}>{category}</option>)}</select></label>}
             <div className="hs-selling-products" aria-label="Published menu items">{menuResults.map(row=><button type="button" className="hs-selling-product" key={val(row.id)} aria-pressed={selectedRecipe===val(row.id)} disabled={!canOrder} onClick={()=>setSelectedRecipe(val(row.id))}><strong>{val(row.name)}</strong><span>UGX {val(row.price)}</span></button>)}{!menuResults.length&&<p className="hs-empty">{loadedOutlet===outlet?'No matching published menu items.':'Choose an outlet or load its menu.'}</p>}</div>
             <p className="hs-selling-choice">{selectedRecipe?'Selected: '+val(menu.find(row=>val(row.id)===selectedRecipe)?.name):'Select an item to add to the order.'}</p>
             <label>Quantity<input type="number" step="0.0001" min="0.0001" value={orderQuantity} onChange={e=>setOrderQuantity(e.target.value)} disabled={!canOrder}/></label>

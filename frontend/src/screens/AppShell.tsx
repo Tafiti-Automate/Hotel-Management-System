@@ -48,6 +48,7 @@ const FrontOfficeWorkspace = lazy(() => import('./FrontOfficeWorkspace'))
 const BarPosWorkspace = lazy(() => import('./HospitalityWorkspaces').then(module => ({default: module.BarPosWorkspace})))
 const UnitManagement = lazy(() => import('./UnitManagement'))
 const MaterialsControl = lazy(() => import('./MaterialsControl'))
+const POSMenuManagement = lazy(() => import('./POSMenuManagement'))
 const InternalRequestBuilder = lazy(() => import('./OutletWorkflow').then((module) => ({ default: module.InternalRequestBuilder })))
 const IncomingPickup = lazy(() => import('./OutletWorkflow').then((module) => ({ default: module.IncomingPickup })))
 const EnterpriseMenuEngineering = lazy(() => import('../features/enterprise/OperationsAdmin').then(m => ({ default: m.EnterpriseMenuEngineering })))
@@ -170,6 +171,7 @@ export default function AppShell() {
   else if (route === 'waste-control') content = <MaterialsControl section="waste" />
   else if (route === 'recipes-production') content = <MaterialsControl section="recipes" />
   else if (route === 'pos-control') content = <MaterialsControl section="pos" />
+  else if (route === 'pos-menu-management') content = <POSMenuManagement />
   else if (route === 'finance-governance') content = <MaterialsControl section="governance" />
   else if (route === 'integration-control') content = <MaterialsControl section="integrations" />
   else if (route === 'workflow-configure') content = <WorkflowHub kind="configure" />

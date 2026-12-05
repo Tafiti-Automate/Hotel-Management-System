@@ -83,6 +83,7 @@ const roleNavigation: Record<string, NavGroup[]> = {
       { route: 'workflow-stores', label: 'Request control', icon: 'fact_check' },
       { route: 'waste-control', label: 'Waste audit', icon: 'delete_sweep' },
       { route: 'recipes-production', label: 'Recipe costing', icon: 'menu_book' },
+      { route: 'pos-menu-management', label: 'Points of Sale Management', icon: 'restaurant_menu' },
       { route: 'pos-reconciliation', label: 'POS reconciliation', icon: 'point_of_sale' },
       { route: 'store-inventory', label: 'Manage inventory', icon: 'fact_check' },
       { route: 'stocktake-sheet', label: 'Physical stocktake', icon: 'playlist_add_check' },

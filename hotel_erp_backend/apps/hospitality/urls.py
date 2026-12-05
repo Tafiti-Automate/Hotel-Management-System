@@ -1,4 +1,5 @@
 from django.urls import path
+from .menu_management import MenuManagement, MenuManagementDetail
 from rest_framework.routers import DefaultRouter
 
 from apps.hospitality.views import (
@@ -20,4 +21,7 @@ router.register("hospitality-pos-reservations", POSReservationViewSet, basename=
 router.register("hospitality-pos-checks", POSCheckViewSet, basename="hospitality-pos-check")
 router.register("hospitality-kitchen-tickets", KitchenOrderTicketViewSet, basename="hospitality-kitchen-ticket")
 
-urlpatterns = [path('hospitality-guests/register/', GuestRegistrationView.as_view(), name='hospitality-guest-register')] + router.urls
+urlpatterns = [path('hospitality-guests/register/', GuestRegistrationView.as_view(), name='hospitality-guest-register'),
+    path('hospitality-menu-management/',MenuManagement.as_view()),
+    path('hospitality-menu-management/<uuid:recipe_id>/details/',MenuManagementDetail.as_view()),
+] + router.urls

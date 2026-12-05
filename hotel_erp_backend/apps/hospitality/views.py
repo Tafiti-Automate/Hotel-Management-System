@@ -644,8 +644,10 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
         recipes = Recipe.objects.filter(
             outlet_id=outlet_id, status=Recipe.STATUS_PUBLISHED,
             is_sub_recipe=False, selling_price__gt=0,
-        ).order_by('name')
-        return Response([{'id': str(row.pk), 'name': row.name, 'price': str(row.selling_price)} for row in recipes])
+        ).exclude(pos_menu_profile__hidden=True).select_related('pos_menu_profile').order_by('name')
+        response=Response([{'id': str(row.pk), 'name': row.name, 'price': str(row.selling_price), 'category':getattr(getattr(row,'pos_menu_profile',None),'category','') or 'Uncategorized'} for row in recipes])
+        response['Cache-Control']='no-store'
+        return response
 
     @action(detail=True, methods=('get',), url_path='lines')
     def lines(self, request, pk=None):
@@ -836,7 +838,7 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
         reference = str(request.data.get('client_reference', '')).strip()
         if not reference or len(reference) > 80:
             raise ValidationError({'client_reference': 'Unique request reference (max 80 characters) required.'})
-        line = add_pos_line(request.user, check, recipe, quantity, reference, request.data.get("order_note", ""))
+        line = add_pos_line(request.user, check, recipe, quantity, reference, request.data.get("order_note", ""), expected_price=request.data.get("expected_price"))
         return Response(POSOrderLineSerializer(line).data, status=201)
 
     @action(detail=True, methods=("post",), url_path="send-kot")

@@ -95,7 +95,7 @@ def register_property_guest(user, name, phone="", email=""):
     return registration
 
 
-def add_pos_line(user, check, recipe, quantity, client_reference, order_note=""):
+def add_pos_line(user, check, recipe, quantity, client_reference, order_note="", *, expected_price=None):
     """One-time draft addition, price snapshotted from published outlet recipe."""
     from decimal import Decimal
     from django.db import IntegrityError
@@ -129,7 +129,18 @@ def add_pos_line(user, check, recipe, quantity, client_reference, order_note="")
         ).first()
         if not active:
             raise ValidationError({"recipe": "Select a published, priced menu item in this outlet."})
+        if getattr(getattr(active,"pos_menu_profile",None),"hidden",False):
+            raise ValidationError({"recipe":"This menu item has been hidden. Refresh the menu."})
         unit = active.selling_price
+        if expected_price is not None:
+            from decimal import InvalidOperation
+            try:
+                quoted=Decimal(str(expected_price))
+                valid=quoted.is_finite() and quoted==unit
+            except (InvalidOperation,ValueError,TypeError):
+                valid=False
+            if not valid:
+                raise ValidationError({"recipe":"Menu price changed. Refresh the menu and confirm the new price."})
         total = (quantity * unit).quantize(Decimal("0.01"))
         note = str(order_note or "").strip()
         if len(note) > 250:

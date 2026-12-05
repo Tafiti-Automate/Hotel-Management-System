@@ -130,3 +130,6 @@ html[data-theme="dark"] .hs-selling-workspace{--pos-focus:var(--pos-gold)}
 .hs-selling-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
 @media(max-width:950px){.hs-selling-grid{grid-template-columns:1fr}.hs-selling-context{grid-template-columns:1fr 1fr}.hs-selling-context-status{grid-column:1/-1}.hs-selling-products{max-height:300px}}
 @media(max-width:560px){.hs-selling-context{grid-template-columns:1fr}.hs-selling-actions{grid-template-columns:repeat(3,minmax(0,1fr))}.hs-selling-actions button{font-size:11px}.hs-selling-actions button span{font-size:9px}}
+
+/* Dedicated points-of-sale administration. */
+.hs-pos-management .hs-menu-heading{background:#1E2422;color:#fff;padding:16px;border-bottom:3px solid #D4A853}.hs-menu-heading h1{color:#D4A853;margin:0}.hs-menu-heading p{margin:6px 0 0}.hs-menu-controls{display:flex;flex-wrap:wrap;align-items:end;gap:12px}.hs-menu-controls label{flex:1 1 190px}.hs-menu-controls .hs-button-primary{background:#2F6B58;color:#fff}.hs-menu-controls a{text-decoration:none}.hs-menu-cost{flex:1 1 100%;padding:12px;border:1px solid var(--border);border-radius:8px}.hs-menu-error{color:#b43b3b}.hs-pos-management .hs-table-wrap{overflow:auto}.hs-pos-management .hs-table td{white-space:nowrap}

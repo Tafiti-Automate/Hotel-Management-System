@@ -704,3 +704,30 @@ class POSDayClosure(models.Model):
 
     def delete(self,*args,**kwargs):
         raise ValidationError("Business day closure cannot be deleted.")
+
+
+class POSMenuProfile(models.Model):
+    """Selling presentation only; never changes recipe ingredients or depletion."""
+    recipe = models.OneToOneField("materials_control.Recipe", on_delete=models.PROTECT, related_name="pos_menu_profile", primary_key=True)
+    category = models.CharField(max_length=80, blank=True)
+    description = models.CharField(max_length=250, blank=True)
+    hidden = models.BooleanField(default=False)
+
+
+class POSMenuChange(models.Model):
+    """Retain previous/new catalogue values for each explicit operator change."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    recipe = models.ForeignKey("materials_control.Recipe", on_delete=models.PROTECT, related_name="pos_menu_changes")
+    actor = models.ForeignKey("accounts.User", on_delete=models.PROTECT)
+    previous = models.JSONField()
+    current = models.JSONField()
+    reason = models.CharField(max_length=250)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Menu change history is immutable.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Menu change history cannot be deleted.")
