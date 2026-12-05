@@ -7,7 +7,7 @@ Source: screens.zip, photographs dated 2026-12-01. 25 photos including two dupli
 | 10.51.11 | Selling Interface, P.O.S Membership, P.O.S Tables, P.O.S Reservations, Detailed P.O.S Sales, Points of Sale Management, Kitchen Display System; Stores And Inventory; Events And Banqueting | Workspaces exist; full events/deposit flow pending |
 | 10.52.51 | Password keypad, Ready Orders | Role login and KDS; dedicated keypad pending |
 | 10.53.51 | Available table grid | Table grid; split-table occupancy reconciliation pending |
-| 10.55.27 | Menu items and prices | Recipe menu and search; touch layout review pending |
+| 10.55.27 | Menu items and prices | Published menu search and touch-friendly item selection |
 | 10.57.34 | Membership register | Membership exists; package/loyalty settlement pending |
 | 10.59.31 | Tutorials 1–5: POS module, points of sale, menu items, users/passwords, footer notes on bills/receipts | Outlet/recipe/role controls; configured footer snapshots implemented |
 | 10.59.49 | Tutorials 6–11: placing orders, KOT notes, print bills, splitting bill, cash, electronic payments | Ordering/notes/print/split; cash gated, electronic evidence only |
@@ -20,7 +20,7 @@ Source: screens.zip, photographs dated 2026-12-01. 25 photos including two dupli
 | 11.07.15 / 11.07.37 | Detailed POS Sales, View Order Details, Cashiers Report, order/bill/receipt filter | Operational report; settled sales and filter parity pending |
 | 11.08.45 / 11.09.16 | POS Management, menu items/categories/price/currency | Recipe management; UI parity review pending |
 | 11.12.23 | Kitchen Display System, chef password | Role-based chef access; reauthentication lifecycle review pending |
-| 11.19.00 | Current Order, KOT, BILL, TABS, SETTLE, OPTIONS | Functions partial; consolidated touch layout and TABS behavior pending |
+| 11.19.00 | Current Order, KOT, BILL, TABS, SETTLE, OPTIONS | Consolidated responsive selling layout; TABS opens order register and tables, KOT/BILL/SETTLE/OPTIONS connected to existing flows; vendor-specific TABS behavior not verified |
 | 11.19.57 | Settle Payment: Cash, Credit Sale, Electronic, Charge to Room, Charge to Event, House Use, Meal Plan, Complimentary; Number of Pax | Seven gated posting pilots, electronic evidence; pax captured; modal parity pending |
 | 11.21.07 | Options: Order List, Delivery, Extra Charge, View KOT Progress, Posting Date, Returns, Close Day, Deposits, Discounts, Room Service, Split/Transfer, Delete Item(s), Sales Report, KOT Report, Footer Notes, Memberships | Extra Charge pilot implemented; other remaining features partial; use these labels to guide acceptance |
 | 11.22.03 | KOT progress: New, Seen, Processing, Ready; refresh/view details | KDS progression; presentation parity review pending |

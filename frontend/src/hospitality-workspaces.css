@@ -83,3 +83,27 @@
 .rm-search input{max-width:380px}
 @media(max-width:1100px){.rm-split{grid-template-columns:1fr}}
 @media(max-width:600px){.rm-property-bar label,.rm-property-bar select{min-width:100%;width:100%}.rm-field-row{grid-template-columns:1fr}}
+
+/* Reference Selling Interface — scoped to the restaurant POS. */
+.hs-selling-workspace .hs-selling-pane[hidden]{display:none!important}
+.hs-selling-pane{display:flex;flex-direction:column;gap:12px;min-width:0}
+.hs-selling-context{display:grid;grid-template-columns:1fr 1.35fr minmax(140px,.65fr);gap:14px;align-items:end;padding:15px}
+.hs-selling-context-status{min-height:44px;display:flex;flex-direction:column;justify-content:center;gap:3px;padding:8px 12px;border-left:3px solid #254b77;background:var(--surface-2);border-radius:5px;overflow-wrap:anywhere}
+.hs-selling-context-status span{font-size:10px;text-transform:uppercase;color:var(--text-muted)}.hs-selling-context-status strong{font-size:14px}
+.hs-selling-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:5px;background:#142e52;padding:7px;border-top:1px solid var(--border)}
+.hs-selling-actions button{min-height:56px;border:1px solid transparent;border-radius:5px;background:#203d61;color:white;font-weight:800;font-size:13px;letter-spacing:.04em;padding:8px 6px;cursor:pointer}
+.hs-selling-actions button span{display:block;font-size:10px;letter-spacing:0;font-weight:500;color:#e0e9f5;margin-top:4px}
+.hs-selling-actions button[aria-pressed=true]{background:#315d96;border-color:#a4c7fa}
+.hs-selling-actions button:hover:not(:disabled){background:#315d96}.hs-selling-actions button:focus-visible,.hs-selling-product:focus-visible{outline:3px solid #78a7ed;outline-offset:2px}
+.hs-selling-actions button:disabled{opacity:.45;cursor:not-allowed}
+.hs-selling-grid{display:grid;grid-template-columns:minmax(240px,.85fr) minmax(0,1.15fr);gap:12px;align-items:start}
+.hs-selling-menu-form{display:flex;flex-direction:column;gap:10px}
+.hs-selling-products{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-height:380px;overflow:auto;padding:2px}
+.hs-selling-product{border:1px solid var(--border);border-radius:8px;min-height:67px;background:var(--surface);color:var(--text);text-align:left;display:flex;flex-direction:column;gap:6px;justify-content:center;padding:10px;cursor:pointer;overflow-wrap:anywhere}
+.hs-selling-product strong{font-size:12px}.hs-selling-product span{color:var(--text-muted);font-size:11px;font-variant-numeric:tabular-nums}
+.hs-selling-product[aria-pressed=true]{border-color:#3568a1;background:color-mix(in srgb,#3568a1 12%,var(--surface));box-shadow:inset 0 0 0 1px #3568a1}.hs-selling-product:disabled{opacity:.55;cursor:not-allowed}
+.hs-selling-choice{font-size:12px;color:var(--text-muted);margin:0}
+.hs-selling-grid .hs-order-total{background:#142e52;color:white;padding:15px;border-radius:8px;font-size:17px}
+.hs-selling-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
+@media(max-width:950px){.hs-selling-grid{grid-template-columns:1fr}.hs-selling-context{grid-template-columns:1fr 1fr}.hs-selling-context-status{grid-column:1/-1}.hs-selling-products{max-height:300px}}
+@media(max-width:560px){.hs-selling-context{grid-template-columns:1fr}.hs-selling-actions{grid-template-columns:repeat(3,minmax(0,1fr))}.hs-selling-actions button{font-size:11px}.hs-selling-actions button span{font-size:9px}}

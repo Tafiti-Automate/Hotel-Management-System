@@ -85,3 +85,6 @@ Optional per-check pax, 1–255; booking party size used when omitted. Existing 
 
 ## Printer profiles (reference POS Printers)
 Outlet documents.printers accepts kot, bill and receipt profiles with label and paper (58mm, 80mm or A4); default is A4/system print dialog. Browser layouts use conservative printable widths. KOT copies preserve loaded ticket details, cancellation warnings and COPY label, do not dispatch or change orders. Cash receipts and bills use selected outlet profile. No automatic physical routing, printer discovery, silent printing, verified spool success or print audit history. Actual printer driver/paper configuration and hardware UAT remain required.
+
+## Consolidated Selling Interface
+Responsive menu cards beside Current Order; assigned outlet and check selectors in header. KOT dispatch, BILL review/print, TABS table and check register, role-gated SETTLE, OPTIONS navigate existing protected workflows. No fabricated menu categories or unavailable vendor behavior. New check selects returned check. Loading guards separate current selection from previously loaded menu and order data. No backend settlement policies changed. Browser/UAT visual comparison and remaining functional parity required.

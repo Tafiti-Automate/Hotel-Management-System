@@ -37,3 +37,15 @@ test('Phase 1D guest registration and draft POS orders are connected without fin
 test('Phase 1E workspaces expose guarded check-in and supervisor void, without checkout',()=>{const screen=read('screens/HospitalityWorkspaces.tsx');assert.ok(screen.includes("'check-in'"));assert.ok(screen.includes("'void-line'"));assert.ok(screen.includes('!row.voided_at'));assert.ok(!screen.includes("'check-out'"))})
 
 test('Phase 1F creates folio containers and cashier sessions without posting money',()=>{const screen=read('screens/HospitalityWorkspaces.tsx');assert.ok(screen.includes('hospitality-folios/open'));assert.ok(screen.includes('hospitality-cashier-sessions/open'));assert.ok(screen.includes('No customer payment has been captured.'));assert.ok(screen.includes('No accommodation, POS charge or payment has been posted.'))})
+
+test('reference selling screen exposes operational actions with role and loading guards',()=>{
+ const screen=read('screens/HospitalityWorkspaces.tsx')
+ assert.ok(screen.includes('title="Selling Interface"'))
+ assert.ok(screen.includes('aria-label="POS selling actions"'))
+ assert.ok(screen.includes("navigateBill('bill')"))
+ assert.ok(screen.includes("navigateBill('settle')"))
+ assert.ok(screen.includes('disabled={!canDispatch}'))
+ assert.ok(screen.includes('loadedCheck!==selectedCheck'))
+ assert.ok(screen.includes('hs-selling-products'))
+ assert.ok(read('hospitality-workspaces.css').includes('.hs-selling-workspace .hs-selling-pane[hidden]'))
+})
