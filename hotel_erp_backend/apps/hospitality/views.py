@@ -9,6 +9,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
+from apps.hospitality.bill_preview import build_bill_preview
 from apps.hospitality.models import (
     CashierSession, GuestFolio, KitchenOrderTicket, POSCheck, POSMembership,
     POSOrderLine, POSReservation, POSTable, PropertyGuest, Reservation, Room, RoomType,
@@ -562,6 +563,27 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
     def lines(self, request, pk=None):
         check = self.get_object()
         return Response(POSOrderLineSerializer(check.order_lines.all(), many=True).data)
+
+    @action(detail=True, methods=("get",), url_path="bill-preview")
+    def bill_preview(self, request, pk=None):
+        # get_object enforces model permission, property and assigned outlet scope.
+        check = self.get_object()
+        employee = require_property(request.user, check.branch_id)
+        require_outlet(employee, check.outlet)
+        cashier_session_open = (
+            request.user.groups.filter(name="Cashier").exists()
+            and request.user.has_perm("hospitality.view_cashiersession")
+            and CashierSession.objects.filter(
+                branch_id=check.branch_id, outlet_id=check.outlet_id,
+                cashier=employee, status=CashierSession.STATUS_OPEN,
+            ).exists()
+        )
+        lines = check.order_lines.values(
+            "item_name_snapshot", "quantity", "unit_price_snapshot", "line_total", "voided_at",
+        )
+        response = Response(build_bill_preview(check, lines, cashier_session_open=cashier_session_open))
+        response["Cache-Control"] = "no-store"
+        return response
 
     @action(detail=True, methods=('post',), url_path='add-line')
     def add_line(self, request, pk=None):

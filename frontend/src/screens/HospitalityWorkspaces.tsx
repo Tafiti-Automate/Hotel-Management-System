@@ -167,6 +167,47 @@ export function ReceptionWorkspace() {
   </div>
 }
 
+type ProvisionalBill = {
+  check: string; reference: string; outlet: string; table: string; as_of: string;
+  status: 'provisional'; currency: string; draft_total: string; active_line_count: number;
+  cashier_session_open: boolean; settlement_enabled: boolean; notice: string;
+  lines: {item: string; quantity: string; unit_price: string; line_total: string}[];
+  methods: {code: string; label: string; enabled: boolean}[];
+}
+
+function printProvisionalBill(bill: ProvisionalBill) {
+  const popup = window.open('', '_blank', 'width=540,height=700')
+  if (!popup) throw new Error('Allow pop-ups to print the provisional bill.')
+  popup.opener = null
+  popup.document.title = 'Provisional bill'
+  const body = popup.document.body
+  const heading = popup.document.createElement('h2')
+  heading.textContent = 'PROVISIONAL BILL — NOT A RECEIPT'
+  const detail = popup.document.createElement('p')
+  detail.textContent = bill.outlet + ' · ' + bill.table + ' · ' + bill.reference
+  const timestamp = popup.document.createElement('p')
+  timestamp.textContent = 'Snapshot: ' + new Date(bill.as_of).toLocaleString('en-UG')
+  const table = popup.document.createElement('table')
+  table.style.width = '100%'
+  table.style.borderCollapse = 'collapse'
+  for (const values of [['Item', 'Qty', 'Unit price', 'Total'], ...bill.lines.map(line => [line.item, line.quantity, line.unit_price, line.line_total])]) {
+    const row = table.insertRow()
+    for (const value of values) {
+      const cell = row.insertCell()
+      cell.textContent = value
+      cell.style.padding = '6px'
+      cell.style.borderBottom = '1px solid #aaa'
+    }
+  }
+  const total = popup.document.createElement('h3')
+  total.textContent = 'Draft total: ' + bill.currency + ' ' + bill.draft_total
+  const notice = popup.document.createElement('p')
+  notice.textContent = bill.notice
+  body.append(heading, detail, timestamp, table, total, notice)
+  popup.focus()
+  popup.print()
+}
+
 export function BarPosWorkspace() {
   const app = useApp()
   const canCreate = app.user.permissions.includes('hospitality.add_poscheck')
@@ -189,6 +230,10 @@ export function BarPosWorkspace() {
   const [orderLines, setOrderLines] = useState<Row[]>([])
   const [tickets, setTickets] = useState<Row[]>([])
   const [selectedRecipe, setSelectedRecipe] = useState('')
+  const [menuSearch, setMenuSearch] = useState('')
+  const [billPreview, setBillPreview] = useState<ProvisionalBill | null>(null)
+  const [billBusy, setBillBusy] = useState(false)
+  const [billError, setBillError] = useState('')
   const [orderQuantity, setOrderQuantity] = useState('1')
   const [orderNote, setOrderNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -309,6 +354,17 @@ export function BarPosWorkspace() {
     } catch(e) {setError(errorMessage(e))}
     finally {setSaving(false)}
   }
+  useEffect(() => {setBillPreview(null);setBillError('')}, [selectedCheck, outlet, orderLines])
+  const previewBill = async () => {
+    if (!selectedCheck) return
+    setBillBusy(true);setBillError('');setBillPreview(null)
+    try {
+      const result = await readBackendPayload('hospitality-pos-checks/' + encodeURIComponent(selectedCheck) + '/bill-preview') as unknown as ProvisionalBill
+      setBillPreview(result)
+    } catch(e) {setBillError(errorMessage(e))}
+    finally {setBillBusy(false)}
+  }
+  const visibleBill = billPreview?.check === selectedCheck && checks.some(row => val(row.id) === selectedCheck && val(row.outlet) === outlet) ? billPreview : null
   const selectedChecks = checks.filter(r => !outlet || val(r.outlet) === outlet)
   const chooseTable = (table: Row) => {
     const open = selectedChecks.find(check => val(check.table) === val(table.id) && val(check.status) === 'open')
@@ -339,7 +395,7 @@ export function BarPosWorkspace() {
       <section className="hs-panel">
         <div className="hs-panel-head"><h2>Outlet and new check</h2><span>Assignment required</span></div>
         <form className="hs-panel-body hs-booking-form" onSubmit={e => void submit(e)}>
-          <label>Assigned outlet<select value={outlet} disabled={busy || saving || !outlets.length} onChange={e => setOutlet(e.target.value)}><option value="">Choose an outlet</option>{outlets.map(r => <option key={val(r.id)} value={val(r.id)}>{val(r.name)}</option>)}</select></label>
+          <label>Assigned outlet<select value={outlet} disabled={busy || saving || !outlets.length} onChange={e => {setOutlet(e.target.value);setSelectedCheck('');setSelectedTable('');setTableRef('');setPosReservation('');setSelectedRecipe('');setMenuSearch('')}}><option value="">Choose an outlet</option>{outlets.map(r => <option key={val(r.id)} value={val(r.id)}>{val(r.name)}</option>)}</select></label>
           <label>Check reference (optional)<input value={reference} maxLength={60} disabled={!canCreate || saving} onChange={e => setReference(e.target.value)} placeholder="Generated when empty"/></label>
           <label>Table / walk-in reference<input value={tableRef} maxLength={30} disabled={!canCreate || saving} onChange={e => {setTableRef(e.target.value);setSelectedTable('');setPosReservation('')}} placeholder="Select a table above or enter Walk-in"/></label>
           <label>POS member (optional)<select value={membership} disabled={!canCreate || saving} onChange={e => setMembership(e.target.value)}><option value="">Walk-in customer</option>{memberships.filter(row=>row.is_active!==false).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.membership_number)} · {val(row.name)}</option>)}</select></label>
@@ -358,7 +414,8 @@ export function BarPosWorkspace() {
         <div className="hs-panel-body">
           <label>Active POS check<select value={selectedCheck} onChange={e => setSelectedCheck(e.target.value)}><option value="">Select an open check</option>{selectedChecks.filter(row=>row.status==='open').map(row=><option value={val(row.id)} key={val(row.id)}>{val(row.reference)}</option>)}</select></label>
           <form className="hs-order-form" onSubmit={e => void addOrderLine(e)}>
-            <label>Published menu item<select value={selectedRecipe} onChange={e=>setSelectedRecipe(e.target.value)} disabled={!canAddLine || !selectedCheck}><option value="">Choose product</option>{menu.map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.name)} · {val(row.price)}</option>)}</select></label>
+            <label>Find menu item<input value={menuSearch} onChange={e => {setMenuSearch(e.target.value);setSelectedRecipe('')}} placeholder="Search published menu" disabled={!canAddLine || !selectedCheck}/></label>
+            <label>Published menu item<select value={selectedRecipe} onChange={e=>setSelectedRecipe(e.target.value)} disabled={!canAddLine || !selectedCheck}><option value="">Choose product</option>{menu.filter(row=>val(row.name).toLowerCase().includes(menuSearch.trim().toLowerCase())).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.name)} · {val(row.price)}</option>)}</select></label>
             <label>Quantity<input type="number" step="0.0001" min="0.0001" value={orderQuantity} onChange={e=>setOrderQuantity(e.target.value)} disabled={!canAddLine || !selectedCheck}/></label>
             <button className="hs-button hs-button-primary" disabled={!canAddLine || !selectedCheck || !selectedRecipe || saving || Number(orderQuantity)<=0} type="submit">{saving?'Adding…':'Add draft order item'}</button>
           </form>
@@ -366,6 +423,21 @@ export function BarPosWorkspace() {
           <div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Menu item</th><th>Qty</th><th>Kitchen note</th><th>Unit price</th><th>Line total</th><th>Status</th></tr></thead><tbody>{orderLines.map(line=>{const ticket=tickets.find(row=>val(row.id)===val(line.kitchen_ticket));return <tr key={val(line.id)}><td>{val(line.item_name_snapshot)}</td><td>{val(line.quantity)}</td><td>{val(line.order_note)||'—'}</td><td>{val(line.unit_price_snapshot)}</td><td>{val(line.line_total)}</td><td>{line.voided_at ? <span className="hs-pill">Voided — {val(line.void_reason)}</span> : ticket ? <span className={`hs-pill hs-kot-${val(ticket.status)}`}>KOT · {val(ticket.status)}</span> : canVoidLine ? <button className="hs-button" disabled={saving} type="button" onClick={() => void voidLine(val(line.id))}>Void</button> : <span className="hs-pill">Draft</span>}</td></tr>})}</tbody></table></div>
           <strong className="hs-order-total">Draft total: {orderLines.filter(row=>!row.voided_at).reduce((sum,row)=>sum+Number(row.line_total||0),0).toLocaleString('en-UG',{maximumFractionDigits:2})}</strong>
           <div className="hs-inline-actions"><button type="button" className="hs-button hs-button-primary" disabled={!canSendKot || !selectedCheck || saving || !orderLines.some(row=>!row.voided_at&&!row.kitchen_ticket)} onClick={() => void sendKot()}><Icon name="restaurant" size={16}/> Send KOT to kitchen</button>{tickets.map(ticket=><span key={val(ticket.id)} className={`hs-pill hs-kot-${val(ticket.status)}`}>{val(ticket.ticket_number)} · {val(ticket.status)}</span>)}</div>
+        </div>
+        <div className="hs-panel-head hs-panel-divider"><h2>Bill and settlement review</h2><span>Provisional · no payment posting</span></div>
+        <div className="hs-panel-body">
+          <button className="hs-button hs-button-primary" type="button" disabled={!selectedCheck || billBusy || saving} onClick={() => void previewBill()}>{billBusy?'Loading bill…':'Review bill'}</button>
+          <Notice message={billError}/>
+          {visibleBill && <div>
+            <p>{visibleBill.reference} · {visibleBill.table} · {visibleBill.outlet}</p>
+            <div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Item</th><th>Quantity</th><th>Unit price</th><th>Total</th></tr></thead><tbody>{visibleBill.lines.map((line,index)=><tr key={index}><td>{line.item}</td><td>{line.quantity}</td><td>{line.unit_price}</td><td>{line.line_total}</td></tr>)}</tbody></table></div>
+            <strong className="hs-order-total">{visibleBill.currency} {visibleBill.draft_total}</strong>
+            <p>Snapshot: {new Date(visibleBill.as_of).toLocaleString('en-UG')}</p>
+            <button type="button" className="hs-button" disabled={saving || billBusy || !visibleBill.active_line_count} onClick={() => {try {printProvisionalBill(visibleBill)} catch(e){setBillError(errorMessage(e))}}}>Print provisional bill</button>
+            {canOpenSession && <p>{visibleBill.cashier_session_open ? 'Your till is open for this outlet.' : 'No open till for this outlet.'}</p>}
+            <div className="hs-inline-actions" aria-label="Planned settlement methods">{visibleBill.methods.map(method=><button key={method.code} type="button" className="hs-button" disabled title="Financial posting is not enabled">{method.label}</button>)}</div>
+            <Notice message={visibleBill.notice} kind="info"/>
+          </div>}
         </div>
         {canOpenSession && <div className="hs-panel-head hs-panel-divider"><h2>Cashier till session</h2><span>Custody only, no payment posting</span></div>}
         {canOpenSession && <form className="hs-panel-body hs-order-form" onSubmit={e => void openCashier(e)}>
