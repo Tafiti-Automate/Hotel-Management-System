@@ -78,7 +78,7 @@ class POSOrderLineSerializer(serializers.ModelSerializer):
     class Meta:
         model = POSOrderLine
         fields = (
-            "id", "pos_check", "recipe", "item_name_snapshot", "quantity", "unit_price_snapshot", "line_total",
+            "id", "pos_check", "recipe", "item_name_snapshot", "quantity", "unit_price_snapshot", "line_total", "discount_amount",
             "order_note", "kitchen_ticket", "voided_at", "void_reason", "created_at",
         )
         read_only_fields = fields

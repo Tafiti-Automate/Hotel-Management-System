@@ -4,7 +4,7 @@ Do not move dispatched KOT lines, change financial records, or reprice items.
 A split child is a separate check with a descriptive table reference, not a
 second active occupancy of the same table.
 """
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from hashlib import sha256
 import json
 from uuid import UUID
@@ -21,7 +21,7 @@ from apps.hospitality.electronic_evidence import require_unheld
 from apps.hospitality.settlement_preflight import bill_fingerprint
 from apps.materials_control.models import OutletAssignment
 
-ACTIONS=("split","merge","transfer_table","transfer_waiter","cancel")
+ACTIONS=("split","merge","transfer_table","transfer_waiter","cancel","discount")
 
 
 def as_uuid(value):
@@ -56,7 +56,7 @@ def summary(check,rows):
     return {"id":str(check.pk),"reference":check.reference,"status":check.status,
         "table":str(check.table_id or ""),"table_reference":check.table_reference,
         "waiter":str(check.assigned_waiter_id or check.opened_by_id),
-        "total":format(total(rows),".2f"),"lines":[str(row.pk) for row in rows]}
+        "total":format(total(rows),".2f"),"discount":format(sum((row.discount_amount for row in rows),Decimal("0")),".2f"),"lines":[str(row.pk) for row in rows]}
 
 
 def editable(check):
@@ -83,10 +83,71 @@ def move_lines(rows,destination,user,employee,event):
         clone=POSOrderLine.objects.create(pos_check=destination,recipe_id=row.recipe_id,
             client_reference="MOVE-"+row.pk.hex,item_name_snapshot=row.item_name_snapshot,
             quantity=row.quantity,unit_price_snapshot=row.unit_price_snapshot,line_total=row.line_total,
-            order_note=row.order_note,entered_by_id=row.entered_by_id,created_by=user)
+            discount_amount=row.discount_amount,order_note=row.order_note,entered_by_id=row.entered_by_id,created_by=user)
         retire_line(row,employee,"Moved by "+event)
         mapping.append({"original":str(row.pk),"replacement":str(clone.pk),"amount":format(row.line_total,".2f")})
     return mapping
+
+
+def positive_decimal(value, places, maximum):
+    try:
+        result=Decimal(str(value))
+    except (InvalidOperation,TypeError,ValueError):
+        raise ValidationError("Enter a valid decimal amount.")
+    if not result.is_finite() or result<=0 or result>maximum or result.as_tuple().exponent < -places:
+        raise ValidationError("Amount is outside the permitted range or precision.")
+    return result
+
+
+def split_amount(row,quantity):
+    """Allocate rounded value once, with exact remainder on the original bill."""
+    if quantity<=0 or quantity>=row.quantity:
+        raise ValidationError("Partial quantity must be less than original quantity.")
+    ratio=quantity/row.quantity
+    moved=(row.line_total*ratio).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+    discount=(row.discount_amount*ratio).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+    if moved<=0 or row.line_total-moved<=0:
+        raise ValidationError("Both portions must retain a positive bill amount.")
+    return moved,discount
+
+
+def clone_partial(row,destination,user,employee,quantity,request_id):
+    moved,discount=split_amount(row,quantity)
+    def clone(check,qty,amount,disc,suffix):
+        return POSOrderLine.objects.create(pos_check=check,recipe_id=row.recipe_id,
+            client_reference="PART-"+request_id.hex+"-"+row.pk.hex+"-"+suffix,
+            item_name_snapshot=row.item_name_snapshot,quantity=qty,unit_price_snapshot=row.unit_price_snapshot,
+            line_total=amount,discount_amount=disc,order_note=row.order_note,
+            entered_by_id=row.entered_by_id,created_by=user)
+    child=clone(destination,quantity,moved,discount,"M")
+    remainder=clone(row.pos_check,row.quantity-quantity,row.line_total-moved,row.discount_amount-discount,"R")
+    retire_line(row,employee,"Partial split "+str(request_id))
+    return {"original":str(row.pk),"replacement":str(child.pk),"remainder":str(remainder.pk),
+        "quantity":str(quantity),"amount":format(moved,".2f"),"discount":format(discount,".2f")}
+
+
+def apply_discount(source,rows,target_id,amount):
+    from apps.hospitality.cash_config import cash_config
+    cfg=cash_config(source.outlet_id)
+    policy=cfg.get("discounts") if cfg else None
+    if not isinstance(policy,dict) or policy.get("enabled") is not True or policy.get("tax_on_discounted_price_approved") is not True:
+        raise ValidationError("Discounts require an approved outlet and tax policy.")
+    cap=positive_decimal(policy.get("max_percent"),2,Decimal("99.99"))
+    row=next((r for r in rows if r.pk==target_id),None)
+    if not row:
+        raise ValidationError("Select an active bill line.")
+    before=row.line_total
+    old_discount=row.discount_amount
+    gross=before+old_discount
+    new_discount=old_discount+amount
+    if amount>=before or new_discount*100>gross*cap:
+        raise ValidationError("Discount exceeds the approved cumulative limit or leaves no amount due.")
+    row.discount_amount=new_discount
+    row.line_total=before-amount
+    row.save(update_fields=("discount_amount","line_total","updated_at"))
+    return {"line":str(row.pk),"menu_value":format(gross,".2f"),"previous_total":format(before,".2f"),
+        "previous_discount":format(old_discount,".2f"),"discount_added":format(amount,".2f"),
+        "discount_total":format(new_discount,".2f"),"new_total":format(row.line_total,".2f")}
 
 
 def operation_payload(event):
@@ -103,7 +164,7 @@ def waiter_options(check):
 
 
 @transaction.atomic
-def operate(user,source,*,action,request_id,expected,reason,target=None,lines=None,destination_expected=None):
+def operate(user,source,*,action,request_id,expected,reason,target=None,lines=None,destination_expected=None, partial_quantities=None, discount_amount=None):
     employee=supervisor(user,source)
     request_id=as_uuid(request_id)
     if action not in ACTIONS or not isinstance(reason,str) or not 8<=len(reason.strip())<=250:
@@ -119,7 +180,17 @@ def operate(user,source,*,action,request_id,expected,reason,target=None,lines=No
     if action!="split" and ids:
         raise ValidationError("Only split operations accept line selection.")
     target_id=as_uuid(target) if target else None
-    request_hash=sha256(json.dumps([action,str(target_id),ids,expected,destination_expected,reason],separators=(",",":")).encode()).hexdigest()
+    partial_quantities={} if partial_quantities is None else partial_quantities
+    if not isinstance(partial_quantities,dict) or len(partial_quantities)>200 or (action!="split" and partial_quantities):
+        raise ValidationError("Partial quantities are only allowed for a split.")
+    quantities={str(as_uuid(key)):positive_decimal(value,4,Decimal("9999999999.9999")) for key,value in partial_quantities.items()}
+    if not set(quantities).issubset(ids):
+        raise ValidationError("Select each item before entering a partial quantity.")
+    discount=positive_decimal(discount_amount,2,Decimal("9999999999999.99")) if action=="discount" else None
+    if action!="discount" and discount_amount is not None:
+        raise ValidationError("Discount amount is only allowed for a discount operation.")
+    request_hash=sha256(json.dumps([action,str(target_id),ids,expected,destination_expected,reason,
+        sorted((key,format(value.normalize(),"f")) for key,value in quantities.items()),str(discount)],separators=(",",":")).encode()).hexdigest()
     Branch.objects.select_for_update().get(pk=source.branch_id)
     source=POSCheck.objects.select_for_update().get(pk=source.pk)
     supervisor(user,source)
@@ -136,19 +207,26 @@ def operate(user,source,*,action,request_id,expected,reason,target=None,lines=No
     destination=None
     evidence={"before":before}
     if action=="split":
-        if not ids or len(ids)>=len(rows):
-            raise ValidationError("Select some, but not all, active order lines.")
+        if not ids:
+            raise ValidationError("Select items or partial quantities to split.")
         chosen=[r for r in rows if str(r.pk) in ids]
         if len(chosen)!=len(ids):
             raise ValidationError("Selected items do not belong to the active source bill.")
         undelivered(chosen)
+        if any(quantities.get(str(row.pk),row.quantity)>row.quantity for row in chosen):
+            raise ValidationError("Split quantity exceeds the original quantity.")
+        if len(chosen)==len(rows) and all(quantities.get(str(row.pk),row.quantity)==row.quantity for row in chosen):
+            raise ValidationError("Keep at least one item or partial quantity on the original bill.")
         if source.pos_reservation_id or source.reservation_id:
             raise ValidationError("Linked reservation bills require a dedicated split policy.")
         destination=POSCheck.objects.create(branch_id=source.branch_id,outlet_id=source.outlet_id,
             reference="SPLIT-"+request_id.hex,table_reference=(source.table_reference or "Walk-in")[:24]+" / S",
             membership_id=source.membership_id,opened_by_id=source.opened_by_id,
             assigned_waiter_id=source.assigned_waiter_id,created_by=user)
-        evidence["line_moves"]=move_lines(chosen,destination,user,employee,"split "+str(request_id))
+        whole=[row for row in chosen if quantities.get(str(row.pk),row.quantity)==row.quantity]
+        partial=[row for row in chosen if row not in whole]
+        evidence["line_moves"]=move_lines(whole,destination,user,employee,"split "+str(request_id))
+        evidence["line_moves"] += [clone_partial(row,destination,user,employee,quantities[str(row.pk)],request_id) for row in partial]
     elif action=="merge":
         if not target_id or target_id==source.pk:
             raise ValidationError("Choose a different destination check.")
@@ -192,6 +270,8 @@ def operate(user,source,*,action,request_id,expected,reason,target=None,lines=No
             raise ValidationError("Check is already assigned to this operator.")
         source.assigned_waiter_id=target_id
         source.save(update_fields=("assigned_waiter","updated_at"))
+    elif action=="discount":
+        evidence["discount"]=apply_discount(source,rows,target_id,discount)
     elif action=="cancel":
         if source.pos_reservation_id or source.reservation_id:
             raise ValidationError("Linked reservations require their own cancellation workflow.")

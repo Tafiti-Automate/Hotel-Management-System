@@ -287,6 +287,7 @@ class POSOrderLine(BaseModel):
     quantity = models.DecimalField(max_digits=14, decimal_places=4)
     unit_price_snapshot = models.DecimalField(max_digits=15, decimal_places=2)
     line_total = models.DecimalField(max_digits=17, decimal_places=2)
+    discount_amount = models.DecimalField(max_digits=17, decimal_places=2, default=0)
     order_note = models.CharField(max_length=250, blank=True)
     kitchen_ticket = models.ForeignKey(
         "KitchenOrderTicket", on_delete=models.PROTECT, related_name="source_lines", null=True, blank=True,
@@ -299,6 +300,7 @@ class POSOrderLine(BaseModel):
     class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(fields=("pos_check", "client_reference"), name="unique_pos_line_client_reference"),
+            models.CheckConstraint(condition=models.Q(discount_amount__gte=0), name="pos_line_discount_nonnegative"),
         ]
         ordering = ("created_at",)
 
@@ -553,7 +555,7 @@ class POSBillOperation(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     source = models.ForeignKey(POSCheck, on_delete=models.PROTECT, related_name="bill_operations")
     destination = models.ForeignKey(POSCheck, on_delete=models.PROTECT, null=True, blank=True, related_name="received_bill_operations")
-    action = models.CharField(max_length=20, choices=[("split","Split"),("merge","Merge"),("transfer_table","Transfer table"),("transfer_waiter","Transfer waiter"),("cancel","Cancel draft")])
+    action = models.CharField(max_length=20, choices=[("split","Split"),("merge","Merge"),("transfer_table","Transfer table"),("transfer_waiter","Transfer waiter"),("cancel","Cancel draft"),("discount","Discount")])
     request_id = models.UUIDField()
     request_hash = models.CharField(max_length=64)
     reason = models.CharField(max_length=250)

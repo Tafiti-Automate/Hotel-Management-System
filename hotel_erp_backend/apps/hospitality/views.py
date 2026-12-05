@@ -595,7 +595,7 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
             ).exists()
         )
         lines = check.order_lines.values(
-            "id", "item_name_snapshot", "quantity", "unit_price_snapshot", "line_total", "voided_at",
+            "id", "item_name_snapshot", "quantity", "unit_price_snapshot", "line_total", "voided_at", "discount_amount",
         )
         preview = build_bill_preview(check, lines, cashier_session_open=cashier_session_open)
         preview["electronic_evidence_enabled"] = cashier_session_open and evidence_enabled(check.outlet_id)
@@ -663,7 +663,8 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
         row,created=operate(request.user,self.get_object(),action=request.data.get("action"),
             request_id=request.data.get("request_id"),expected=request.data.get("bill_fingerprint"),
             reason=request.data.get("reason"),target=request.data.get("target"),
-            lines=request.data.get("lines"),destination_expected=request.data.get("destination_fingerprint"))
+            lines=request.data.get("lines"),destination_expected=request.data.get("destination_fingerprint"),
+            partial_quantities=request.data.get("partial_quantities"),discount_amount=request.data.get("discount_amount"))
         response=Response(operation_payload(row),status=201 if created else 200)
         response["Cache-Control"]="no-store"
         return response

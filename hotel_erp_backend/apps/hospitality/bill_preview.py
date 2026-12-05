@@ -39,11 +39,13 @@ def build_bill_preview(check, lines, *, cashier_session_open=False):
         "active_line_count": len(active),
         "bill_fingerprint": bill_fingerprint(check, active),
         "draft_total": format(total, ".2f"),
+        "discount_total": format(sum((line.get("discount_amount",Decimal("0")) for line in active),Decimal("0")),".2f"),
         "cashier_session_open": cashier_session_open,
         "lines": [
             {
                 "item": line["item_name_snapshot"],
                 "quantity": str(line["quantity"]),
+                "discount": format(line.get("discount_amount",Decimal("0")),".2f"),
                 "unit_price": format(line["unit_price_snapshot"], ".2f"),
                 "line_total": format(line["line_total"], ".2f"),
             }

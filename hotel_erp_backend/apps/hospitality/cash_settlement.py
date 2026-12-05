@@ -105,6 +105,8 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
         raise ValidationError("Bill changed; review it again before settlement.")
     active = [x for x in lines if not x.voided_at]
     gross = sum((x.line_total for x in active), ZERO)
+    if method in (*INTERNAL_METHODS,"meal_plan") and any(x.discount_amount>0 for x in active):
+        raise ValidationError("Discounted checks are not eligible for internal consumption or meal plan redemption.")
     if noncash:
         validate_tender("cash", gross, gross)
         if method in SPECIAL_METHODS:
