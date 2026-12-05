@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react'
-import { readBackendPayload, readBackendRecords, createBackendRecord, runBackendAction, errorMessage } from '../lib/api'
+import { readBackendPayload, readBackendRecords, createBackendRecord, runBackendAction, errorMessage, downloadHotelProfitability } from '../lib/api'
 import { useApp } from '../state/AppContext'
 import { roleKey } from '../lib/access'
 import type { Row } from '../lib/data'
@@ -149,6 +149,10 @@ export default function FinancialReports() {
   const pair=(key:string)=>[key,key+'_pct']
   const columns = ['hotel_profitability','hotel_department_profitability'].includes(section)?[...periods.slice(0,3).flatMap(pair),'label',...periods.slice(3).flatMap(pair)]:rows.length ? Object.keys(rows[0]).filter(k => k !== 'id') : []
   const cell = (v: unknown) => typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? '')
+  async function exportExcel(){
+    setBusy(true);setError('')
+    try{await downloadHotelProfitability(start,end)}catch(e){setError(errorMessage(e))}finally{setBusy(false)}
+  }
   function exportCsv() {
     const quote = (value: unknown) => '"' + cell(value).replace(/^[=+@-](?=[^0-9])/, "'$&").replace(/"/g, '""') + '"'
     const csv = [columns.map(quote).join(','), ...rows.map(r => columns.map(c => quote(r[c])).join(','))].join('\n')
@@ -164,6 +168,7 @@ export default function FinancialReports() {
       <label>To <input type="date" value={end} onChange={e=>{setEnd(e.target.value);setData({})}} /></label>
       <button type="button" disabled={busy} onClick={()=>void refresh()}>{busy?'Loading…':'Load report'}</button>
       <button type="button" disabled={!rows.length||busy} onClick={exportCsv}>Export CSV</button>
+      {['hotel_profitability','hotel_department_profitability'].includes(section)&&<button type="button" disabled={busy||!start||!end} onClick={()=>void exportExcel()}>Export Excel (.xlsx)</button>}
       <button type="button" disabled={!rows.length||busy} onClick={()=>window.print()}>Print</button>
     </div>
     {error && <p className="fr-error" role="alert">{error}</p>}

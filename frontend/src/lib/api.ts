@@ -1781,6 +1781,24 @@ export async function uploadProcurementAttachment(
   return response.json() as Promise<Row>
 }
 
+export async function downloadHotelProfitability(start: string,end: string): Promise<void> {
+  const query=new URLSearchParams({start,end})
+  const response=await fetch(endpointUrl('financial-reports/hotel-profitability/export?'+query.toString()),{
+    headers:{Accept:'*/*',...authHeaders()},cache:'no-store',
+  })
+  if(!response.ok){
+    let body:unknown=null
+    try{body=await response.json()}catch{/* non-JSON */}
+    throw new Error(apiErrorDetail(body,`Profitability export failed (${response.status}).`))
+  }
+  if(!response.headers.get('Content-Type')?.includes('spreadsheetml.sheet'))throw new Error('Unexpected Excel export response.')
+  const url=URL.createObjectURL(await response.blob())
+  const link=document.createElement('a')
+  link.href=url;link.download='hotel-profitability-'+end+'.xlsx'
+  document.body.appendChild(link);link.click();link.remove()
+  window.setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+
 export async function downloadGLExport(id: string): Promise<void> {
   const response = await fetch(endpointUrl(`gl-exports/${encodeURIComponent(id)}/download`), {
     headers: { Accept: 'text/csv', ...authHeaders() },

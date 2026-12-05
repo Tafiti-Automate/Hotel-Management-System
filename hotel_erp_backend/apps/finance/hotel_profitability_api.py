@@ -1,6 +1,9 @@
 from rest_framework.response import Response
 from .financial_reports import FinancialBase, DateInput
 from .hotel_profitability import profitability
+from django.http import FileResponse
+from apps.departments.models import Branch
+from .profitability_export import workbook_bytes
 
 class HotelProfitability(FinancialBase):
     def get(self,request):
@@ -9,6 +12,19 @@ class HotelProfitability(FinancialBase):
         dates.is_valid(raise_exception=True)
         response=Response(profitability(**scope,**dates.validated_data))
         response["Cache-Control"]="no-store"
+        return response
+
+
+class HotelProfitabilityExport(FinancialBase):
+    def get(self,request):
+        scope=self.scope(request)
+        dates=DateInput(data=request.query_params);dates.is_valid(raise_exception=True)
+        period=dates.validated_data
+        report=profitability(**scope,**period)
+        property_name=Branch.objects.get(pk=scope['branch_id']).name
+        output=workbook_bytes(report,property_name,period['start'],period['end'])
+        response=FileResponse(output,as_attachment=True,filename=f"hotel-profitability-{period['end'].isoformat()}.xlsx",content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        response['Cache-Control']='no-store'
         return response
 
 

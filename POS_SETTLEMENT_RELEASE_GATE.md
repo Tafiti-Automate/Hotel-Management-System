@@ -100,3 +100,6 @@ Visible Format row labels through 806 included, additional direct mapped operati
 
 ## Phase 5.4 room performance
 Daily approved statistics and explicit lodging-only posted GL reconciliation provide workbook rows 8–12. Current date and incomplete periods unavailable, no assumed historical inventory or currency rates. KPI formulas are proposed definitions subject to client approval, not certified workbook formula parity. Budget KPIs and automated night audit remain outstanding.
+
+## Phase 5.5 Excel report export
+Authenticated property-scoped XLSX from the verified report service, source row positions and 13 columns, notes and print setup. Values are server-calculated snapshots; exact legacy layout/formula parity and outstanding operational allocation policies remain release gates.
