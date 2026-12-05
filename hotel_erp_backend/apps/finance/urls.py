@@ -3,6 +3,7 @@ from apps.hospitality.electronic_finance_api import ElectronicEvidenceRegister, 
 from apps.hospitality.authorization_api import SettlementAuthorizationRegister, SettlementAuthorizationAction
 from apps.hospitality.cash_reversal_api import CashReversalRegister, CashReversalDecision
 from apps.hospitality.deposit_api import DepositRegister, DepositOptions, DepositAllocation
+from apps.hospitality.day_close_api import DayCloseRegister, DayCloseAction
 from rest_framework.routers import DefaultRouter
 from .financial_reports import FinancialStatements, FinancialAccounts, FinancialJournals, FinancialJournalAction, FinancialAssets, FinancialAssetDepreciation, FinancialPOSReports, FinancialReconciliations, FinancialReconciliationConfirm
 
@@ -37,6 +38,8 @@ router.register("supplier-credit-notes", SupplierCreditNoteViewSet, basename="su
 router.register("supplier-payment-reconciliations", SupplierPaymentReconciliationViewSet, basename="supplier-payment-reconciliation")
 
 urlpatterns = router.urls + [
+    path('financial-reports/day-close/', DayCloseRegister.as_view()),
+    path('financial-reports/day-close/<uuid:outlet_id>/close/', DayCloseAction.as_view()),
     path('financial-reports/deposits/', DepositRegister.as_view()),
     path('financial-reports/deposits/<uuid:row_id>/options/', DepositOptions.as_view()),
     path('financial-reports/deposits/<uuid:row_id>/allocate/', DepositAllocation.as_view()),

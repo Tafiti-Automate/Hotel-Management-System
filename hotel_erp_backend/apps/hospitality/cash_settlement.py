@@ -138,6 +138,8 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
     else:
         tendered, change, _ = validate_tender("cash", gross, tendered)
     today = timezone.localdate()
+    from apps.hospitality.day_close import require_open_day
+    require_open_day(check.outlet_id, today)
     if timezone.localdate(session.opened_at) != today:
         raise ValidationError("Close the earlier business-date till and open today's till.")
     if POSImportBatch.objects.filter(outlet_id=check.outlet_id, business_date=today).exists():

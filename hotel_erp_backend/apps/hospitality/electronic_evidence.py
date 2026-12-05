@@ -87,6 +87,10 @@ def submit_evidence(user, pos_check, *, channel, reference, amount, fingerprint)
         cashier=employee, status=CashierSession.STATUS_OPEN).first()
     if not session:
         raise ValidationError("Open your own till at this outlet first.")
+    from apps.hospitality.day_close import require_open_day
+    require_open_day(pos_check.outlet_id)
+    if timezone.localdate(session.opened_at)!=timezone.localdate():
+        raise ValidationError("Open today\x27s till first.")
     try:
         with transaction.atomic():
             row = POSElectronicEvidence.objects.create(pos_check=pos_check, session=session,

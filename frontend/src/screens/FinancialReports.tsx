@@ -21,6 +21,7 @@ const sections = [
   ['pos_authorizations', 'POS Settlement Authorizations'],
   ['cash_reversals','POS Returns / Reversed Sale'],
   ['deposits','Reservation Deposits'],
+  ['day_close','Close Day / Cashier Handover'],
   ['fixed_assets', 'Fixed Assets Depreciation Schedule'],
   ['asset_register', 'Fixed Asset Register'],
   ['asset_reconciliation', 'Fixed Asset Reconciliation'],
@@ -99,6 +100,8 @@ export default function FinancialReports() {
         setData({ [section]: records })
       } else if (section in posSections) {
         setData({[section]: await readBackendRecords(root + '/pos-reports?start=' + encodeURIComponent(start) + '&end=' + encodeURIComponent(end) + '&type=' + posSections[section])})
+      } else if(section==='day_close') {
+        setData({day_close:await readBackendRecords(root+'/day-close')})
       } else if(section==='deposits') {
         setData({deposits:await readBackendRecords(root+'/deposits')})
       } else if(section==='cash_reversals') {
@@ -162,6 +165,7 @@ export default function FinancialReports() {
       <button disabled={busy}>Prepare reconciliation</button>
     </form>}
     {section==='reconciliations' && rows.some(r=>r.status==='awaiting_review') && ['financial manager','general manager'].includes(role) && <div className="fr-action-form"><h2>Awaiting independent confirmation</h2>{rows.filter(r=>r.status==='awaiting_review').map(r=><div key={String(r.id)}>{cell(r.account)} · {cell(r.as_of)} · {cell(r.evidence)} <button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/reconciliations',String(r.id),'confirm'))}>Confirm evidence reviewed</button></div>)}</div>}
+    {section==='day_close'&&<div className="fr-action-form"><h2>Native outlet Close Day</h2><p>Current Kampala business date only. Review physical cash counts, posted journals and unresolved orders before management sign-off.</p>{rows.map(row=><article key={String(row.outlet_id)} className="fr-document"><h3>{String(row.outlet)} · {String(row.business_date)} · {String(row.status)}</h3><p>Cash sales UGX {display(row.cash_sales)} · Refunds UGX {display(row.cash_refunds)} · Deposits UGX {display(row.cash_deposits)}</p><p>Net sales excluding tax UGX {display(row.net_sales_excluding_tax)} · Tax UGX {display(row.net_tax)}</p><p>Expected UGX {display(row.expected_cash)} · Counted UGX {display(row.counted_cash)} · Variance UGX {display(row.cash_variance)}</p>{(Array.isArray(row.blockers)?row.blockers:[]).map((item,i)=><p key={i}>{String(item)}</p>)}{(Array.isArray(row.tills)?row.tills as Row[]:[]).map(till=><p key={String(till.session)}>Till {String(till.session)} · {String(till.status)} · Counted {display(till.counted_cash)} · Variance {display(till.variance)} · {String(till.note||'')}</p>)}{role==='general manager'&&row.can_close===true&&<button type="button" disabled={busy} onClick={()=>{const note=window.prompt('Record reconciliation sign-off (12+ characters)');if(note&&note.trim().length>=12&&window.confirm('Permanently close this outlet for this date?'))void mutate(()=>runBackendAction(root+'/day-close',String(row.outlet_id),'close',{fingerprint:row.fingerprint,note:note.trim()}))}}>Close Day</button>}</article>)}</div>}
     {section==='deposits'&&role==='financial manager'&&<div className="fr-action-form"><h2>Allocate posted reservation advances</h2><p>Apply only to a matching posted receivable. Independent approval and posting remain required.</p>{rows.filter(r=>r.journal_status==='posted'&&Number(r.available)>0).map(r=><div key={String(r.id)}>{cell(r.reference)} · UGX {cell(r.available)} <button type="button" disabled={busy} onClick={()=>void mutate(async()=>{
       const options=await readBackendRecords(root+'/deposits/'+String(r.id)+'/options')
       if(!options.length)throw new Error('No eligible posted receivables for this reservation.')

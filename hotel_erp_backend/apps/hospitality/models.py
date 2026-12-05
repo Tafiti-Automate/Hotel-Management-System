@@ -679,3 +679,25 @@ class ReservationDepositAllocation(models.Model):
 
     def delete(self,*args,**kwargs):
         raise ValidationError("Deposit allocations cannot be deleted.")
+
+
+class POSDayClosure(models.Model):
+    """Immutable native outlet reconciliation snapshot."""
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    outlet = models.ForeignKey("inventory.StoreLocation",on_delete=models.PROTECT,related_name="pos_day_closures")
+    business_date = models.DateField()
+    closed_by = models.ForeignKey("accounts.User",on_delete=models.PROTECT)
+    closed_at = models.DateTimeField(auto_now_add=True)
+    note = models.CharField(max_length=500)
+    snapshot = models.JSONField()
+
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=("outlet","business_date"),name="unique_pos_outlet_day_closure")]
+
+    def save(self,*args,**kwargs):
+        if not self._state.adding:
+            raise ValidationError("Business day closure is immutable.")
+        return super().save(*args,**kwargs)
+
+    def delete(self,*args,**kwargs):
+        raise ValidationError("Business day closure cannot be deleted.")

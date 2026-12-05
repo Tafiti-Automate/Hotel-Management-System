@@ -120,6 +120,8 @@ def collect(user,session,*,kind,booking_id,request_id,amount,note,confirmed):
             raise ValidationError("Deposit request identifier already used.")
         return prior,False
     today=timezone.localdate()
+    from apps.hospitality.day_close import require_open_day
+    require_open_day(session.outlet_id, today)
     if session.status!="open" or timezone.localdate(session.opened_at)!=today:
         raise ValidationError("Today's open till required.")
     configured=policy(session,kind)
@@ -208,6 +210,9 @@ def allocate(user,branch_id,deposit_id,*,charge_id,request_id,amount,note):
         return ((posted["c"] or ZERO)-(posted["d"] or ZERO) if credit_balance else (posted["d"] or ZERO)-(posted["c"] or ZERO))-pending
     if amount>ledger_available(liability,True) or amount>ledger_available(receivable,False):
         raise ValidationError("Posted ledger balances net of pending allocations are insufficient.")
+    from apps.hospitality.day_close import require_open_day
+    require_open_day(deposit.session.outlet_id)
+    require_open_day(charge.pos_check.outlet_id)
     period=open_period(branch_id,timezone.localdate())
     try:
         with transaction.atomic():

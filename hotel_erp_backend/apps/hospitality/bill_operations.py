@@ -206,6 +206,8 @@ def operate(user,source,*,action,request_id,expected,reason,target=None,lines=No
             raise ValidationError("Operation request was already used for different details.")
         return prior,False
     editable(source)
+    from apps.hospitality.day_close import require_open_day
+    require_open_day(source.outlet_id)
     if action in ("split","merge","cancel") and extra_snapshot(source):
         raise ValidationError("Remove the extra charge with a recorded reason before splitting, merging or cancelling this bill.")
     rows=active_lines(source)

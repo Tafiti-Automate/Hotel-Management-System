@@ -528,6 +528,9 @@ class POSImportBatch(BaseModel):
             from apps.hospitality.models import POSCashReceipt, POSAccountCharge
             Branch.objects.select_for_update().get(pk=self.outlet.branch_id)
             batch = POSImportBatch.objects.select_for_update().get(pk=self.pk)
+            from apps.hospitality.models import POSDayClosure
+            if POSDayClosure.objects.filter(outlet_id=batch.outlet_id,business_date=batch.business_date).exists():
+                raise ValidationError("Native outlet business day is closed.")
             if cash_config(batch.outlet_id) or POSCashReceipt.objects.filter(
                 pos_check__outlet_id=batch.outlet_id, business_date=batch.business_date,
             ).exists() or POSAccountCharge.objects.filter(pos_check__outlet_id=batch.outlet_id, business_date=batch.business_date).exists():

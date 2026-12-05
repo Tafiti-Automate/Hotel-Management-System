@@ -107,6 +107,9 @@ def add_pos_line(user, check, recipe, quantity, client_reference, order_note="")
     if not user.has_perm("hospitality.add_posorderline"):
         raise PermissionDenied("This role cannot enter orders.")
     with transaction.atomic():
+        Branch.objects.select_for_update().get(pk=check.branch_id)
+        from apps.hospitality.day_close import require_open_day
+        require_open_day(check.outlet_id)
         locked = POSCheck.objects.select_for_update().get(pk=check.pk)
         if locked.status != POSCheck.STATUS_OPEN or locked.room_service_delivered_at:
             raise ValidationError({"check": "Only open, undelivered checks accept order lines."})
@@ -185,6 +188,8 @@ def dispatch_kitchen_order_ticket(user, check):
         raise PermissionDenied("This role cannot send Kitchen Order Tickets.")
     with transaction.atomic():
         Branch.objects.select_for_update().get(pk=check.branch_id)
+        from apps.hospitality.day_close import require_open_day
+        require_open_day(check.outlet_id)
         locked = POSCheck.objects.select_for_update().get(pk=check.pk)
         if locked.status != POSCheck.STATUS_OPEN or locked.room_service_delivered_at:
             raise ValidationError({"check": "Only open, undelivered checks can send kitchen orders."})
@@ -358,6 +363,8 @@ def open_cashier_session(user, outlet, opening_float):
         raise ValidationError({"opening_float": "Opening float must be a valid nonnegative monetary amount."})
     with transaction.atomic():
         Branch.objects.select_for_update().get(pk=employee.branch_id)
+        from apps.hospitality.day_close import require_open_day
+        require_open_day(outlet.pk)
         if CashierSession.objects.filter(cashier=employee, status=CashierSession.STATUS_OPEN).exists():
             raise ValidationError({"cashier": "Close the existing cashier session before opening another."})
         session = CashierSession(

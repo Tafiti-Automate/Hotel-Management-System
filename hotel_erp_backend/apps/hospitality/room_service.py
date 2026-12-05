@@ -49,6 +49,8 @@ def open_room_service(user,*,outlet_id,folio_id,request_id,note):
         raise ValidationError("Room service note must be at most 250 characters.")
     note=note.strip()
     Branch.objects.select_for_update().get(pk=outlet.branch_id)
+    from apps.hospitality.day_close import require_open_day
+    require_open_day(outlet.pk)
     folio=eligible_folios(outlet.branch_id).filter(pk=folio_id).first()
     if not folio:
         raise ValidationError("Select an occupied room with an open guest folio at this property.")

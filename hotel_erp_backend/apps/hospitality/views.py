@@ -872,6 +872,8 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
         with transaction.atomic():
             from apps.departments.models import Branch
             Branch.objects.select_for_update().get(pk=payload["branch"].pk)
+            from apps.hospitality.day_close import require_open_day
+            require_open_day(payload["outlet"].pk)
             table = payload.get("table")
             if table and not payload.get("table_reference"):
                 payload["table_reference"] = table.code

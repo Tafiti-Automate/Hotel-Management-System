@@ -53,6 +53,8 @@ def require_original_till(check,receipt,employee):
         raise ValidationError("The original settled receipt journal must be posted first.")
     session=CashierSession.objects.select_for_update().get(pk=receipt.session_id)
     today=timezone.localdate()
+    from apps.hospitality.day_close import require_open_day
+    require_open_day(check.outlet_id, today)
     if session.cashier_id!=employee.pk or session.status!="open" or receipt.business_date!=today or timezone.localdate(session.opened_at)!=today:
         raise ValidationError("This pilot requires the original cashier's open same-day till.")
     return session
