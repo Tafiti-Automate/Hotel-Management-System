@@ -41,6 +41,18 @@ class EmployeeViewSet(CreatedByModelMixin, ModelViewSet):
     def get_queryset(self):
         return employee_queryset_for_user(super().get_queryset(), self.request.user)
 
+    @action(detail=False,methods=["get"],url_path="directory")
+    def directory(self,request):
+        from apps.employees.directory import directory
+        return directory(self.get_queryset(),request)
+
+    @action(detail=True,methods=["get"],url_path="profile")
+    def profile(self,request,pk=None):
+        from apps.employees.directory import profile
+        # Resolve the ordinary scoped object first, including the UUID lookup.
+        employee=self.get_object()
+        return profile(self.get_queryset(),request,employee.pk)
+
     @action(detail=False,methods=["get"],url_path="registration-options")
     def registration_options(self,request):
         actor=request.user

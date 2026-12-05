@@ -867,7 +867,7 @@ export function toBackendPayload(entity: EntityKey, values: Row, data: Record<En
       department: departmentId,
       branch: branchId || null,
       designation: text(values.designation),
-      ...(values.registrationDesignationId ? {designation_record:text(values.registrationDesignationId)} : {}),
+      ...(values.registrationDesignationId !== undefined ? {designation_record:text(values.registrationDesignationId)||null} : {}),
       ...(values.requestedAccessRole ? {access_request_role:text(values.requestedAccessRole),access_request_reason:text(values.requestedAccessReason)} : {}),
       gender: text(values.gender),
       contact: text(values.contact),
@@ -1302,6 +1302,8 @@ export async function fetchBackendData(): Promise<BackendDataResult> {
       department: text(row.department_name) || departmentNames.get(text(row.department)) || shortId(row.department),
       branch: text(row.branch_name) || branchNames.get(text(row.branch)) || '',
       branchId: text(row.branch),
+      departmentId: text(row.department),
+      designationRecordId:text(row.designation_record),
       designation: text(row.designation),
       gender: text(row.gender),
       contact: text(row.contact) || text(row.user_phone),
@@ -1731,7 +1733,8 @@ export async function saveBackendRecord(entity: EntityKey, id: string | null, va
   if (entity === 'employees' && values.photoFile instanceof File) {
     const form = new FormData()
     Object.entries(payload).forEach(([key, value]) => {
-      if (value === null || value === undefined) return
+      if (value === undefined) return
+      if (value === null) { if(key==='designation_record'||key==='date_joined'||key==='branch')form.append(key,'');return }
       form.append(key, typeof value === 'boolean' ? String(value) : String(value))
     })
     form.append('photo', values.photoFile)

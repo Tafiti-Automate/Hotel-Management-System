@@ -8,6 +8,7 @@ import { canAccessRoute } from '../lib/access'
 import { DocumentDrawerProvider, EnterpriseDocumentHotspots } from '../features/enterprise/workspaceKit'
 
 const ListView = lazy(() => import('./ListView'))
+const EmployeeDirectory = lazy(() => import('./EmployeeDirectory'))
 const DetailView = lazy(() => import('./DetailView'))
 const FinancialReports = lazy(() => import('./FinancialReports'))
 const Reports = lazy(() => import('./Reports'))
@@ -178,6 +179,7 @@ export default function AppShell() {
   else if (route === 'workflow-configure') content = <WorkflowHub kind="configure" />
   else if (route === 'suppliers') content = <SupplierManagement />
   else if (route === 'supplierItems') content = <SupplierQuotationOptionOne />
+  else if (route==='employees'&&(app.user.isSuperuser||['hr manager','system administrator'].includes(role))) content = <EmployeeDirectory />
   else if (listRoutes.has(route)) content = <ListView />
   else if (route === 'detail') content = <DetailView />
   else if (route === 'financial-reports') content = <FinancialReports />

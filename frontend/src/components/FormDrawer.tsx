@@ -79,7 +79,8 @@ export default function FormDrawer() {
   const [requestAccess,setRequestAccess]=useState(false)
   const [requestedRole,setRequestedRole]=useState('')
   const [accessReason,setAccessReason]=useState('')
-  const newEmployee=f?.entity==='employees'&&!f.id
+  const employeeForm=f?.entity==='employees'
+  const newEmployee=employeeForm&&!f?.id
   const roleKey = app.user.role.trim().toLowerCase()
   const canRequestOnBehalf = app.user.isSuperuser || roleKey === 'system administrator'
   const canPurchaseOnBehalf = app.user.isSuperuser || ['system administrator', 'general manager'].includes(roleKey)
@@ -107,7 +108,7 @@ export default function FormDrawer() {
             : ''
       seed[fd.key] = existing && existing[fd.key] != null ? existing[fd.key] : fallback
     })
-    if (!existing && f.initialValues) {
+    if (f.initialValues && (!existing || f.entity==='employees')) {
       Object.assign(seed, f.initialValues)
     }
     if (f.entity === 'employees' && !f.id && roleKey === 'hr manager') {
@@ -151,15 +152,15 @@ export default function FormDrawer() {
         seed.majorGroup = majorGroup?.name || ''
       }
     }
-    if(f.entity==='employees'&&!f.id){
-      seed.registrationPropertyId=roleKey==='hr manager'?app.user.branchId||'':''
-      seed.registrationDepartmentId=''
-      seed.registrationDesignationId=''
+    if(f.entity==='employees'){
+      seed.registrationPropertyId=f.id?String(seed.registrationPropertyId||existing?.branchId||''):roleKey==='hr manager'?app.user.branchId||'':''
+      seed.registrationDepartmentId=f.id?String(seed.registrationDepartmentId||existing?.departmentId||''):''
+      seed.registrationDesignationId=f.id?String(seed.registrationDesignationId||existing?.designationRecordId||''):''
     }
     setValues(seed)
     setRequestAccess(false);setRequestedRole('');setAccessReason('')
     setEmployeePhoto(null)
-    setEmployeePhotoPreview(f.entity === 'employees' ? String(existing?.photo || '') : '')
+    setEmployeePhotoPreview(f.entity === 'employees' ? String(seed.photo||existing?.photo||'') : '')
     setStep(0)
     setRequestedSearchField('')
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -167,11 +168,11 @@ export default function FormDrawer() {
 
   useEffect(()=>{
     setRegistrationOptions(null);setRegistrationError('')
-    if(!newEmployee)return
+    if(!employeeForm)return
     let current=true
     void readBackendPayload('employees/registration-options').then(result=>{if(current)setRegistrationOptions(result)}).catch(e=>{if(current)setRegistrationError(errorMessage(e))})
     return ()=>{current=false}
-  },[newEmployee,registrationRetry])
+  },[employeeForm,f?.id,registrationRetry])
 
   useEffect(() => {
     return () => {
@@ -270,6 +271,8 @@ export default function FormDrawer() {
   }
   const submit = async () => {
     if(newEmployee){for(let i=0;i<3;i++){if(!validateRegistrationStep(i)){setStep(i);return}}}
+    if(employeeForm&&!registrationOptions){app.showWorkflowAlert('Registration options unavailable','Reload the authorized property and department options before saving.','warning');return}
+    if(employeeForm&&(!values.registrationPropertyId||!values.registrationDepartmentId||!String(values.designation||'').trim())){app.showWorkflowAlert('Complete employment details','Choose an authorized property, department and job title.','warning');return}
     if (f.entity === 'itemUnits' && values.role !== 'Base unit' && Number(values.conversionFactor || 0) <= 1) {
       app.showWorkflowAlert(
         'Invalid unit conversion',
@@ -299,11 +302,11 @@ export default function FormDrawer() {
     if (f.entity === 'employees') {
       if (employeePhoto) out.photoFile = employeePhoto
       if (!f.id) out.status = 'Active'
-      if(newEmployee){
+      if(employeeForm){
         out.registrationPropertyId=values.registrationPropertyId
         out.registrationDepartmentId=values.registrationDepartmentId
         out.registrationDesignationId=values.registrationDesignationId
-        if(requestAccess){out.requestedAccessRole=requestedRole;out.requestedAccessReason=accessReason.trim()}
+        if(newEmployee&&requestAccess){out.requestedAccessRole=requestedRole;out.requestedAccessReason=accessReason.trim()}
       }
     }
     if (f.entity === 'requisitions') {
@@ -434,11 +437,11 @@ export default function FormDrawer() {
           {f.entity === 'categories' && (f.id || !f.preset) && <div className="form-helper-card" style={{ display: 'flex', alignItems: 'flex-start', gap: 9, padding: 12, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface-2)', color: 'var(--text-muted)', fontSize: 12, lineHeight: 1.5 }}><Icon name="account_tree" size={18} color="var(--accent)" style={{ marginTop: 1 }} /><div>Catalogue hierarchy: <strong>Major Group → Item Group → Item</strong>.</div></div>}
           {f.entity === 'items' && !f.id && f.preset === 'item' && <div className="form-helper-card" style={helperCardStyle}><span style={{ display: 'grid', placeItems: 'center', width: 24, height: 24, borderRadius: 6, background: 'rgba(37,99,235,.10)' }}><SmallItemGraphic color="var(--accent)" /></span><div><strong>Item:</strong> choose its Major Group, then choose the Item Group inside that Major Group.</div></div>}
           {f.entity === 'itemUnits' && values.item && values.unit && Number(values.conversionFactor || 0) > 0 && <div className="form-helper-card" style={{ padding: 12, borderRadius: 8, background: 'var(--good-soft)', color: 'var(--good)', fontSize: 12, fontWeight: 750 }}>1 {String(values.unit)} = {Number(values.conversionFactor)} {String(app.data.items.find((item) => item.name === values.item)?.uom || 'base units')}</div>}
-          {newEmployee&&step===1&&!registrationOptions&&<div role="status" style={helperCardStyle}>{registrationError?<><span>{registrationError}</span><button type="button" onClick={()=>setRegistrationRetry(n=>n+1)}>Retry</button></>:<span>Loading authorized properties and job titles…</span>}</div>}
+          {employeeForm&&pageFields.some(fd=>['branch','department','designation'].includes(fd.key))&&!registrationOptions&&<div role="status" style={helperCardStyle}>{registrationError?<><span>{registrationError}</span><button type="button" onClick={()=>setRegistrationRetry(n=>n+1)}>Retry</button></>:<span>Loading authorized properties and job titles…</span>}</div>}
           {newEmployee&&step===2&&<section style={{display:'grid',gap:14}}><h3>Does this employee require system access?</h3><p style={{color:'var(--text-muted)'}}>Employment records are saved independently of login access. HR requests access; IT approves and provisions it.</p>{roleKey==='hr manager'&&!app.user.isSuperuser?<><label style={{display:'flex',gap:8,alignItems:'center'}}><input type="checkbox" checked={requestAccess} onChange={e=>setRequestAccess(e.target.checked)}/> Request system access</label>{requestAccess&&<><label>Requested operational role<select style={{display:'block',width:'100%',padding:10,marginTop:6}} value={requestedRole} onChange={e=>setRequestedRole(e.target.value)}><option value="">Select role</option>{(registrationOptions?.roles||[]).map(row=><option key={String(row.name)}>{String(row.name)}</option>)}</select></label><label>Business justification<textarea style={{display:'block',width:'100%',minHeight:100,marginTop:6}} maxLength={500} value={accessReason} onChange={e=>setAccessReason(e.target.value)} placeholder="Explain why this employee needs access"/></label></>}</>:<p>IT can provision the registered employee through User Accounts. This registration will not enable a login.</p>}<div style={helperCardStyle}><Icon name="lock" size={18}/><span>No credentials are entered here. Login remains disabled after registration.</span></div></section>}
           {newEmployee&&step===3&&<section style={{display:'grid',gap:14}}><h3>Review employee registration</h3>{[['Employee',String(values.firstName||'')+' '+String(values.lastName||'')],['Email',values.email||'Not provided'],['Contact',values.contact||'Not provided'],['Gender',values.gender||'Not provided'],['Address',values.address||'Not provided'],['Property',registrationOptions?.properties?.find(row=>String(row.id)===String(values.registrationPropertyId))?.name],['Department',registrationOptions?.departments?.find(row=>String(row.id)===String(values.registrationDepartmentId))?.name],['Job title',values.designation],['Date joined',values.dateJoined||'Not provided'],['Photo',employeePhoto?.name||'Not provided'],['Employee ID','Automatically generated'],['Employment','Active'],['System access',requestAccess?'Pending IT approval':'Not requested'],...(requestAccess?[['Requested role',requestedRole],['Justification',accessReason]]:[])].map(([label,value])=><div key={String(label)} style={{display:'grid',gridTemplateColumns:'minmax(110px,1fr) minmax(0,2fr)',gap:12,borderBottom:'1px solid var(--border)',paddingBottom:9}}><span style={{color:'var(--text-muted)',fontSize:12}}>{String(label)}</span><strong style={{overflowWrap:'anywhere'}}>{String(value||'—')}</strong></div>)}<div style={helperCardStyle}>The employee and optional request are saved together. No login is granted.</div></section>}
           {pageFields.map((fd) => {
-            if(newEmployee&&['branch','department','designation'].includes(fd.key)){
+            if(employeeForm&&['branch','department','designation'].includes(fd.key)){
               const property=fd.key==='branch',department=fd.key==='department'
               const choices=property?registrationOptions?.properties||[]:department?registrationOptions?.departments||[]:(registrationOptions?.designations||[]).filter(row=>String(row.department)===String(values.registrationDepartmentId))
               const key=property?'registrationPropertyId':department?'registrationDepartmentId':'registrationDesignationId'

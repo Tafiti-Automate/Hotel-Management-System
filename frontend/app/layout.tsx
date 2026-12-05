@@ -46,6 +46,7 @@ import '../src/market-lists.css'
 import '../src/grn-reference-exact.css'
 /* Kalibu-style HR and payroll management: scoped to hr-workspace. */
 import '../src/hr-workspaces.css'
+import '../src/employee-directory.css'
 
 import '../src/hotel-auth-green.css'
 import '../src/enterprise-refinement.css'

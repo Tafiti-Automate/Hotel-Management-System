@@ -97,7 +97,7 @@ export interface AppContextValue extends AppState {
   clearItemCategoryFilter: () => void
   // forms + crud
   openCreate: (entity?: EntityKey, label?: string, preset?: FormPreset, initialValues?: Row) => void
-  openEdit: (id: string, entity?: EntityKey) => void
+  openEdit: (id: string, entity?: EntityKey, initialValues?: Row) => void
   closeForm: () => void
   saveForm: (values: Row) => Promise<void>
   requestDelete: (id: string) => void
@@ -763,7 +763,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       patch(next)
     },
-    openEdit: (id, entity) => patch({ form: { entity: entity || state.route as EntityKey, id } }),
+    openEdit: (id, entity, initialValues) => patch({ form: { entity: entity || state.route as EntityKey, id, initialValues } }),
     closeForm: () => patch({ form: null }),
     saveForm,
     requestDelete,
