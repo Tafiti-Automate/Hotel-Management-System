@@ -49,3 +49,16 @@ test('reference selling screen exposes operational actions with role and loading
  assert.ok(screen.includes('hs-selling-products'))
  assert.ok(read('hospitality-workspaces.css').includes('.hs-selling-workspace .hs-selling-pane[hidden]'))
 })
+
+
+test('POS hospitality palette is scoped, preserves dark surfaces and uses gold focus and selection',()=>{
+ const style=read('hospitality-workspaces.css')
+ const selling=style.slice(style.indexOf('/* Reference Selling Interface'))
+ assert.ok(selling.includes('--pos-espresso:#1E2422'))
+ assert.ok(selling.includes('--pos-gold:#D4A853'))
+ assert.ok(selling.includes('--pos-emerald:#2F6B58'))
+ assert.ok(selling.includes('html:not([data-theme="dark"]) .hs-selling-workspace'))
+ assert.ok(selling.includes('box-shadow:inset 0 -3px 0 var(--pos-gold)'))
+ assert.ok(selling.includes('.hs-selling-workspace .hs-order-total{background:var(--pos-espresso)'))
+ assert.ok(!/#(?:142e52|203d61|315d96|a4c7fa|3568a1|78a7ed)/i.test(selling))
+})
