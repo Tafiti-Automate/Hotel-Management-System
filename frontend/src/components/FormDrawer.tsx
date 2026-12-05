@@ -168,11 +168,11 @@ export default function FormDrawer() {
 
   useEffect(()=>{
     setRegistrationOptions(null);setRegistrationError('')
-    if(!employeeForm)return
+    if(!newEmployee)return
     let current=true
     void readBackendPayload('employees/registration-options').then(result=>{if(current)setRegistrationOptions(result)}).catch(e=>{if(current)setRegistrationError(errorMessage(e))})
     return ()=>{current=false}
-  },[employeeForm,f?.id,registrationRetry])
+  },[newEmployee,f?.id,registrationRetry])
 
   useEffect(() => {
     return () => {
@@ -200,7 +200,8 @@ export default function FormDrawer() {
     if (isHotelPurchase && ['department', 'requester'].includes(fd.key)) return false
     if (locksStoreIdentity && ['department', 'requester', 'store'].includes(fd.key)) return false
     if (locksPurchaseIdentity && ['request_type', 'department', 'requester'].includes(fd.key)) return false
-    if (f.entity === 'employees' && !f.id && fd.key === 'status') return false
+    if (f.entity === 'employees' && fd.key === 'status') return false
+    if (f.entity === 'employees' && f.id && ['branch','department','designation','dateJoined'].includes(fd.key)) return false
     // IT controls account identifiers and resets. HR maintains staff profile data.
     if (f.entity === 'employees' && fd.key === 'employeeCode') return false
     if (f.entity === 'employees' && fd.key === 'password') return false
@@ -271,8 +272,8 @@ export default function FormDrawer() {
   }
   const submit = async () => {
     if(newEmployee){for(let i=0;i<3;i++){if(!validateRegistrationStep(i)){setStep(i);return}}}
-    if(employeeForm&&!registrationOptions){app.showWorkflowAlert('Registration options unavailable','Reload the authorized property and department options before saving.','warning');return}
-    if(employeeForm&&(!values.registrationPropertyId||!values.registrationDepartmentId||!String(values.designation||'').trim())){app.showWorkflowAlert('Complete employment details','Choose an authorized property, department and job title.','warning');return}
+    if(newEmployee&&!registrationOptions){app.showWorkflowAlert('Registration options unavailable','Reload the authorized property and department options before saving.','warning');return}
+    if(newEmployee&&(!values.registrationPropertyId||!values.registrationDepartmentId||!String(values.designation||'').trim())){app.showWorkflowAlert('Complete employment details','Choose an authorized property, department and job title.','warning');return}
     if (f.entity === 'itemUnits' && values.role !== 'Base unit' && Number(values.conversionFactor || 0) <= 1) {
       app.showWorkflowAlert(
         'Invalid unit conversion',
@@ -302,7 +303,8 @@ export default function FormDrawer() {
     if (f.entity === 'employees') {
       if (employeePhoto) out.photoFile = employeePhoto
       if (!f.id) out.status = 'Active'
-      if(employeeForm){
+      if(!newEmployee)out.personalOnly=true
+      if(newEmployee){
         out.registrationPropertyId=values.registrationPropertyId
         out.registrationDepartmentId=values.registrationDepartmentId
         out.registrationDesignationId=values.registrationDesignationId

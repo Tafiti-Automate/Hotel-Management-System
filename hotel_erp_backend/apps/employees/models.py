@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal
 
@@ -572,3 +573,27 @@ class EmployeeDocument(BaseModel):
 
     def __str__(self):
         return f"{self.employee} - {self.title}"
+
+
+class EmploymentEvent(models.Model):
+    """Append-only evidence of an applied employment/access transition."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name="employment_events")
+    action = models.CharField(max_length=24, choices=[(x,x.replace("_"," ").title()) for x in ("suspend_access","transfer","resignation","termination","retirement","rehire")])
+    effective_date = models.DateField()
+    reason = models.CharField(max_length=500)
+    before = models.JSONField()
+    after = models.JSONField()
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="employment_events_applied")
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-recorded_at","-id")
+
+    def save(self,*args,**kwargs):
+        if not self._state.adding:
+            raise ValidationError("Employment history cannot be changed.")
+        return super().save(*args,**kwargs)
+
+    def delete(self,*args,**kwargs):
+        raise ValidationError("Employment history cannot be deleted.")

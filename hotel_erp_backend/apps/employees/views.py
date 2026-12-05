@@ -1,6 +1,5 @@
 from django.db import transaction
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
-from apps.accounts.lifecycle import revoke_access
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -53,6 +52,14 @@ class EmployeeViewSet(CreatedByModelMixin, ModelViewSet):
         employee=self.get_object()
         return profile(self.get_queryset(),request,employee.pk)
 
+    @action(detail=True,methods=["post"],url_path="employment-transition")
+    def employment_transition(self,request,pk=None):
+        from apps.employees.lifecycle import transition
+        employee=self.get_object()
+        result=Response(transition(request.user,employee.pk,request.data))
+        result["Cache-Control"]="no-store"
+        return result
+
     @action(detail=False,methods=["get"],url_path="registration-options")
     def registration_options(self,request):
         actor=request.user
@@ -95,11 +102,7 @@ class EmployeeViewSet(CreatedByModelMixin, ModelViewSet):
         require_employee_write_scope(actor, instance.branch)
         if instance.user_id == actor.pk or (instance.user.is_superuser and not actor.is_superuser) or (not is_system_administrator(actor) and instance.user.groups.filter(name__in=PROTECTED_ACCOUNT_ROLES).exists()):
             raise PermissionDenied("Only the System Administrator may deactivate a protected account.")
-        instance.is_active = False
-        instance.save(update_fields=("is_active", "updated_at"))
-        instance.user.is_active = False
-        instance.user.save(update_fields=("is_active",))
-        revoke_access(instance.user,actor,"employee_deactivated")
+        raise ValidationError("Use the employee profile Employment lifecycle action; employee records are retained.")
 
 
 class DesignationViewSet(CreatedByModelMixin, ModelViewSet):

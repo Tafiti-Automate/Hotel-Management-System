@@ -41,12 +41,17 @@ def test_staff_registration_provisioning_suspension_and_reactivation(hr_security
     assert c["admin_client"].delete(url).status_code==405
     employee_url=root+created.data["id"]+"/"
     assert c["hr_client"].patch(employee_url,{"email":"changed@example.com"},format="json").status_code==400
-    assert c["hr_client"].patch(employee_url,{"is_active":False},format="json").status_code==200
+    from django.utils import timezone
+    assert c["hr_client"].patch(employee_url,{"is_active":False},format="json").status_code==400
+    separated=c["hr_client"].post(employee_url+"employment-transition/",{"action":"resignation","effective_date":timezone.localdate().isoformat(),"reason":"Voluntary resignation recorded","expected_event":None},format="json")
+    assert separated.status_code==200,separated.data
     assert not Token.objects.filter(user=user).exists()
-    assert c["hr_client"].patch(employee_url,{"is_active":True},format="json").status_code==200
+    rehired=c["hr_client"].post(employee_url+"employment-transition/",{"action":"rehire","effective_date":timezone.localdate().isoformat(),"reason":"Employment renewed by management","expected_event":separated.data["id"]},format="json")
+    assert rehired.status_code==200,rehired.data
     user.refresh_from_db()
-    assert not user.is_active
-    assert c["admin_client"].patch(url,{"is_active":True},format="json").status_code==200
+    assert not user.is_active and not user.has_usable_password()
+    assert c["admin_client"].patch(url,{"is_active":True},format="json").status_code==400
+    assert c["admin_client"].patch(url,{"is_active":True,"role":role.pk,"password":"Rehired-temporary-123",**assignment},format="json").status_code==200
 
 @pytest.mark.django_db
 def test_privileged_role_escalation_and_unapproved_group_blocked(hr_security):

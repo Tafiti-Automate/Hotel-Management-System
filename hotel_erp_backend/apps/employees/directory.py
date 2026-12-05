@@ -86,6 +86,7 @@ def profile(query,request,employee_id):
     from rest_framework.exceptions import NotFound
     e=annotated(query).filter(pk=employee_id).first()
     if not e:raise NotFound("Employee not found in your authorized scope.")
+    from apps.employees.lifecycle import latest, responsibilities, can_apply, event_row
     current=item(e,request)
     current.update({"first_name":e.user.first_name,"last_name":e.user.last_name,"email":e.user.email,
         "phone":e.contact or e.user.phone,"address":e.address,"gender":e.gender,
@@ -96,6 +97,10 @@ def profile(query,request,employee_id):
         "last_login":e.user.last_login.isoformat() if e.user.last_login else None})
     history=list(visible(request.user).filter(employee=e).order_by("-requested_at")[:51])
     outlets=OutletAssignment.objects.filter(employee=e,is_active=True,outlet__branch_id=e.branch_id,outlet__is_active=True).select_related("outlet").order_by("-is_primary","outlet__name")
+    last=latest(e)
+    events=list(e.employment_events.select_related("actor")[:51])
     return response({"employee":[current],"access_history":[request_row(r) for r in history[:50]],
+        "employment_history":[event_row(event) for event in events[:50]],
+        "employment_controls":[{"can_apply":can_apply(request.user,e) and request.user.has_perm("employees.change_employee"),"latest_event":str(last.pk) if last else None,"today":timezone.localdate().isoformat(),"more":len(events)>50,**responsibilities(e)}],
         "outlets":[{"id":str(o.outlet_id),"name":o.outlet.name,"primary":o.is_primary} for o in outlets],
         "history_meta":[{"more":len(history)>50}]})

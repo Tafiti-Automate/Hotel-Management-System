@@ -210,20 +210,9 @@ class EmployeeSerializer(serializers.ModelSerializer):
         user_data=validated_data.pop("user",{})
         validated_data.pop("password",None)
         validated_data.pop("role",None)
-        old_branch=instance.branch_id
-        scope_changed=any(key in validated_data and getattr(instance,key)!=validated_data[key] for key in ("branch","department"))
-        disabled=validated_data.get("is_active") is False
+        if any(key in validated_data and getattr(instance,key)!=validated_data[key] for key in ("branch","department","designation_record","designation","is_active","date_joined")):
+            raise serializers.ValidationError("Use Employment lifecycle for transfers and status changes. Original joining date is retained.")
         for field,value in user_data.items():
             setattr(user,field,value)
-        if scope_changed or disabled:
-            user.is_active=False
         user.save()
-        result=super().update(instance,validated_data)
-        if old_branch!=result.branch_id:
-            from apps.materials_control.models import OutletAssignment
-            OutletAssignment.objects.filter(employee=result,is_active=True).update(is_active=False,is_primary=False)
-            from apps.inventory.models import StoreKeeperAssignment
-            StoreKeeperAssignment.objects.filter(employee=result,is_active=True).update(is_active=False)
-        if scope_changed or disabled:
-            revoke_access(user,getattr(self.context.get("request"),"user",None),"employee_scope_or_status_changed")
-        return result
+        return super().update(instance,validated_data)

@@ -856,6 +856,7 @@ export function toBackendPayload(entity: EntityKey, values: Row, data: Record<En
   }
 
   if (entity === 'employees') {
+    if(values.personalOnly)return {first_name:text(values.firstName),last_name:text(values.lastName),user_phone:text(values.contact),gender:text(values.gender),contact:text(values.contact),address:text(values.address)}
     const departmentId = text(values.registrationDepartmentId) || findDataId(data, 'departments', values.department)
     const branchId = text(values.registrationPropertyId) || findDataId(data, 'branches', values.branch)
     if (!departmentId) throw new Error('Choose a backend department before registering this employee.')

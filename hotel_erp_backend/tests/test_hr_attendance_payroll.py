@@ -261,3 +261,17 @@ def test_client_reference_register_keeps_frozen_identity_and_tax_number(payroll_
     assert len(report["rows"]) == 1
     assert report["rows"][0]["tin"] == "0010099887"
     assert report["rows"][0]["department_and_name"] == original_name
+
+
+@pytest.mark.django_db
+def test_payroll_eligibility_does_not_depend_on_login(payroll_people):
+    ctx=payroll_people
+    user=ctx["employee"].user
+    user.is_active=False
+    user.set_unusable_password()
+    user.save()
+    record_october_days(ctx)
+    readiness=attendance_coverage(ctx["period"])
+    assert readiness["employee_count"]==1 and readiness["ready"] is True
+    period=calculate_period(ctx["period"],ctx["preparer"])
+    assert PayrollEntry.objects.filter(period=period,employee=ctx["employee"]).exists()

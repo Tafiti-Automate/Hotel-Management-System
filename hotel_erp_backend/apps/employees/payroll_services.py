@@ -124,7 +124,7 @@ def attendance_coverage(period):
         "employee__user", "employee__branch", "employee__department",
     ).filter(
         employee__branch=period.branch,
-        employee__is_active=True, employee__user__is_active=True, is_active=True,
+        employee__is_active=True, is_active=True,
     )
     rows = []
     for profile in profiles:
@@ -175,7 +175,6 @@ def calculate_period(period, actor):
     ).filter(
         employee__branch=period.branch,
         employee__is_active=True,
-        employee__user__is_active=True,
         is_active=True,
     )
     profile_ids = list(profiles.values_list("employee_id", flat=True))
