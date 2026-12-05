@@ -597,3 +597,15 @@ class EmploymentEvent(models.Model):
 
     def delete(self,*args,**kwargs):
         raise ValidationError("Employment history cannot be deleted.")
+
+
+class EmployeeRegistrationReceipt(models.Model):
+    """One successful registration for each operator's stable retry key."""
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    key = models.UUIDField()
+    employee = models.OneToOneField(Employee,on_delete=models.PROTECT,related_name="registration_receipt")
+    digest = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=("actor","key"),name="unique_employee_registration_retry")]

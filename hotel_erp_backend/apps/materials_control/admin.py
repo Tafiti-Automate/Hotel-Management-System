@@ -1,4 +1,5 @@
 from django.contrib import admin
+from core.identity_admin import ReadOnlyIdentityAdminMixin
 
 from apps.materials_control.models import (
     BudgetOverride,
@@ -19,7 +20,6 @@ from apps.materials_control.models import (
 
 admin.site.register(
     (
-        OutletAssignment,
         WasteRecord,
         Recipe,
         RecipeIngredient,
@@ -35,3 +35,8 @@ admin.site.register(
     )
 )
 
+
+
+@admin.register(OutletAssignment)
+class ReadOnlyOutletAssignmentAdmin(ReadOnlyIdentityAdminMixin,admin.ModelAdmin):
+    list_display=("employee","outlet","is_primary","is_active")

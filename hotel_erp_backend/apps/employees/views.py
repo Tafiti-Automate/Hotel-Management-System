@@ -1,4 +1,9 @@
 from django.db import transaction
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import UploadedFile
+from rest_framework import serializers
+import hashlib
+import json
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.decorators import action
@@ -80,6 +85,46 @@ class EmployeeViewSet(CreatedByModelMixin, ModelViewSet):
             "designations":[{"id":str(d.pk),"department":str(d.department_id),"title":d.title} for d in designations.order_by("title","pk")],
             "roles":[{"name":r} for r in sorted(configured)] if not admin else [],
         })
+        result["Cache-Control"]="no-store"
+        return result
+
+    @transaction.atomic
+    def create(self,request,*args,**kwargs):
+        data=request.data.copy()
+        raw_key=data.pop("registration_key",None)
+        if isinstance(raw_key,list):raw_key=raw_key[0] if len(raw_key)==1 else None
+        if raw_key is None:
+            return super().create(request,*args,**kwargs)
+        key=serializers.UUIDField().run_validation(raw_key)
+        # Lock the registering operator, serializing same-actor retries on PostgreSQL.
+        actor=get_user_model().objects.select_for_update().get(pk=request.user.pk)
+        if not actor.is_active:
+            raise PermissionDenied("Active account required.")
+        digest_data={}
+        for field,value in data.items():
+            if isinstance(value,UploadedFile):
+                if value.size>5*1024*1024:raise ValidationError("Employee photograph exceeds 5 MB.")
+                sha=hashlib.sha256()
+                for chunk in value.chunks():sha.update(chunk)
+                value.seek(0)
+                digest_data[field]={"sha256":sha.hexdigest(),"name":value.name}
+            else:digest_data[field]=value
+        digest=hashlib.sha256(json.dumps(digest_data,sort_keys=True,separators=(",",":"),default=str).encode()).hexdigest()
+        from apps.employees.models import EmployeeRegistrationReceipt
+        receipt=EmployeeRegistrationReceipt.objects.filter(actor=actor,key=key).first()
+        if receipt:
+            employee=self.get_queryset().filter(pk=receipt.employee_id).first()
+            if not employee:raise PermissionDenied("The original employee is no longer in your authorized scope.")
+            require_employee_write_scope(request.user,employee.branch)
+            if receipt.digest!=digest:raise ValidationError("This registration was already saved with different details. Review the employee directory before opening a new registration.")
+            result=Response(self.get_serializer(employee).data,status=200)
+            result["Cache-Control"]="no-store"
+            return result
+        serializer=self.get_serializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        EmployeeRegistrationReceipt.objects.create(actor=actor,key=key,employee=serializer.instance,digest=digest)
+        result=Response(serializer.data,status=201,headers=self.get_success_headers(serializer.data))
         result["Cache-Control"]="no-store"
         return result
 

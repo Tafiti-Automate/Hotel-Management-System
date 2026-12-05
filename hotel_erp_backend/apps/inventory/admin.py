@@ -28,6 +28,7 @@ from apps.inventory.models import (
     UnitOfMeasure,
 )
 from core.mixins.admin import CreatedByAdminMixin
+from core.identity_admin import ReadOnlyIdentityAdminMixin
 
 
 @admin.register(Category)
@@ -79,7 +80,7 @@ class StoreLocationAdmin(CreatedByAdminMixin, admin.ModelAdmin):
 
 
 @admin.register(StoreKeeperAssignment)
-class StoreKeeperAssignmentAdmin(CreatedByAdminMixin, admin.ModelAdmin):
+class StoreKeeperAssignmentAdmin(ReadOnlyIdentityAdminMixin,CreatedByAdminMixin, admin.ModelAdmin):
     list_display = ("store", "employee", "is_active", "created_at")
     list_filter = ("store", "is_active")
     list_select_related = ("store", "employee", "employee__user")

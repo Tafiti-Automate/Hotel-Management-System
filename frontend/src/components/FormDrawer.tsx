@@ -79,6 +79,7 @@ export default function FormDrawer() {
   const [requestAccess,setRequestAccess]=useState(false)
   const [requestedRole,setRequestedRole]=useState('')
   const [accessReason,setAccessReason]=useState('')
+  const registrationKey=useRef('')
   const employeeForm=f?.entity==='employees'
   const newEmployee=employeeForm&&!f?.id
   const roleKey = app.user.role.trim().toLowerCase()
@@ -95,6 +96,7 @@ export default function FormDrawer() {
   // Seed the form whenever a new target opens.
   useEffect(() => {
     if (!f) return
+    if(f.entity==='employees'&&!f.id)registrationKey.current=crypto.randomUUID()
     const conf = cfg[f.entity]
     const existing = f.id ? app.data[f.entity].find((x) => x.id === f.id) : null
     const seed: Row = {}
@@ -305,6 +307,7 @@ export default function FormDrawer() {
       if (!f.id) out.status = 'Active'
       if(!newEmployee)out.personalOnly=true
       if(newEmployee){
+        out.registrationKey=registrationKey.current
         out.registrationPropertyId=values.registrationPropertyId
         out.registrationDepartmentId=values.registrationDepartmentId
         out.registrationDesignationId=values.registrationDesignationId

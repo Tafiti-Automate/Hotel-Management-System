@@ -56,7 +56,7 @@ def test_employee_update_keeps_account_and_changes_personal_details():
             "first_name": "Sarah",
             "last_name": "Nabirye-Kato",
             "department": str(department.id),
-            "designation": "Housekeeping Supervisor",
+            "designation": "Room Attendant",
         },
         partial=True,
     )
@@ -65,11 +65,15 @@ def test_employee_update_keeps_account_and_changes_personal_details():
 
     assert updated.user_id == user_id
     assert updated.user.last_name == "Nabirye-Kato"
-    assert updated.designation == "Housekeeping Supervisor"
+    assert updated.designation == "Room Attendant"
+    bypass=EmployeeSerializer(updated,data={"designation":"Housekeeping Supervisor"},partial=True)
+    assert bypass.is_valid(),bypass.errors
+    with pytest.raises(serializers.ValidationError,match="Employment lifecycle"):
+        bypass.save()
 
 
 @pytest.mark.django_db
-def test_employee_removal_is_a_soft_deactivation():
+def test_employee_removal_requires_explicit_lifecycle_action():
     department = Department.objects.create(name="Security")
     serializer = EmployeeSerializer(
         data={
@@ -90,11 +94,12 @@ def test_employee_removal_is_a_soft_deactivation():
     )
     view = EmployeeViewSet()
     view.request = SimpleNamespace(user=admin)
-    view.perform_destroy(employee)
+    with pytest.raises(serializers.ValidationError,match="Employment lifecycle"):
+        view.perform_destroy(employee)
     employee.refresh_from_db()
     employee.user.refresh_from_db()
 
-    assert employee.is_active is False
+    assert employee.is_active is True
     assert employee.user.is_active is False
 
 

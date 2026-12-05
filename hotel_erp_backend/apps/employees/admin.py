@@ -13,6 +13,7 @@ from apps.employees.models import (
     SalaryAdvanceRepayment,
 )
 from core.mixins.admin import CreatedByAdminMixin
+from core.identity_admin import ReadOnlyIdentityAdminMixin
 
 
 @admin.register(Designation)
@@ -26,7 +27,7 @@ class DesignationAdmin(CreatedByAdminMixin, admin.ModelAdmin):
 
 
 @admin.register(Employee)
-class EmployeeAdmin(CreatedByAdminMixin, admin.ModelAdmin):
+class EmployeeAdmin(ReadOnlyIdentityAdminMixin,CreatedByAdminMixin, admin.ModelAdmin):
     list_display = ("user", "branch", "department", "designation", "is_active", "created_at")
     list_filter = ("branch", "department", "designation_record", "is_active")
     list_select_related = ("user", "branch", "department", "designation_record")

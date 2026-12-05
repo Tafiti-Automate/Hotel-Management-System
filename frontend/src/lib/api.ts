@@ -870,6 +870,7 @@ export function toBackendPayload(entity: EntityKey, values: Row, data: Record<En
       designation: text(values.designation),
       ...(values.registrationDesignationId !== undefined ? {designation_record:text(values.registrationDesignationId)||null} : {}),
       ...(values.requestedAccessRole ? {access_request_role:text(values.requestedAccessRole),access_request_reason:text(values.requestedAccessReason)} : {}),
+      ...(values.registrationKey ? {registration_key:text(values.registrationKey)} : {}),
       gender: text(values.gender),
       contact: text(values.contact),
       address: text(values.address),

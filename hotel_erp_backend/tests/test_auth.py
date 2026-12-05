@@ -271,9 +271,9 @@ def test_setup_hotel_roles_migrates_legacy_assignments_before_removal():
 
 
 @pytest.mark.django_db
-def test_ensure_superuser_creates_and_updates_from_env(monkeypatch):
+def test_ensure_superuser_bootstraps_without_resetting_existing_credentials(monkeypatch):
     monkeypatch.setenv("DJANGO_SUPERUSER_USERNAME", "admin2")
-    monkeypatch.setenv("DJANGO_SUPERUSER_PASSWORD", "123")
+    monkeypatch.setenv("DJANGO_SUPERUSER_PASSWORD", "Unique-Bootstrap-9861")
     monkeypatch.setenv("DJANGO_SUPERUSER_EMPLOYEE_CODE", "EMP-ADMIN2")
     monkeypatch.setenv("DJANGO_SUPERUSER_EMAIL", "admin2@example.com")
 
@@ -284,13 +284,14 @@ def test_ensure_superuser_creates_and_updates_from_env(monkeypatch):
     assert user.email == "admin2@example.com"
     assert user.is_staff
     assert user.is_superuser
-    assert user.check_password("123")
+    assert user.check_password("Unique-Bootstrap-9861")
 
     monkeypatch.setenv("DJANGO_SUPERUSER_PASSWORD", "new-password")
     call_command("ensure_superuser")
 
     user.refresh_from_db()
-    assert user.check_password("new-password")
+    assert user.check_password("Unique-Bootstrap-9861")
+    assert not user.check_password("new-password")
 
 
 @pytest.mark.django_db
