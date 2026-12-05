@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Icon } from '../components/Icon'
 import { createBackendRecord, errorMessage, readBackendPayload, readBackendRecords, runBackendAction } from '../lib/api'
 import type { Row } from '../lib/data'
+import { configurePrint, type PrinterProfile, type DocumentOptions } from '../lib/posPrint'
 import { useApp } from '../state/AppContext'
 
 const val = (x: unknown) => String(x ?? '').trim()
@@ -180,11 +181,12 @@ type ProvisionalBill = {
 type CashReceipt = {receipt_number:string; check:string; business_date:string; currency:string; gross:string; net:string; tax:string; tendered:string; change:string; journal_status:string; notice:string; status?:string; reversal_enabled?:boolean; reversal?:Row|null; pax?:number|null; footer_note?:string}
 type TillSummary = {session:string; status:string; opening_float:string; cash_sales:string; cash_refunds?:string; cash_deposits?:string; expected_cash:string; counted_cash:string|null; variance:string|null; receipt_count:number; notice:string}
 
-function printCashReceipt(receipt: CashReceipt) {
+function printCashReceipt(receipt: CashReceipt,profile?:PrinterProfile) {
   const popup = window.open('', '_blank', 'width=480,height=650')
   if (!popup) throw new Error('Allow pop-ups to print the cash receipt.')
   popup.opener = null
   popup.document.title = 'Internal cash receipt'
+  configurePrint(popup.document,profile)
   const heading = popup.document.createElement('h2')
   heading.textContent = 'INTERNAL CASH RECEIPT'
   popup.document.body.append(heading)
@@ -198,11 +200,12 @@ function printCashReceipt(receipt: CashReceipt) {
   popup.focus(); popup.print()
 }
 
-function printProvisionalBill(bill: ProvisionalBill) {
+function printProvisionalBill(bill: ProvisionalBill,profile?:PrinterProfile) {
   const popup = window.open('', '_blank', 'width=540,height=700')
   if (!popup) throw new Error('Allow pop-ups to print the provisional bill.')
   popup.opener = null
   popup.document.title = 'Provisional bill'
+  configurePrint(popup.document,profile)
   const body = popup.document.body
   const heading = popup.document.createElement('h2')
   heading.textContent = 'PROVISIONAL BILL — NOT A RECEIPT'
@@ -230,6 +233,28 @@ function printProvisionalBill(bill: ProvisionalBill) {
   if(bill.footer_note){const footer=popup.document.createElement("p");footer.textContent=bill.footer_note;body.append(footer)}
   popup.focus()
   popup.print()
+}
+
+function printKitchenTicket(ticket:Row,profile?:PrinterProfile){
+  const popup=window.open('','_blank','width=480,height=650')
+  if(!popup)throw new Error('Allow pop-ups to print kitchen tickets.')
+  popup.opener=null
+  popup.document.title='Kitchen Order Ticket copy'
+  configurePrint(popup.document,profile)
+  const doc=popup.document
+  const h=doc.createElement('h2');h.textContent='KOT COPY — NOT A NEW ORDER';doc.body.append(h)
+  const lines=Array.isArray(ticket.lines)?ticket.lines as Row[]:[]
+  for(const content of [val(ticket.ticket_number),'Check: '+val(ticket.check_reference),'Table / room: '+val(ticket.table_reference),'Status at print: '+val(ticket.status),'Dispatched: '+val(ticket.created_at),'Operator: '+val(ticket.sent_by_name)]){
+    const p=doc.createElement('p');p.textContent=content;doc.body.append(p)
+  }
+  for(const line of lines){
+    const p=doc.createElement('p')
+    const cancellation=line.cancellation as Row|null|undefined
+    p.textContent=val(line.quantity)+' × '+val(line.item_name_snapshot)+(line.order_note?' — '+val(line.order_note):'')+(line.voided_at||ticket.status==='cancelled'?' — CANCELLED / DO NOT PREPARE':cancellation?.status==='pending'?' — CANCELLATION PENDING / HOLD':'')
+    doc.body.append(p)
+  }
+  const caution=doc.createElement('p');caution.textContent='Check live KDS status before preparation. Printing does not dispatch an order.';doc.body.append(caution)
+  popup.focus();popup.print()
 }
 
 export function BarPosWorkspace() {
@@ -288,8 +313,8 @@ export function BarPosWorkspace() {
   const [orderNote, setOrderNote] = useState('')
   const [pax,setPax]=useState('')
   const [adjustPax,setAdjustPax]=useState('')
-  const [documentOptions,setDocumentOptions]=useState<{footer_note:string;kot_notes:string[]}>({footer_note:'',kot_notes:[]})
-  useEffect(()=>{let active=true;setDocumentOptions({footer_note:'',kot_notes:[]});if(outlet)void readBackendPayload('hospitality-pos-checks/document-options?outlet='+encodeURIComponent(outlet)).then(result=>{if(active)setDocumentOptions(result as unknown as {footer_note:string;kot_notes:string[]})}).catch(()=>{if(active)setDocumentOptions({footer_note:'',kot_notes:[]})});return()=>{active=false}},[outlet])
+  const [documentOptions,setDocumentOptions]=useState<DocumentOptions>({footer_note:'',kot_notes:[]})
+  useEffect(()=>{let active=true;setDocumentOptions({footer_note:'',kot_notes:[]});if(outlet)void readBackendPayload('hospitality-pos-checks/document-options?outlet='+encodeURIComponent(outlet)).then(result=>{if(active)setDocumentOptions(result as unknown as DocumentOptions)}).catch(()=>{if(active)setDocumentOptions({footer_note:'',kot_notes:[]})});return()=>{active=false}},[outlet])
   const [busy, setBusy] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -444,6 +469,15 @@ export function BarPosWorkspace() {
       await load()
     } catch(e) {setError(errorMessage(e))}
     finally {setSaving(false)}
+  }
+  const printKotCopy=async(ticketId:string)=>{
+    if(!selectedCheck||saving||billBusy)return
+    // Open synchronously so a browser does not block the print window.
+    // Fetch is not required here: use the currently loaded ticket snapshot,
+    // visibly marked COPY, with timestamp/status and cancellation warnings.
+    const ticket=tickets.find(row=>val(row.id)===ticketId&&val(row.pos_check)===selectedCheck)
+    if(!ticket)return
+    try{printKitchenTicket(ticket,documentOptions.printers?.kot)}catch(e){setError(errorMessage(e))}
   }
   const sendKot = async () => {
     if (!selectedCheck) return
@@ -742,10 +776,11 @@ export function BarPosWorkspace() {
             <button className="hs-button hs-button-primary" disabled={!canAddLine || !selectedCheck || !selectedRecipe || saving || Boolean(roomOrder?.room_service_delivered_at) || Number(orderQuantity)<=0} type="submit">{saving?'Adding…':'Add draft order item'}</button>
           </form>
           {!!documentOptions.kot_notes.length&&<label>Preset KOT Notes<select value="" disabled={!canAddLine||!selectedCheck||saving} onChange={e=>{if(e.target.value)setOrderNote(e.target.value)}}><option value="">Choose preset note</option>{documentOptions.kot_notes.map(note=><option key={note} value={note}>{note}</option>)}</select></label>}
+          {documentOptions.printers&&<p className="hs-muted">Print profiles: KOT {documentOptions.printers.kot?.paper||"A4"} · Bill {documentOptions.printers.bill?.paper||"A4"} · Receipt {documentOptions.printers.receipt?.paper||"A4"}. Select the physical printer in the print dialog.</p>}
           <label>Kitchen order note (optional)<input maxLength={250} value={orderNote} disabled={!canAddLine || !selectedCheck || saving} onChange={e=>setOrderNote(e.target.value)} placeholder="e.g. no onions, well done, serve together"/></label>
           <div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Menu item</th><th>Qty</th><th>Kitchen note</th><th>Unit price</th><th>Line total</th><th>Status</th></tr></thead><tbody>{orderLines.map(line=>{const ticket=tickets.find(row=>val(row.id)===val(line.kitchen_ticket));const cancellation=line.cancellation as Row|null|undefined;return <tr key={val(line.id)}><td>{val(line.item_name_snapshot)}</td><td>{val(line.quantity)}</td><td>{val(line.order_note)||'—'}</td><td>{val(line.unit_price_snapshot)}</td><td>{val(line.line_total)}</td><td>{line.voided_at ? <span className="hs-pill">Voided — {val(line.void_reason)}</span> : ticket ? <><span className={`hs-pill hs-kot-${val(ticket.status)}`}>KOT · {val(ticket.status)}</span>{cancellation?.status==='pending'?<small>Awaiting chef review</small>:canAdjustBill&&['new','seen'].includes(val(ticket.status))&&<button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void requestKitchenCancellation(val(line.id))}>Delete Item(s)</button>}</> : canVoidLine ? <button className="hs-button" disabled={saving} type="button" onClick={() => void voidLine(val(line.id))}>Void</button> : <span className="hs-pill">Draft</span>}</td></tr>})}</tbody></table></div>
           <strong className="hs-order-total">Menu subtotal: {orderLines.filter(row=>!row.voided_at).reduce((sum,row)=>sum+Number(row.line_total||0),0).toLocaleString('en-UG',{maximumFractionDigits:2})}</strong>
-          <div className="hs-inline-actions"><button type="button" className="hs-button hs-button-primary" disabled={!canSendKot || !selectedCheck || saving || !orderLines.some(row=>!row.voided_at&&!row.kitchen_ticket)} onClick={() => void sendKot()}><Icon name="restaurant" size={16}/> Send KOT to kitchen</button>{tickets.map(ticket=><span key={val(ticket.id)} className={`hs-pill hs-kot-${val(ticket.status)}`}>{val(ticket.ticket_number)} · {val(ticket.status)}</span>)}</div>
+          <div className="hs-inline-actions"><button type="button" className="hs-button hs-button-primary" disabled={!canSendKot || !selectedCheck || saving || !orderLines.some(row=>!row.voided_at&&!row.kitchen_ticket)} onClick={() => void sendKot()}><Icon name="restaurant" size={16}/> Send KOT to kitchen</button>{tickets.map(ticket=><span key={val(ticket.id)}><span className={`hs-pill hs-kot-${val(ticket.status)}`}>{val(ticket.ticket_number)} · {val(ticket.status)}</span><button className="hs-button" type="button" disabled={saving||billBusy} onClick={()=>void printKotCopy(val(ticket.id))}>Print KOT copy</button></span>)}</div>
         </div>
         <div className="hs-panel-head hs-panel-divider"><h2>Bill and settlement review</h2><span>Provisional · no payment posting</span></div>
         <div className="hs-panel-body">
@@ -761,7 +796,7 @@ export function BarPosWorkspace() {
             {visibleBill.extra_charge?.label&&<p>Extra Charge: {visibleBill.extra_charge.label} · UGX {visibleBill.extra_charge.amount} (tax included: {visibleBill.extra_charge.tax})</p>}
             <strong className="hs-order-total">{visibleBill.currency} {visibleBill.draft_total}</strong>
             <p>Snapshot: {new Date(visibleBill.as_of).toLocaleString('en-UG')}</p>
-            <button type="button" className="hs-button" disabled={saving || billBusy || !visibleBill.active_line_count} onClick={() => {try {printProvisionalBill(visibleBill)} catch(e){setBillError(errorMessage(e))}}}>Print provisional bill</button>
+            <button type="button" className="hs-button" disabled={saving || billBusy || !visibleBill.active_line_count} onClick={() => {try {printProvisionalBill(visibleBill,documentOptions.printers?.bill)} catch(e){setBillError(errorMessage(e))}}}>Print provisional bill</button>
             {canOpenSession && <p>{visibleBill.cashier_session_open ? 'Your till is open for this outlet.' : 'No open till for this outlet.'}</p>}
             <div className="hs-inline-actions" aria-label="Planned settlement methods">{visibleBill.methods.map(method=><button key={method.code} type="button" className="hs-button" disabled title="Financial posting is not enabled">{method.label}</button>)}</div>
             <Notice message={visibleBill.notice} kind="info"/>
@@ -811,7 +846,7 @@ export function BarPosWorkspace() {
         {accountRecord && val(accountRecord.check)===selectedCheck && <div className="hs-panel-body"><h3>Recorded account charge</h3><p>{val(accountRecord.reference)} · {val(accountRecord.method)} · UGX {val(accountRecord.gross)}</p><Notice message={val(accountRecord.notice)} kind="info"/></div>}
         {receipt && receipt.check===selectedCheck && <div className="hs-panel-body">
           <h3>Recorded cash receipt</h3><p>{receipt.receipt_number}</p><p>Total: UGX {receipt.gross} · Change: UGX {receipt.change}</p><p>Finance journal: {receipt.journal_status}</p>
-          <button type="button" className="hs-button" onClick={()=>{try{printCashReceipt(receipt)}catch(e){setBillError(errorMessage(e))}}}>Print internal cash receipt</button>
+          <button type="button" className="hs-button" onClick={()=>{try{printCashReceipt(receipt,documentOptions.printers?.receipt)}catch(e){setBillError(errorMessage(e))}}}>Print internal cash receipt</button>
           {receipt.reversal&&<div><h4>Returns / Reversed Sale</h4><p>{val(receipt.reversal.reference)} · {val(receipt.reversal.status)} · UGX {val(receipt.reversal.amount)}</p><Notice message={val(receipt.reversal.notice)} kind="info"/>{receipt.reversal.status==='approved'&&receipt.reversal_enabled&&<button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void cashReversalAction('record-cash-refund')}>Record approved physical refund</button>}</div>}
           {!receipt.reversal&&receipt.reversal_enabled&&receipt.journal_status==='posted'&&<button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void cashReversalAction('request-cash-reversal')}>Returns / Reversed Sale — request full refund</button>}
           <Notice message={receipt.notice} kind="info"/>
