@@ -1,5 +1,5 @@
 import OverviewAnalytics from '../components/OverviewAnalytics'
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Icon } from '../components/Icon'
 import { createBackendRecord, errorMessage, readBackendPayload, readBackendRecords, runBackendAction } from '../lib/api'
 import type { Row } from '../lib/data'
@@ -289,6 +289,10 @@ export function BarPosWorkspace() {
   const [selectedRecipe, setSelectedRecipe] = useState('')
   const [menuSearch, setMenuSearch] = useState('')
   const [menuCategory,setMenuCategory]=useState('')
+  const [menuRevision,setMenuRevision]=useState(0)
+  const [customOrder,setCustomOrder]=useState(false)
+  const addLock=useRef(false)
+  const pendingAdd=useRef<{key:string;reference:string}|null>(null)
   const [billPreview, setBillPreview] = useState<ProvisionalBill | null>(null)
   const [billBusy, setBillBusy] = useState(false)
   const [billError, setBillError] = useState('')
@@ -383,7 +387,7 @@ export function BarPosWorkspace() {
       } catch(e) {if(active) {setMenu([]);setError(errorMessage(e))}}
     })()
     return () => {active=false}
-  },[outlet])
+  },[outlet,menuRevision])
   useEffect(() => {
     setLoadedCheck('');setOrderLines([]);setTickets([])
     if (!selectedCheck) return
@@ -437,20 +441,45 @@ export function BarPosWorkspace() {
     catch(e){setError(errorMessage(e))}
     finally{setSaving(false)}
   }
-  const addOrderLine = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!canAddLine || !selectedCheck || loadedCheck!==selectedCheck || loadedOutlet!==outlet || !selectedRecipe || !menu.some(row=>val(row.id)===selectedRecipe) || saving || billBusy) return
+  const addOrderLine = async (recipeId:string,quantity:string,note:string) => {
+    if (!canOrder || !selectedCheck || loadedCheck!==selectedCheck || loadedOutlet!==outlet || addLock.current) return
+    const product=menu.find(row=>val(row.id)===recipeId)
+    if(!product||!Number.isFinite(Number(quantity))||Number(quantity)<=0)return
+    // Reuse the request reference when retrying the same uncertain write.
+    const key=JSON.stringify([selectedCheck,recipeId,quantity,note.trim(),val(product.price)])
+    if(pendingAdd.current&&pendingAdd.current.key!==key){
+      setError('Previous addition was not confirmed. Retry the same item or use Refresh to reconcile the order before adding a different item.')
+      return
+    }
+    const reference=pendingAdd.current?.reference||generateRef('LINE')
+    pendingAdd.current={key,reference}
+    addLock.current=true
     setSaving(true);setError('');setSuccess('')
     try {
       const row = await runBackendAction('hospitality-pos-checks', selectedCheck, 'add-line', {
-        recipe:selectedRecipe, quantity:orderQuantity, order_note:orderNote.trim(), client_reference:generateRef('LINE'), expected_price:val(menu.find(row=>val(row.id)===selectedRecipe)?.price),
+        recipe:recipeId, quantity, order_note:note.trim(), client_reference:reference, expected_price:val(product.price),
       })
+      pendingAdd.current=null
+      setBillPreview(null);setPreflight(null)
       setSuccess(val(row.item_name_snapshot) + ' added as a draft line. No payment or stock deduction was posted.')
-      setOrderQuantity('1');setOrderNote('')
+      setOrderQuantity('1');setOrderNote('');setSelectedRecipe('')
       const rows = await readBackendPayload('hospitality-pos-checks/' + encodeURIComponent(selectedCheck) + '/lines') as unknown as Row[]
       setOrderLines(rows)
     }catch(e){setError(errorMessage(e))}
-    finally {setSaving(false)}
+    finally {addLock.current=false;setSaving(false)}
+  }
+  const refreshSelling=async()=>{
+    if(addLock.current||saving||billBusy)return
+    await load()
+    if(selectedCheck&&loadedCheck===selectedCheck){
+      try{
+        const rows=await readBackendPayload('hospitality-pos-checks/'+encodeURIComponent(selectedCheck)+'/lines') as unknown as Row[]
+        setOrderLines(rows)
+        // The operator can inspect the refreshed order before starting a new request.
+        pendingAdd.current=null
+      }catch(e){setError(errorMessage(e))}
+    }else if(!selectedCheck)pendingAdd.current=null
+    setMenuRevision(n=>n+1)
   }
   const voidLine = async (lineId: string) => {
     if (!selectedCheck || !canVoidLine) return
@@ -738,7 +767,7 @@ export function BarPosWorkspace() {
   const navigateBill=(pane:'bill'|'settle'|'options')=>{setPosPane(pane);if(currentCheck?.status==='open'&&readyCheck)void previewBill()}
   return <div className="hs-workspace hs-selling-workspace">
     <PageHeader eyebrow="Food & beverage · Point of sale" title="Selling Interface"
-      subtitle="Select a table or open tab, add menu items, dispatch to the kitchen and review the bill." refresh={() => void load()} busy={busy || saving || billBusy}/>
+      subtitle="Select a table, tap menu items and review the order." refresh={() => void refreshSelling()} busy={busy || saving || billBusy}/>
     <Notice message={error}/><Notice message={success} kind="success"/><Notice message={billError}/>
     <section className="hs-panel hs-selling-top">
       <div className="hs-selling-context">          <label>Assigned outlet<select value={outlet} disabled={busy || saving || billBusy || !outlets.length} onChange={e => {setOutlet(e.target.value);setPosPane('tabs');setLoadedOutlet('');setLoadedCheck('');setSelectedCheck('');setSelectedTable('');setTableRef('');setPosReservation('');setSelectedRecipe('');setMenuSearch('')}}><option value="">Choose an outlet</option>{outlets.map(r => <option key={val(r.id)} value={val(r.id)}>{val(r.name)}</option>)}</select></label>
@@ -800,10 +829,13 @@ export function BarPosWorkspace() {
       {!readyCheck&&<Notice message={selectedCheck?'Loading current order…':'Open or select an order in TABS first.'} kind="info"/>}
       <div className="hs-selling-grid">
         <section className="hs-panel"><div className="hs-panel-head"><h2>Published menu</h2><span>{menuResults.length} items</span></div><div className="hs-panel-body">
-          <form className="hs-selling-menu-form" onSubmit={e => void addOrderLine(e)}>
+          <form className="hs-selling-menu-form" onSubmit={e=>{e.preventDefault();if(customOrder&&selectedRecipe)void addOrderLine(selectedRecipe,orderQuantity,orderNote)}}>
             <label>Find menu item<input value={menuSearch} onChange={e => {setMenuSearch(e.target.value);setSelectedRecipe('')}} placeholder="Search published menu" disabled={!canOrder}/></label>
-            {menuCategories.length>0&&<label>Menu category<select value={menuCategory} disabled={!canOrder} onChange={e=>{setMenuCategory(e.target.value);setSelectedRecipe('')}}><option value="">All categories</option>{menuCategories.map(category=><option key={category}>{category}</option>)}</select></label>}
-            <div className="hs-selling-products" aria-label="Published menu items">{menuResults.map(row=><button type="button" className="hs-selling-product" key={val(row.id)} aria-pressed={selectedRecipe===val(row.id)} disabled={!canOrder} onClick={()=>setSelectedRecipe(val(row.id))}><strong>{val(row.name)}</strong><span>UGX {val(row.price)}</span></button>)}{!menuResults.length&&<p className="hs-empty">{loadedOutlet===outlet?'No matching published menu items.':'Choose an outlet or load its menu.'}</p>}</div>
+            {menuCategories.length>0&&<div className="hs-category-pills" aria-label="Menu categories">{['',...menuCategories].map(category=><button key={category||'all'} type="button" aria-pressed={menuCategory===category} disabled={saving||billBusy} onClick={()=>{setMenuCategory(category);setSelectedRecipe('')}}>{category||'All'}</button>)}</div>}
+            <label className="hs-custom-order-toggle"><input type="checkbox" checked={customOrder} disabled={saving||billBusy} onChange={e=>{setCustomOrder(e.target.checked);setSelectedRecipe('');setOrderQuantity('1');setOrderNote('')}}/> Custom quantity / kitchen note</label>
+            <div className="hs-selling-products" aria-label="Published menu items">{menuResults.map(row=><button type="button" className="hs-selling-product" key={val(row.id)} aria-pressed={customOrder&&selectedRecipe===val(row.id)} disabled={!canOrder} onClick={()=>{if(customOrder)setSelectedRecipe(val(row.id));else void addOrderLine(val(row.id),'1','')}}><span className="hs-product-icon"><Icon name={/drink|beer|wine|cocktail|juice|coffee|beverage/i.test(val(row.category))?'local_bar':'restaurant_menu'} size={24}/></span><strong>{val(row.name)}</strong><span className="hs-product-price">{Number(row.price).toLocaleString('en-UG',{maximumFractionDigits:2})} UGX</span></button>)}{!menuResults.length&&<p className="hs-empty">{loadedOutlet===outlet?'No matching published menu items.':'Choose an outlet or load its menu.'}</p>}</div>
+            {!customOrder&&<p className="hs-selling-choice">Tap a menu item to add one serving. Use custom quantity for other amounts or kitchen notes.</p>}
+            {customOrder&&<div className="hs-custom-order-fields">
             <p className="hs-selling-choice">{selectedRecipe?'Selected: '+val(menu.find(row=>val(row.id)===selectedRecipe)?.name):'Select an item to add to the order.'}</p>
             <label>Quantity<input type="number" step="0.0001" min="0.0001" value={orderQuantity} onChange={e=>setOrderQuantity(e.target.value)} disabled={!canOrder}/></label>
 
@@ -811,16 +843,17 @@ export function BarPosWorkspace() {
           {documentOptions.printers&&<p className="hs-muted">Print profiles: KOT {documentOptions.printers.kot?.paper||"A4"} · Bill {documentOptions.printers.bill?.paper||"A4"} · Receipt {documentOptions.printers.receipt?.paper||"A4"}. Select the physical printer in the print dialog.</p>}
           <label>Kitchen order note (optional)<input maxLength={250} value={orderNote} disabled={!canOrder} onChange={e=>setOrderNote(e.target.value)} placeholder="e.g. no onions, well done, serve together"/></label>
             <button className="hs-button hs-button-primary" disabled={!canOrder || !selectedRecipe || Number(orderQuantity)<=0} type="submit">{saving?'Adding…':'Add draft order item'}</button>
+            </div>}
           </form>
         </div></section>
-        <section className="hs-panel">
+        <section className="hs-panel hs-current-order">
         <div className="hs-panel-head hs-panel-divider"><h2>Current Order</h2><span>Menu items and kitchen status</span></div>
         <div className="hs-panel-body">
 
           {roomOrder&&<div className="hs-panel-body"><h3>Room Service · {val(roomOrder.table_reference)}</h3><p>{roomOrder.room_service_delivered_at?`Delivered ${val(roomOrder.room_service_delivered_at).replace("T"," ").slice(0,16)}`:"Awaiting delivery"}</p><button className="hs-button" type="button" disabled={saving} onClick={()=>void refreshRoomOrder()}>Refresh KOT progress</button>{!roomOrder.room_service_delivered_at&&canCreate&&roomOrder.status==="open"&&<button className="hs-button hs-button-primary" type="button" disabled={saving} onClick={()=>void deliverRoomService()}>Confirm room delivery</button>}</div>}
-          <div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Menu item</th><th>Qty</th><th>Kitchen note</th><th>Unit price</th><th>Line total</th><th>Status</th></tr></thead><tbody>{(readyCheck?orderLines:[]).map(line=>{const ticket=tickets.find(row=>val(row.id)===val(line.kitchen_ticket));const cancellation=line.cancellation as Row|null|undefined;return <tr key={val(line.id)}><td>{val(line.item_name_snapshot)}</td><td>{val(line.quantity)}</td><td>{val(line.order_note)||'—'}</td><td>{val(line.unit_price_snapshot)}</td><td>{val(line.line_total)}</td><td>{line.voided_at ? <span className="hs-pill">Voided — {val(line.void_reason)}</span> : ticket ? <><span className={`hs-pill hs-kot-${val(ticket.status)}`}>KOT · {val(ticket.status)}</span>{cancellation?.status==='pending'?<small>Awaiting chef review</small>:canAdjustBill&&['new','seen'].includes(val(ticket.status))&&<button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void requestKitchenCancellation(val(line.id))}>Delete Item(s)</button>}</> : canVoidLine ? <button className="hs-button" disabled={saving} type="button" onClick={() => void voidLine(val(line.id))}>Void</button> : <span className="hs-pill">Draft</span>}</td></tr>})}</tbody></table></div>
-          <strong className="hs-order-total">Menu subtotal: {(readyCheck?orderLines:[]).filter(row=>!row.voided_at).reduce((sum,row)=>sum+Number(row.line_total||0),0).toLocaleString('en-UG',{maximumFractionDigits:2})}</strong>
-          <div className="hs-inline-actions"><button type="button" className="hs-button hs-button-primary" disabled={!canDispatch} onClick={() => void sendKot()}><Icon name="restaurant" size={16}/> Send KOT to kitchen</button>{(readyCheck?tickets:[]).map(ticket=><span key={val(ticket.id)}><span className={`hs-pill hs-kot-${val(ticket.status)}`}>{val(ticket.ticket_number)} · {val(ticket.status)}</span><button className="hs-button" type="button" disabled={saving||billBusy} onClick={()=>void printKotCopy(val(ticket.id))}>Print KOT copy</button></span>)}</div>
+          <div className="hs-order-list" aria-label="Current order lines">{(readyCheck?orderLines:[]).map(line=>{const ticket=tickets.find(row=>val(row.id)===val(line.kitchen_ticket));const cancellation=line.cancellation as Row|null|undefined;return <article className={'hs-order-item'+(line.voided_at?' is-voided':'')} key={val(line.id)}><div className="hs-order-line-main"><strong>{val(line.quantity)} × {val(line.item_name_snapshot)}</strong><b>{Number(line.line_total||0).toLocaleString('en-UG',{maximumFractionDigits:2})}</b></div><div className="hs-order-line-meta"><span>UGX {val(line.unit_price_snapshot)} / serving{line.order_note?' · '+val(line.order_note):''}</span>{line.voided_at ? <span className="hs-pill">Voided — {val(line.void_reason)}</span> : ticket ? <><span className={`hs-pill hs-kot-${val(ticket.status)}`}>KOT · {val(ticket.status)}</span>{cancellation?.status==='pending'?<small>Awaiting chef review</small>:canAdjustBill&&['new','seen'].includes(val(ticket.status))&&<button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void requestKitchenCancellation(val(line.id))}>Delete Item(s)</button>}</> : canVoidLine ? <button className="hs-button" disabled={saving} type="button" onClick={() => void voidLine(val(line.id))}>Void</button> : <span className="hs-pill">Draft</span>}</div></article>})}{readyCheck&&!orderLines.length&&<p className="hs-empty">No items yet. Select a product to begin.</p>}</div>
+          <strong className="hs-order-total hs-menu-subtotal"><span>{currentCheck?val(currentCheck.table_reference)||'Walk-in':'No check selected'}</span>Menu subtotal: {(readyCheck?orderLines:[]).filter(row=>!row.voided_at).reduce((sum,row)=>sum+Number(row.line_total||0),0).toLocaleString('en-UG',{maximumFractionDigits:2})} UGX<small>Review bill for discounts and extra charges</small></strong>
+          <div className="hs-inline-actions"><button type="button" className="hs-button hs-button-primary" disabled={!canDispatch} onClick={() => void sendKot()}><Icon name="restaurant" size={16}/> Send KOT to kitchen</button><button type="button" className="hs-button" disabled={!readyCheck||currentCheck?.status!=='open'||saving||billBusy} onClick={()=>navigateBill('bill')}>Review / Print Bill</button>{(readyCheck?tickets:[]).map(ticket=><span key={val(ticket.id)}><span className={`hs-pill hs-kot-${val(ticket.status)}`}>{val(ticket.ticket_number)} · {val(ticket.status)}</span><button className="hs-button" type="button" disabled={saving||billBusy} onClick={()=>void printKotCopy(val(ticket.id))}>Print KOT copy</button></span>)}</div>
         </div>
 
         </section>

@@ -26,3 +26,6 @@ Source: screens.zip, photographs dated 2026-12-01. 25 photos including two dupli
 | 11.22.03 | KOT progress: New, Seen, Processing, Ready; refresh/view details | KDS progression; presentation parity review pending |
 
 Tafiti design choices: property/outlet isolation, independent finance approval, explicit tax policy, stale-bill checks, idempotency, immutable evidence, gated pilots and independent chef acknowledgement. Not confirmed vendor features. Client approval required for actual policy. Final integration: back$front.
+
+## Touch-first POS design update
+User reference dated 2026-12-05: ivory/sage menu workspace, gold active navigation, compact product cards and a sticky current-order summary. Shared BarPosWorkspace for Bartender, Waiter, Cashier and Bar Supervisor; existing permission guards remain. Dynamic category pills and price-snapshot one-tap additions, custom quantity and KOT notes preserved. New line additions remain protected; pending request references reused for identical retries, and refresh reconciles the current order. Existing order quantity modification remains subject to supervisor workflow; no new permissions or backend mutations introduced. Print Bill opens server-validated bill review. Actual browser visual verification pending. Reference branding and sample data not copied.

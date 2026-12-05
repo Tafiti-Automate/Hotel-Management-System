@@ -133,3 +133,46 @@ html[data-theme="dark"] .hs-selling-workspace{--pos-focus:var(--pos-gold)}
 
 /* Dedicated points-of-sale administration. */
 .hs-pos-management .hs-menu-heading{background:#1E2422;color:#fff;padding:16px;border-bottom:3px solid #D4A853}.hs-menu-heading h1{color:#D4A853;margin:0}.hs-menu-heading p{margin:6px 0 0}.hs-menu-controls{display:flex;flex-wrap:wrap;align-items:end;gap:12px}.hs-menu-controls label{flex:1 1 190px}.hs-menu-controls .hs-button-primary{background:#2F6B58;color:#fff}.hs-menu-controls a{text-decoration:none}.hs-menu-cost{flex:1 1 100%;padding:12px;border:1px solid var(--border);border-radius:8px}.hs-menu-error{color:#b43b3b}.hs-pos-management .hs-table-wrap{overflow:auto}.hs-pos-management .hs-table td{white-space:nowrap}
+
+/* Touch-first hospitality POS reference: only the four shared operating roles. */
+.hs-selling-workspace .hs-heading{padding-block:2px}
+.hs-selling-workspace .hs-heading h1{font-size:20px;margin-block:3px}
+.hs-selling-workspace .hs-heading p{font-size:12px;margin:0}
+.hs-selling-workspace .hs-selling-context{padding:8px 12px;gap:10px}
+.hs-selling-workspace .hs-selling-actions{gap:3px;padding:0 8px}
+.hs-selling-workspace .hs-selling-actions button{min-height:46px;border-radius:0;letter-spacing:0}
+.hs-selling-workspace .hs-selling-actions button span{display:none}
+html:not([data-theme="dark"]) .hs-selling-workspace{--surface-2:#F5F4EF;--border:#D8D9D2}
+html:not([data-theme="dark"]) .hs-selling-workspace .hs-selling-actions{background:#F5F4EF;border-color:#D8D9D2}
+html:not([data-theme="dark"]) .hs-selling-workspace .hs-selling-actions button{background:transparent;color:#142E25}
+html:not([data-theme="dark"]) .hs-selling-workspace .hs-selling-actions button[aria-pressed=true]{background:transparent;color:#806323;box-shadow:inset 0 -3px 0 #B89B58}
+html:not([data-theme="dark"]) .hs-selling-workspace .hs-selling-actions button:hover:not(:disabled){background:#E0EBE5}
+.hs-selling-workspace .hs-selling-grid{grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);align-items:start;gap:12px}
+.hs-selling-workspace .hs-selling-products{grid-template-columns:repeat(4,minmax(0,1fr));max-height:none;overflow:visible;gap:9px}
+.hs-selling-workspace .hs-selling-product{min-height:138px;justify-content:flex-start;gap:8px;padding:12px}
+.hs-selling-workspace .hs-selling-product strong{font-size:14px;line-height:1.35;font-weight:600;flex:1}
+.hs-selling-workspace .hs-product-icon{display:flex;align-items:center;justify-content:center;border-radius:8px;background:#E0EBE5;color:#205C49;width:42px;height:42px}
+.hs-selling-workspace .hs-selling-product .hs-product-price{color:var(--text);font-size:14px;font-weight:800;font-variant-numeric:tabular-nums}
+.hs-selling-workspace .hs-category-pills{display:flex;flex-wrap:wrap;gap:7px}
+.hs-selling-workspace .hs-category-pills button{background:var(--surface);border:1px solid var(--border);border-radius:999px;color:var(--text);padding:8px 13px;font:inherit;font-size:12px;min-height:38px;cursor:pointer}
+.hs-selling-workspace .hs-category-pills button[aria-pressed=true]{background:var(--pos-emerald);border-color:var(--pos-emerald);color:white}
+.hs-selling-workspace .hs-category-pills button:focus-visible{outline:2px solid var(--pos-focus);outline-offset:2px}
+.hs-selling-workspace .hs-custom-order-toggle{display:flex;align-items:center;gap:8px;flex-direction:row;font-size:12px}
+.hs-selling-workspace .hs-custom-order-toggle input{width:auto;min-height:0}
+.hs-selling-workspace .hs-custom-order-fields{display:grid;gap:9px}
+.hs-selling-workspace .hs-current-order{position:sticky;top:12px;min-width:0}
+.hs-selling-workspace .hs-current-order>.hs-panel-body{display:flex;flex-direction:column;gap:10px}
+.hs-selling-workspace .hs-order-list{min-height:160px;max-height: min(48vh,520px);overflow:auto}
+.hs-selling-workspace .hs-order-item{padding:12px 0;border-bottom:1px solid var(--border)}
+.hs-selling-workspace .hs-order-item.is-voided .hs-order-line-main{text-decoration:line-through;opacity:.65}
+.hs-selling-workspace .hs-order-line-main{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;font-size:14px}
+.hs-selling-workspace .hs-order-line-main strong{min-width:0;overflow-wrap:anywhere}
+.hs-selling-workspace .hs-order-line-main b{white-space:nowrap;font-variant-numeric:tabular-nums}
+.hs-selling-workspace .hs-order-line-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:11px;color:var(--text-muted);margin-top:5px;overflow-wrap:anywhere}
+.hs-selling-workspace .hs-menu-subtotal{display:flex;flex-direction:column;gap:4px;text-align:center;border:1px solid #B89B58}
+.hs-selling-workspace .hs-menu-subtotal span,.hs-selling-workspace .hs-menu-subtotal small{font-size:11px;font-weight:500}
+html:not([data-theme="dark"]) .hs-selling-workspace .hs-menu-subtotal{background:#F6EBD4;color:#342914}
+.hs-selling-workspace .hs-current-order .hs-inline-actions{flex-wrap:wrap}
+@media(max-width:1250px){.hs-selling-workspace .hs-selling-products{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1000px){.hs-selling-workspace .hs-selling-products{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.hs-selling-workspace .hs-selling-grid{grid-template-columns:minmax(0,1fr)}.hs-selling-workspace .hs-current-order{position:static}.hs-selling-workspace .hs-order-list{max-height:360px}.hs-selling-workspace .hs-selling-product{min-height:120px}}

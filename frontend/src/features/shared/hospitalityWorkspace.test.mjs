@@ -62,3 +62,13 @@ test('POS hospitality palette is scoped, preserves dark surfaces and uses gold f
  assert.ok(selling.includes('.hs-selling-workspace .hs-order-total{background:var(--pos-espresso)'))
  assert.ok(!/#(?:142e52|203d61|315d96|a4c7fa|3568a1|78a7ed)/i.test(selling))
 })
+
+
+test('touch-first POS keeps role-gated order writes, category pills and compact order layout',()=>{
+ const screen=read('screens/HospitalityWorkspaces.tsx');const style=read('hospitality-workspaces.css');const access=read('lib/access.ts')
+ assert.ok(access.includes("'bar-pos': ['bartender', 'waiter', 'bar supervisor', 'cashier']"))
+ assert.ok(screen.includes('hs-category-pills'));assert.ok(screen.includes('hs-current-order'));assert.ok(screen.includes('hs-order-list'))
+ assert.ok(screen.includes("void addOrderLine(val(row.id),'1','')"));assert.ok(screen.includes('addLock.current'));assert.ok(screen.includes('expected_price:val(product.price)'))
+ assert.ok(screen.includes('pendingAdd.current?.reference'));assert.ok(screen.includes('Review / Print Bill'));assert.ok(screen.includes('Custom quantity / kitchen note'))
+ assert.ok(style.includes('.hs-selling-workspace .hs-current-order{position:sticky'));assert.ok(style.includes('repeat(4,minmax(0,1fr))'))
+})
