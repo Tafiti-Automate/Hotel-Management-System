@@ -98,19 +98,20 @@ def test_hr_cannot_edit_other_hotel_or_create_staff_there(hr_security):
     wrong_hotel = ctx["hr_client"].post(endpoint, {
         "first_name": "Cross", "last_name": "Hotel",
         "department": str(ctx["dept"].pk), "branch": str(ctx["outsider"].pk),
-        "designation": "Test", "password": "temporary-pass-123",
+        "designation": "Test",
     }, format="json")
     assert wrong_hotel.status_code == 403, wrong_hotel.data
     assert not get_user_model().objects.filter(first_name="Cross", last_name="Hotel").exists()
     new_local = ctx["hr_client"].post(endpoint, {
         "first_name": "New", "last_name": "Colleague",
         "department": str(ctx["dept"].pk), "branch": str(ctx["sibling"].pk),
-        "designation": "Room Attendant", "password": "temporary-pass-123",
+        "designation": "Room Attendant",
     }, format="json")
     assert new_local.status_code == 201, new_local.data
     saved = Employee.objects.get(pk=new_local.data["id"])
     assert saved.branch_id == ctx["sibling"].pk
     assert not saved.user.groups.exists()
+    assert not saved.user.is_active and not saved.user.has_usable_password()
     assert saved.user.employee_code.startswith("EMP-")
 
 
@@ -122,7 +123,7 @@ def test_hr_cannot_assign_roles_reset_password_or_change_account_ids(hr_security
     role_creation = ctx["hr_client"].post(endpoint, {
         "first_name": "Fake", "last_name": "Finance",
         "department": str(ctx["dept"].pk), "branch": str(ctx["home"].pk),
-        "designation": "Finance Manager", "password": "temporary-pass-123",
+        "designation": "Finance Manager",
         "role": finance_role.pk,
     }, format="json")
     assert role_creation.status_code == 400, role_creation.data
@@ -145,7 +146,7 @@ def test_hr_cannot_assign_roles_reset_password_or_change_account_ids(hr_security
     custom_id = ctx["hr_client"].post(endpoint, {
         "first_name": "Privileged", "last_name": "Identity",
         "department": str(ctx["dept"].pk), "branch": str(ctx["home"].pk),
-        "designation": "Staff", "password": "temporary-pass-123",
+        "designation": "Staff",
         "employee_code": "SYS-ATTEMPT",
     }, format="json")
     assert custom_id.status_code == 400, custom_id.data
@@ -155,9 +156,8 @@ def test_hr_cannot_assign_roles_reset_password_or_change_account_ids(hr_security
 def test_it_can_assign_role_and_reset_credentials_hr_cannot_deactivate_finance(hr_security):
     ctx = hr_security
     endpoint = "/api/v1/employees/"
-    local_id = str(ctx["local_employee"].pk)
     role = Group.objects.get(name="Department Supervisor")
-    changed = ctx["admin_client"].patch(endpoint + local_id + "/", {
+    changed = ctx["admin_client"].patch("/api/v1/users/" + str(ctx["local"].pk) + "/", {
         "role": role.pk, "password": "admin-reset-pass-123",
     }, format="json")
     assert changed.status_code == 200, changed.data

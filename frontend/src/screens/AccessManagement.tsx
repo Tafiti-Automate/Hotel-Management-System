@@ -12,7 +12,7 @@ import { normalizeUgandaPhone, UGANDA_PHONE_HINT } from '../lib/ugandaPhone'
 type Tab = 'accounts' | 'roles'
 type AccountDraft = Partial<AccountRecord> & { password?: string; role?: string }
 
-const emptyAccount: AccountDraft = { username: '', first_name: '', last_name: '', email: '', employee_code: '', phone: '', account_type: 'system', role: '', password: '', is_active: true, is_staff: true }
+const emptyAccount: AccountDraft = { username: '', first_name: '', last_name: '', email: '', employee_code: '', phone: '', account_type: 'system', role: '', password: '', is_active: false, is_staff: false }
 
 export default function AccessManagement() {
   const app = useApp()
@@ -53,6 +53,8 @@ export default function AccessManagement() {
     setSaving(true)
     try {
       const payload = { ...accountDraft }
+      if(payload.linked_employee){delete payload.first_name;delete payload.last_name}
+      delete payload.employee_code
       try { payload.phone = normalizeUgandaPhone(payload.phone) }
       catch { throw new Error(UGANDA_PHONE_HINT) }
       if (!payload.password) delete payload.password
@@ -62,6 +64,7 @@ export default function AccessManagement() {
     finally { setSaving(false) }
   }
   const toggleAccount = async (account: AccountRecord) => {
+    if(!window.confirm(account.is_active?'Suspend this login and revoke its token?':'Enable this account with its assigned role?'))return
     try {
       await saveAccount(account.id, { is_active: !account.is_active })
       await load(); app.showToast(account.is_active ? 'Account suspended' : 'Account activated')
@@ -85,7 +88,7 @@ export default function AccessManagement() {
     <div className="access-stats">
       <Stat icon="group" label="Total accounts" value={accounts.length} note={`${activeCount} currently active`} />
       <Stat icon="verified_user" label="Workflow roles" value={roles.length} note="Configured access profiles" />
-      <Stat icon="shield_person" label="Administrators" value={accounts.filter((account) => account.role_name === 'System Administrator').length} note="Full system access" />
+      <Stat icon="shield_person" label="Administrators" value={accounts.filter((account) => account.role_name === 'System Administrator').length} note="Technical administration" />
     </div>
 
     <section className="access-card">
@@ -106,7 +109,7 @@ export default function AccessManagement() {
           <span><code>{account.employee_code || '—'}</code><small style={{ display: 'block', marginTop: 3, color: 'var(--text-faint)' }}>{account.linked_employee ? account.linked_employee.department : 'System account'}</small></span>
           <span className="access-role"><Icon name="shield" size={15} />{account.role_name}</span>
           <span className="muted">{account.last_login ? new Date(account.last_login).toLocaleDateString() : 'Never'}</span>
-          <span className={`access-status ${account.is_active ? 'active' : 'inactive'}`}>{account.is_active ? 'Active' : 'Suspended'}</span>
+          <span className={`access-status ${account.is_active ? 'active' : 'inactive'}`}>{account.is_active ? 'Active' : account.password_configured===false ? 'Not provisioned' : 'Suspended'}</span>
           <div className="access-row-actions"><button title="Edit account" onClick={(event) => { event.stopPropagation(); editAccount(account) }}><Icon name="edit" size={17} /></button><button title={account.is_active ? 'Suspend account' : 'Activate account'} onClick={(event) => { event.stopPropagation(); void toggleAccount(account) }}><Icon name={account.is_active ? 'block' : 'check_circle'} size={17} /></button></div>
         </div>)}
         {!visibleAccounts.length && <div className="access-empty">No user accounts match your search.</div>}
@@ -125,10 +128,10 @@ export default function AccessManagement() {
 
     {selectedAccessRecord && <RecordDetailDrawer title={selectedAccessRecord.title} subtitle={selectedAccessRecord.subtitle} record={selectedAccessRecord.record} onClose={() => setSelectedAccessRecord(null)} />}
 
-    {accountDraft && <Modal title={accountDraft.id ? 'Edit account' : 'Add system account'} subtitle={accountDraft.id ? 'Sign-in status and role assignment' : 'Create an account and assign the required access role'} onClose={() => setAccountDraft(null)}>
+    {accountDraft && <Modal title={accountDraft.id ? 'Edit account' : 'Add system account'} subtitle={accountDraft.id ? 'Sign-in status and role assignment' : 'Technical accounts only. Register employees in Human Resources, then provision their linked login here.'} onClose={() => setAccountDraft(null)}>
       <div className="access-form-grid">
-        <Field label="First name"><input value={accountDraft.first_name || ''} onChange={(e) => setAccountDraft({ ...accountDraft, first_name: e.target.value })} /></Field>
-        <Field label="Last name"><input value={accountDraft.last_name || ''} onChange={(e) => setAccountDraft({ ...accountDraft, last_name: e.target.value })} /></Field>
+        <Field label="First name"><input disabled={Boolean(accountDraft.linked_employee)} value={accountDraft.first_name || ''} onChange={(e) => setAccountDraft({ ...accountDraft, first_name: e.target.value })} /></Field>
+        <Field label="Last name"><input disabled={Boolean(accountDraft.linked_employee)} value={accountDraft.last_name || ''} onChange={(e) => setAccountDraft({ ...accountDraft, last_name: e.target.value })} /></Field>
         <Field label="Username" required><input value={accountDraft.username || ''} onChange={(e) => setAccountDraft({ ...accountDraft, username: e.target.value })} /></Field>
         {accountDraft.id && <Field label="Account reference"><input disabled value={accountDraft.employee_code || ''} /></Field>}
         <Field label="Email address"><input type="email" value={accountDraft.email || ''} onChange={(e) => setAccountDraft({ ...accountDraft, email: e.target.value })} /></Field>
@@ -136,7 +139,7 @@ export default function AccessManagement() {
         <Field label="Role"><select value={accountDraft.role || ''} onChange={(e) => setAccountDraft({ ...accountDraft, role: e.target.value })}><option value="">Select role</option>{roles.filter((role) => accountDraft.id || ['administrator', 'system administrator', 'platform administrator', 'technical support', 'implementation consultant'].includes(role.name.toLowerCase())).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</select></Field>
         <Field label={accountDraft.id ? 'New password (optional)' : 'Temporary password'}><input type="password" value={accountDraft.password || ''} onChange={(e) => setAccountDraft({ ...accountDraft, password: e.target.value })} /></Field>
       </div>
-      <label className="access-check"><input type="checkbox" checked={Boolean(accountDraft.is_active)} onChange={(e) => setAccountDraft({ ...accountDraft, is_active: e.target.checked })} /><span><b>Account is active</b><small>User can sign in immediately.</small></span></label>
+      <label className="access-check"><input type="checkbox" checked={Boolean(accountDraft.is_active)} onChange={(e) => setAccountDraft({ ...accountDraft, is_active: e.target.checked })} /><span><b>Account is active</b><small>Requires approved role and password, plus active employment and property for staff. Suspension revokes the login token.</small></span></label>
       <ModalActions saving={saving} onCancel={() => setAccountDraft(null)} onSave={() => void submitAccount()} label={accountDraft.id ? 'Save changes' : 'Create system account'} />
     </Modal>}
 

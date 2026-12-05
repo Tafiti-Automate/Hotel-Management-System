@@ -5,7 +5,8 @@ from django.conf import settings
 from django.core.cache import caches
 from django.core.cache.backends.dummy import DummyCache
 from django.utils import timezone
-from rest_framework.authentication import TokenAuthentication
+from rest_framework.authentication import TokenAuthentication, SessionAuthentication
+from apps.accounts.lifecycle import employment_allows_access
 from rest_framework.exceptions import AuthenticationFailed
 
 
@@ -24,6 +25,9 @@ class ExpiringTokenAuthentication(TokenAuthentication):
 
     def authenticate_credentials(self, key):
         user, token = super().authenticate_credentials(key)
+        if not employment_allows_access(user):
+            token.delete()
+            raise AuthenticationFailed("Employment or property access is inactive.")
         now = timezone.now()
         max_age = int(getattr(settings, "AUTH_TOKEN_MAX_AGE_SECONDS", 14400))
         idle_timeout = int(getattr(settings, "AUTH_TOKEN_IDLE_TIMEOUT_SECONDS", 1800))
@@ -59,3 +63,11 @@ class ExpiringTokenAuthentication(TokenAuthentication):
 
         activity_cache.set(activity_key, now.timestamp(), timeout=max_age)
         return user, token
+
+
+class EmploymentSessionAuthentication(SessionAuthentication):
+    def authenticate(self,request):
+        result=super().authenticate(request)
+        if result and not employment_allows_access(result[0]):
+            raise AuthenticationFailed("Employment or property access is inactive.")
+        return result

@@ -24,6 +24,7 @@ from rest_framework.viewsets import GenericViewSet, ModelViewSet, ReadOnlyModelV
 
 from apps.accounts.serializers import PermissionSerializer, RoleSerializer, UserSerializer, TECHNICAL_ROLE_NAMES
 from apps.audit_logs.services import record_audit
+from apps.accounts.lifecycle import employment_allows_access
 
 
 User = get_user_model()
@@ -78,6 +79,7 @@ class LoginView(APIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "login"
 
+    @transaction.atomic
     def post(self, request):
         identifier = str(request.data.get("username", "")).strip()
         password = str(request.data.get("password", ""))
@@ -113,11 +115,16 @@ class LoginView(APIView):
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
+        user=User.objects.select_for_update().get(pk=user.pk)
+        if not user.is_active or not user.check_password(password):
+            return Response({"detail":"Invalid credentials."},status=status.HTTP_401_UNAUTHORIZED)
         employee = getattr(user, "employee_profile", None)
         role_name = _user_role(user).strip().lower()
         is_technical_account = user.is_superuser or (
             user.account_type == User.ACCOUNT_SYSTEM and role_name in TECHNICAL_ROLE_NAMES
         )
+        if not employment_allows_access(user):
+            return Response({"detail":"Employment or property access is inactive."},status=status.HTTP_403_FORBIDDEN)
         if employee is None and not is_technical_account:
             return Response(
                 {"detail": "This account is not linked to an employee profile."},
@@ -158,7 +165,7 @@ class PasswordResetRequestView(APIView):
             return Response({"detail": "Unable to process your request at the moment. Please try again later."}, status=503)
         # Duplicate email addresses cannot safely identify one staff account.
         candidates = list(User.objects.filter(email__iexact=email, is_active=True)[:2])
-        if len(candidates) == 1 and candidates[0].has_usable_password():
+        if len(candidates) == 1 and candidates[0].has_usable_password() and employment_allows_access(candidates[0]):
             user = candidates[0]
             link = url + "#" + urlencode({"uid": urlsafe_base64_encode(force_bytes(user.pk)), "token": default_token_generator.make_token(user)})
             try:
@@ -182,7 +189,7 @@ class PasswordResetConfirmView(APIView):
         except (ValueError, TypeError, OverflowError, User.DoesNotExist, DjangoValidationError):
             user = None
         token = str(request.data.get("token", ""))
-        if user is None or not user.has_usable_password() or not default_token_generator.check_token(user, token):
+        if user is None or not user.has_usable_password() or not employment_allows_access(user) or not default_token_generator.check_token(user, token):
             return Response({"detail": "This reset link is invalid or expired. Request a new link."}, status=400)
         password = str(request.data.get("password", ""))
         if not password or len(password) > 256:
@@ -240,6 +247,12 @@ class UserViewSet(ModelViewSet):
     permission_classes = [IsHotelSystemAdministrator]
     search_fields = ("username", "email", "employee_code", "first_name", "last_name")
     ordering_fields = ("username", "employee_code", "date_joined")
+    http_method_names = ["get","post","patch","put","head","options"]
+
+    @transaction.atomic
+    def update(self,request,*args,**kwargs):
+        self.queryset=self.queryset.select_for_update()
+        return super().update(request,*args,**kwargs)
 
 
 class RoleViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, GenericViewSet):

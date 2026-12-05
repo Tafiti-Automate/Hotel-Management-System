@@ -1,4 +1,5 @@
 import os
+import uuid
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -8,6 +9,7 @@ from rest_framework import serializers
 
 from apps.employees.models import Designation, Employee
 from apps.employees.security import is_system_administrator
+from apps.accounts.lifecycle import revoke_access
 from core.phone_validation import normalize_uganda_phone
 
 
@@ -28,6 +30,8 @@ class EmployeeSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, required=False, allow_blank=True)
     role = serializers.PrimaryKeyRelatedField(queryset=Group.objects.all(), write_only=True, required=False, allow_null=True)
     role_name = serializers.SerializerMethodField()
+    account_active = serializers.BooleanField(source='user.is_active',read_only=True)
+    account_provisioned = serializers.SerializerMethodField()
     department_name = serializers.CharField(source="department.name", read_only=True)
     branch_name = serializers.CharField(source="branch.name", read_only=True)
 
@@ -79,6 +83,8 @@ class EmployeeSerializer(serializers.ModelSerializer):
             "password",
             "role",
             "role_name",
+            "account_active",
+            "account_provisioned",
             "branch",
             "branch_name",
             "department",
@@ -104,93 +110,88 @@ class EmployeeSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"first_name": "First name is required."})
             if not user_data.get("last_name"):
                 raise serializers.ValidationError({"last_name": "Last name is required."})
-            if not attrs.get("password"):
-                raise serializers.ValidationError({"password": "A temporary password is required."})
+            if not attrs.get("branch") and self.context.get("request") is not None:
+                raise serializers.ValidationError({"branch":"Select an active property."})
 
         request = self.context.get("request")
         actor = getattr(request, "user", None)
-        # Direct serializer calls in trusted migrations/tests may omit a request.
-        # Every DRF employee endpoint supplies the authenticated request.
-        if request is not None and not is_system_administrator(actor):
-            role = attrs.get("role", serializers.empty)
-            existing_role = self.instance.user.groups.first() if self.instance else None
-            if role is not serializers.empty and role != existing_role:
-                raise serializers.ValidationError({
-                    "role": "Only the System Administrator can assign or change system roles.",
-                })
-            if not self.instance:
-                if user_data.get("employee_code") or user_data.get("username"):
-                    raise serializers.ValidationError({
-                        "employee_code": "HR registrations receive an automatic employee ID and username.",
-                    })
-            else:
-                if attrs.get("password"):
-                    raise serializers.ValidationError({
-                        "password": "Only the System Administrator may reset employee passwords.",
-                    })
-                for key in ("username", "employee_code"):
-                    if key in user_data and user_data[key] != getattr(self.instance.user, key):
-                        raise serializers.ValidationError({
-                            key: "Only the System Administrator may change account identifiers.",
-                        })
-                protected = self.instance.user.groups.filter(name__in=(
-                    "System Administrator", "HR Manager", "Payroll Officer",
-                    "Financial Manager", "Financial Controller", "General Manager",
-                )).exists()
-                if "is_active" in attrs and attrs["is_active"] != self.instance.is_active and (
-                    protected or self.instance.user_id == getattr(actor, "pk", None)
-                ):
-                    raise serializers.ValidationError({
-                        "is_active": "Only the System Administrator may change a protected account's activation.",
-                    })
+        if attrs.get("password"):
+            raise serializers.ValidationError({"password":"Register without a password. Provision access in User accounts."})
+        if attrs.get("role") is not None:
+            raise serializers.ValidationError({"role":"Assign roles in User accounts."})
+        branch=attrs.get("branch",getattr(self.instance,"branch",None))
+        department=attrs.get("department",getattr(self.instance,"department",None))
+        designation=attrs.get("designation_record",getattr(self.instance,"designation_record",None))
+        if ("branch" in attrs or not self.instance) and branch and not branch.is_active:
+            raise serializers.ValidationError({"branch":"Select an active property."})
+        if ("department" in attrs or not self.instance) and department and not department.is_active:
+            raise serializers.ValidationError({"department":"Select an active department."})
+        if designation and (not designation.is_active or designation.department_id!=department.pk):
+            raise serializers.ValidationError({"designation_record":"Choose an active designation in the selected department."})
+        if not self.instance:
+            if user_data.get("employee_code") or user_data.get("username"):
+                raise serializers.ValidationError({"employee_code":"Employee identifiers are generated automatically."})
+        else:
+            for key in ("username","employee_code"):
+                if user_data.get(key) and user_data[key]!=getattr(self.instance.user,key):
+                    raise serializers.ValidationError({key:"Employee identifiers are immutable."})
+                user_data.pop(key,None)
+            user=self.instance.user
+            protected=user.is_superuser or user.groups.filter(name__in=("System Administrator","HR Manager","Payroll Officer","Financial Manager","Financial Controller","General Manager")).exists()
+            changed_scope=any(key in attrs and getattr(self.instance,key)!=attrs[key] for key in ("branch","department","is_active"))
+            if request is not None and changed_scope and (user.pk==getattr(actor,"pk",None) or (user.is_superuser and not actor.is_superuser) or (not is_system_administrator(actor) and protected)):
+                raise serializers.ValidationError({"is_active":"Protected or own account employment changes require separate authorized review."})
+            if "email" in user_data and user_data["email"]!=user.email:
+                raise serializers.ValidationError({"email":"IT must update the recovery email in User accounts."})
+            user_data.pop("email",None)
         return attrs
 
     def get_role_name(self, obj):
         group = obj.user.groups.first()
         return group.name if group else "Unassigned"
 
+    def get_account_provisioned(self,obj):
+        return obj.user.has_usable_password() and obj.user.groups.exists()
+
     @staticmethod
     def _next_employee_code():
-        user_model = get_user_model()
-        number = user_model.objects.count() + 1
-        while user_model.objects.filter(employee_code=f"EMP-{number:05d}").exists():
-            number += 1
-        return f"EMP-{number:05d}"
+        # Database uniqueness plus random UUID identity avoids count-based races.
+        return "EMP-"+uuid.uuid4().hex.upper()
 
     @transaction.atomic
     def create(self, validated_data):
-        # Registration always starts as active. Status becomes an edit-time lifecycle control.
-        validated_data["is_active"] = True
-        user_data = validated_data.pop("user", {})
-        password = validated_data.pop("password")
-        role = validated_data.pop("role", None)
-        employee_code = user_data.pop("employee_code", "") or self._next_employee_code()
-        username = user_data.pop("username", "") or employee_code.lower()
-        user = get_user_model().objects.create_user(
-            username=username,
-            employee_code=employee_code,
-            password=password,
-            account_type=get_user_model().ACCOUNT_EMPLOYEE,
-            **user_data,
-        )
-        if role:
-            user.groups.set([role])
-        return Employee.objects.create(user=user, **validated_data)
+        validated_data["is_active"]=True
+        user_data=validated_data.pop("user",{})
+        validated_data.pop("password",None)
+        validated_data.pop("role",None)
+        user_data.pop("employee_code",None)
+        user_data.pop("username",None)
+        code=self._next_employee_code()
+        user=get_user_model().objects.create_user(username=code.lower(),employee_code=code,
+            password=None,is_active=False,account_type=get_user_model().ACCOUNT_EMPLOYEE,**user_data)
+        employee=Employee.objects.create(user=user,**validated_data)
+        revoke_access(user,getattr(self.context.get("request"),"user",None),"employee_identity_registered")
+        return employee
 
     @transaction.atomic
     def update(self, instance, validated_data):
-        user_data = validated_data.pop("user", {})
-        password = validated_data.pop("password", "")
-        role = validated_data.pop("role", None)
-        employee_is_active = validated_data.get("is_active")
-        for field, value in user_data.items():
-            setattr(instance.user, field, value)
-        if employee_is_active is not None:
-            instance.user.is_active = employee_is_active
-        if password:
-            instance.user.set_password(password)
-        instance.user.account_type = get_user_model().ACCOUNT_EMPLOYEE
-        instance.user.save()
-        if role is not None:
-            instance.user.groups.set([role] if role else [])
-        return super().update(instance, validated_data)
+        instance=Employee.objects.select_for_update().get(pk=instance.pk)
+        user=get_user_model().objects.select_for_update().get(pk=instance.user_id)
+        user_data=validated_data.pop("user",{})
+        validated_data.pop("password",None)
+        validated_data.pop("role",None)
+        old_branch=instance.branch_id
+        scope_changed=any(key in validated_data and getattr(instance,key)!=validated_data[key] for key in ("branch","department"))
+        disabled=validated_data.get("is_active") is False
+        for field,value in user_data.items():
+            setattr(user,field,value)
+        if scope_changed or disabled:
+            user.is_active=False
+        user.save()
+        result=super().update(instance,validated_data)
+        if old_branch!=result.branch_id:
+            from apps.materials_control.models import OutletAssignment
+            OutletAssignment.objects.filter(employee=result,is_active=True).update(is_active=False)
+        if scope_changed or disabled:
+            revoke_access(user,getattr(self.context.get("request"),"user",None),"employee_scope_or_status_changed")
+        return result

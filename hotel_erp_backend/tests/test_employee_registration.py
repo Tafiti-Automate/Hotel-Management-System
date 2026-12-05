@@ -18,7 +18,6 @@ def test_employee_registration_creates_linked_user_account():
             "first_name": "Grace",
             "last_name": "Atim",
             "email": "grace.atim@example.com",
-            "password": "Temporary-pass-123",
             "department": str(department.id),
             "designation": "Reception Supervisor",
             "contact": "+256700100200",
@@ -32,7 +31,8 @@ def test_employee_registration_creates_linked_user_account():
 
     assert Employee.objects.get(pk=employee.pk).user.get_full_name() == "Grace Atim"
     assert employee.user.employee_code.startswith("EMP-")
-    assert employee.user.check_password("Temporary-pass-123")
+    assert not employee.user.is_active
+    assert not employee.user.has_usable_password()
 
 
 @pytest.mark.django_db
@@ -42,7 +42,6 @@ def test_employee_update_keeps_account_and_changes_personal_details():
         data={
             "first_name": "Sarah",
             "last_name": "Nabirye",
-            "password": "Temporary-pass-123",
             "department": str(department.id),
             "designation": "Room Attendant",
         }
@@ -76,7 +75,6 @@ def test_employee_removal_is_a_soft_deactivation():
         data={
             "first_name": "Peter",
             "last_name": "Okello",
-            "password": "Temporary-pass-123",
             "department": str(department.id),
             "designation": "Security Officer",
         }
@@ -108,7 +106,6 @@ def test_employee_photo_accepts_supported_small_image():
         data={
             "first_name": "Mercy",
             "last_name": "Akello",
-            "password": "Temporary-pass-123",
             "department": str(department.id),
             "designation": "Receiving Clerk",
             "photo": photo,

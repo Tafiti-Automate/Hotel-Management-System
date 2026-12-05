@@ -1,6 +1,8 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from rest_framework import serializers
+from django.db import transaction
+from apps.accounts.lifecycle import approved_roles,password_check,revoke_access
 
 from core.phone_validation import normalize_uganda_phone
 
@@ -19,6 +21,8 @@ class UserSerializer(serializers.ModelSerializer):
     role = serializers.CharField(write_only=True, required=False, allow_blank=True)
     role_name = serializers.SerializerMethodField()
     linked_employee = serializers.SerializerMethodField()
+    password_configured = serializers.SerializerMethodField()
+    is_superuser = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = User
@@ -35,80 +39,107 @@ class UserSerializer(serializers.ModelSerializer):
             "linked_employee",
             "is_active",
             "is_staff",
+            "is_superuser",
+            "password_configured",
             "date_joined",
             "last_login",
             "role",
             "role_name",
         )
-        read_only_fields = ("id", "date_joined", "last_login", "linked_employee")
+        read_only_fields = ("id", "date_joined", "last_login", "linked_employee", "is_staff", "is_superuser", "password_configured", "employee_code")
 
 
     def validate_phone(self, value):
         return normalize_uganda_phone(value)
 
+    def get_password_configured(self,obj):
+        return obj.has_usable_password()
+
     def validate(self, attrs):
-        role = attrs.get("role")
-        account_type = attrs.get("account_type", getattr(self.instance, "account_type", User.ACCOUNT_EMPLOYEE))
-        if not self.instance and account_type != User.ACCOUNT_SYSTEM:
-            raise serializers.ValidationError({
-                "account_type": "Employee accounts must be created from the employee profile."
-            })
-        if self.instance:
-            linked_employee = getattr(self.instance, "employee_profile", None)
-            if account_type == User.ACCOUNT_EMPLOYEE and linked_employee is None:
-                raise serializers.ValidationError({
-                    "account_type": "An employee account must be linked to an employee profile."
-                })
-            if account_type == User.ACCOUNT_SYSTEM and linked_employee is not None:
-                raise serializers.ValidationError({
-                    "account_type": "Linked employee accounts cannot be converted into standalone system accounts."
-                })
-        if account_type == User.ACCOUNT_SYSTEM:
-            role_obj = None
+        user=self.instance
+        actor=getattr(self.context.get("request"),"user",None)
+        account_type=attrs.get("account_type",getattr(user,"account_type",User.ACCOUNT_EMPLOYEE))
+        if user and account_type!=user.account_type:
+            raise serializers.ValidationError({"account_type":"Account type cannot be changed."})
+        if not user and account_type!=User.ACCOUNT_SYSTEM:
+            raise serializers.ValidationError({"account_type":"Register employees in the employee directory."})
+        employee=getattr(user,"employee_profile",None)
+        if user and account_type==User.ACCOUNT_EMPLOYEE and employee is None and not user.is_superuser:
+            raise serializers.ValidationError({"account_type":"Employee account has no linked employee."})
+        if user and account_type==User.ACCOUNT_SYSTEM and employee is not None:
+            raise serializers.ValidationError({"account_type":"System accounts cannot link to an employee."})
+        if employee:
+            for key in ("first_name","last_name"):
+                if key in attrs and attrs[key]!=getattr(user,key):
+                    raise serializers.ValidationError({key:"Edit employee names in the employee directory."})
+        allowed=TECHNICAL_ROLE_NAMES if account_type==User.ACCOUNT_SYSTEM else {n.lower() for n in approved_roles()}
+        role_present="role" in attrs
+        if role_present:
+            role=attrs.get("role")
             if role:
-                try:
-                    role_obj = Group.objects.get(pk=role)
-                except Group.DoesNotExist:
-                    raise serializers.ValidationError({"role": "Select a valid technical role."})
-            elif self.instance:
-                role_obj = self.instance.groups.first()
-            role_name = (role_obj.name if role_obj else "").strip().lower()
-            if not (getattr(self.instance, "is_superuser", False) or role_name in TECHNICAL_ROLE_NAMES):
-                raise serializers.ValidationError({
-                    "role": "Standalone accounts are restricted to approved technical roles."
-                })
+                try:group=Group.objects.get(pk=role)
+                except (Group.DoesNotExist,ValueError,TypeError):
+                    raise serializers.ValidationError({"role":"Select a valid approved role."})
+                if group.name.lower() not in allowed:
+                    raise serializers.ValidationError({"role":"Select an approved role for this account type."})
+                attrs["role"]=str(group.pk)
+            else:group=None
+        else:group=user.groups.first() if user else None
+        role_name=group.name if group else ""
+        privileged=bool(user and (user.is_superuser or user.groups.filter(name="System Administrator").exists()))
+        if actor and user and user.pk==actor.pk:
+            raise serializers.ValidationError("Another authorized administrator must manage your access. Use password recovery for your own credentials.")
+        if actor and not actor.is_superuser and (privileged or role_name=="System Administrator"):
+            raise serializers.ValidationError("Only a superuser can provision or change administrator access.")
+        active=attrs.get("is_active",getattr(user,"is_active",False))
+        if not user and not role_name:
+            raise serializers.ValidationError({"role":"Select an approved technical role."})
+        if active and not (user and user.is_superuser):
+            if role_name.lower() not in allowed:
+                raise serializers.ValidationError({"role":"An approved role is required before enabling access."})
+            if account_type==User.ACCOUNT_EMPLOYEE and (not employee or not employee.is_active or not employee.branch_id or not employee.branch.is_active or not employee.department.is_active):
+                raise serializers.ValidationError({"is_active":"Active employment, property and department are required."})
+            if not attrs.get("password") and not (user and user.has_usable_password()):
+                raise serializers.ValidationError({"password":"Set a password before enabling access."})
+        password=attrs.get("password")
+        if password:
+            candidate=User(username=attrs.get("username",getattr(user,"username","")),email=attrs.get("email",getattr(user,"email","")),first_name=attrs.get("first_name",getattr(user,"first_name","")),last_name=attrs.get("last_name",getattr(user,"last_name","")))
+            password_check(password,candidate)
+        email=attrs.get("email",getattr(user,"email","")).strip()
+        if email and ("email" in attrs or active):
+            if User.objects.filter(email__iexact=email).exclude(pk=getattr(user,"pk",None)).exists():
+                raise serializers.ValidationError({"email":"Recovery email is already associated with another account."})
         return attrs
 
+    @transaction.atomic
     def create(self, validated_data):
-        role = validated_data.pop("role", "")
-        password = validated_data.pop("password", None)
-        if validated_data.get("account_type") == User.ACCOUNT_SYSTEM and not validated_data.get("employee_code"):
-            base = (validated_data.get("username") or "system").upper().replace(" ", "-")[:35]
-            code = f"SYS-{base}"
-            suffix = 1
-            while User.objects.filter(employee_code=code).exists():
-                suffix += 1
-                code = f"SYS-{base}-{suffix}"
-            validated_data["employee_code"] = code
-        user = User(**validated_data)
-        if password:
-            user.set_password(password)
-        else:
-            user.set_unusable_password()
+        import uuid
+        role=validated_data.pop("role","")
+        password=validated_data.pop("password",None)
+        validated_data["employee_code"]="SYS-"+uuid.uuid4().hex.upper()
+        validated_data.setdefault("is_active",False)
+        user=User(**validated_data)
+        if password:user.set_password(password)
+        else:user.set_unusable_password()
         user.save()
-        if role:
-            user.groups.set([Group.objects.get(pk=role)])
+        if role:user.groups.set([Group.objects.get(pk=role)])
+        revoke_access(user,getattr(self.context.get("request"),"user",None),"system_account_created")
         return user
 
+    @transaction.atomic
     def update(self, instance, validated_data):
-        role = validated_data.pop("role", None)
-        password = validated_data.pop("password", None)
-        instance = super().update(instance, validated_data)
+        role=validated_data.pop("role",None)
+        password=validated_data.pop("password",None)
+        security_changed=any(k in validated_data and validated_data[k]!=getattr(instance,k) for k in ("is_active","username","email")) or password is not None or role is not None
+        instance=super().update(instance,validated_data)
         if role is not None:
             instance.groups.set([Group.objects.get(pk=role)] if role else [])
+            instance.user_permissions.clear()
         if password:
             instance.set_password(password)
             instance.save(update_fields=["password"])
+        if security_changed:
+            revoke_access(instance,getattr(self.context.get("request"),"user",None))
         return instance
 
     def get_linked_employee(self, obj):
@@ -128,6 +159,8 @@ class UserSerializer(serializers.ModelSerializer):
             "id": str(employee.id),
             "name": employee.user.get_full_name() or employee.user.username,
             "department": employee.department.name,
+            "property": employee.branch.name if employee.branch_id else "",
+            "is_active": employee.is_active,
             "photo_url": str(photo_url or ""),
         }
 

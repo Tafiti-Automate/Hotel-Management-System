@@ -134,7 +134,9 @@ export interface AccountRecord {
   employee_code: string
   phone: string
   account_type: 'employee' | 'system'
-  linked_employee: { id: string; name: string; department: string; photo_url?: string } | null
+  linked_employee: { id: string; name: string; department: string; property?: string; is_active?: boolean; photo_url?: string } | null
+  password_configured?: boolean
+  is_superuser?: boolean
   is_active: boolean
   is_staff: boolean
   date_joined: string
@@ -829,8 +831,7 @@ export function toBackendPayload(entity: EntityKey, values: Row, data: Record<En
     const payload: Row = {
       first_name: text(values.firstName),
       last_name: text(values.lastName),
-      employee_code: text(values.employeeCode),
-      email: text(values.email),
+      ...(values.email !== undefined ? {email: text(values.email)} : {}),
       user_phone: text(values.contact),
       department: departmentId,
       branch: branchId || null,
@@ -841,7 +842,6 @@ export function toBackendPayload(entity: EntityKey, values: Row, data: Record<En
       date_joined: text(values.dateJoined) || null,
       is_active: text(values.status, 'Active') !== 'Inactive',
     }
-    if (text(values.password)) payload.password = text(values.password)
     return payload
   }
 
@@ -1276,6 +1276,7 @@ export async function fetchBackendData(): Promise<BackendDataResult> {
       dateJoined: text(row.date_joined),
       photo: text(row.photo),
       status: activeStatus(row.is_active),
+      accessStatus: row.account_active ? "Enabled" : row.account_provisioned ? "Suspended" : "Not provisioned",
     })),
     categories: raw.categories.map((row) => ({
       id: idOf(row),

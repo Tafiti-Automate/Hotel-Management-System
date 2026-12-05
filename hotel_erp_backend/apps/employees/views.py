@@ -1,4 +1,6 @@
+from django.db import transaction
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from apps.accounts.lifecycle import revoke_access
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.viewsets import ModelViewSet
 
@@ -46,20 +48,18 @@ class EmployeeViewSet(CreatedByModelMixin, ModelViewSet):
         )
         serializer.save()
 
+    @transaction.atomic
     def perform_destroy(self, instance):
         """Retain employment history while immediately disabling system access."""
         actor = self.request.user
         require_employee_write_scope(actor, instance.branch)
-        if not is_system_administrator(actor) and (
-            instance.user_id == actor.pk or instance.user.groups.filter(
-                name__in=PROTECTED_ACCOUNT_ROLES,
-            ).exists()
-        ):
+        if instance.user_id == actor.pk or (instance.user.is_superuser and not actor.is_superuser) or (not is_system_administrator(actor) and instance.user.groups.filter(name__in=PROTECTED_ACCOUNT_ROLES).exists()):
             raise PermissionDenied("Only the System Administrator may deactivate a protected account.")
         instance.is_active = False
         instance.save(update_fields=("is_active", "updated_at"))
         instance.user.is_active = False
         instance.user.save(update_fields=("is_active",))
+        revoke_access(instance.user,actor,"employee_deactivated")
 
 
 class DesignationViewSet(CreatedByModelMixin, ModelViewSet):
