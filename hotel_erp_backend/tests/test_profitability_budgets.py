@@ -55,3 +55,26 @@ def test_budget_approval_and_department_report(operational_context):
         assert next(r for r in get("2026-04-15")["hotel_profitability"] if r["source_row"]==57)["mtd_budget"] is None
         assert ProfitabilityBudget.objects.count()==1
         assert LedgerJournal.objects.count()==0 and LedgerLine.objects.count()==0
+
+
+def test_extra_schedules_direct_mapping_and_blocked_chargeouts():
+    from apps.finance.profitability_details import SCHEDULES, detail_denominator
+    from apps.finance.profitability_extra_schedules import EXTRA_SCHEDULES
+    all_rows=[row for schedule in SCHEDULES.values() for row,_,_ in schedule]
+    assert len(all_rows)==len(set(all_rows))
+    assert max(all_rows)==806 and 475 in EXTRA_SCHEDULES and 530 in EXTRA_SCHEDULES
+    mapping={"valet":{"row":20,"department":28,"detail_row":240},"wages":{"row":28,"detail_row":243},"admin":{"row":33,"detail_row":613}}
+    amounts=[("valet","revenue",D(0),D(100)),("wages","expense",D(30),D(0)),("admin","expense",D(20),D(0))]
+    result,notice=detail_values(238,mapping,amounts,{28:D(70),33:D(20)})
+    assert result[268]==70 and detail_denominator(238,result)==100
+    result,notice=detail_values(579,mapping,amounts,{28:D(70),33:D(20)})
+    assert result[653]==20 and result[613]==20 and detail_denominator(579,result) is None
+    assert detail_values(475,mapping,amounts,{})[0] is None
+    assert detail_values(530,mapping,amounts,{})[0] is None
+    assert detail_values(238,dict(mapping,wages={"row":28}),amounts,{28:D(70)})[0] is None
+    assert detail_values(579,mapping,amounts,{33:D(21)})[0] is None
+    jetty={"fish":{"row":17,"department":27,"detail_row":375},"fuel":{"row":29,"detail_row":412}}
+    vals=[("fish","revenue",D(0),D(50)),("fuel","expense",D(10),D(0))]
+    result,notice=detail_values(373,jetty,vals,{27:D(50),29:D(-10)})
+    assert result[426]==40
+    assert detail_values(27,jetty,vals,{27:D(50)})[0] is None

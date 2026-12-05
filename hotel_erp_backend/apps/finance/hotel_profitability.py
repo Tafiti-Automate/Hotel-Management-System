@@ -12,7 +12,7 @@ from apps.departments.models import Branch
 from .ledger_models import LedgerAccount, LedgerJournal, LedgerLine
 from .ledger_service import _scope
 from .profitability_budgets import budget_amounts
-from .profitability_details import SCHEDULES,detail_values
+from .profitability_details import SCHEDULES,detail_values,detail_denominator
 
 ZERO=Decimal("0.00")
 # Row identifiers and labels transcribed from the visible Format worksheet.
@@ -183,19 +183,18 @@ def profitability(*,actor,branch_id,start,end):
             detail_periods[key]=result
             if result is None:
                 detail_notes.append({"label":schedule[0][1]+" / "+key.upper()+": "+status})
-        revenue_row=75 if dept==26 else 135
         for row,label,kind in schedule:
             data={"source_row":row,"label":label,"kind":kind}
             for key in PERIOD_KEYS:
                 result=detail_periods.get(key)
                 value=result.get(row) if result is not None else None
                 data[key]=money(value) if value is not None else None
-                gross=result.get(revenue_row) if result is not None else None
+                gross=detail_denominator(dept,result) if result is not None else None
                 data[key+"_pct"]=money(value/gross*100) if value is not None and gross else None
             details.append(data)
     pending=LedgerJournal.objects.filter(branch_id=branch_id,business_date__range=(date(end.year,1,1),end)).exclude(status="posted").count()
-    notes.extend([{"label":"Source: Profit or Loss Format.xls, visible Format sheet, rows 8–57. Summary and first two departmental schedules; remaining source schedules are outstanding."},
+    notes.extend([{"label":"Source: Profit or Loss Format.xls, visible Format sheet, rows 8–57. Summary and detailed schedule labels through row 806; internal allocations remain outstanding."},
         {"label":"YTD is calendar-year-to-date (January 1). Previous year uses the comparable date; February 29 is clamped when necessary. Percentage columns use gross operating revenue as a provisional denominator, pending client approval."},
         {"label":"Budgets require every included calendar month to be approved, and no partial-month proration is assumed. Room metrics remain unavailable; blanks are not zero. Gift shop and administration revenue must have an approved allocation to one of the five source department profit lines."},
         {"label":f"Current YTD unposted journals excluded: {pending}. No automatic account classification or revenue recognition is performed."}])
-    return {"hotel_profitability":rows,"hotel_department_profitability":details,"notices":notes+detail_notes+[{"label":"Room and F&B detail rows use explicit detail_row mappings and provisional departmental revenue percentages; each department profit must reconcile to its summary. Remaining schedules from row 197 onward are not implemented."}]}
+    return {"hotel_profitability":rows,"hotel_department_profitability":details,"notices":notes+detail_notes+[{"label":"Detail rows require explicit mappings. Gift shop, transport, boat and jetty are direct attributed subsets, not certified consolidated rollups. Rooms/F&B remain unavailable if their original summary reconciliation fails. Laundry and staff cafeteria charge-out schedules are unavailable until an approved allocation policy is implemented. Expense-only schedule percentages are unavailable; other departmental percentages use mapped revenue provisionally."}]}

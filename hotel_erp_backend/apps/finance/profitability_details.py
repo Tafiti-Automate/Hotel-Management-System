@@ -29,9 +29,17 @@ FB_ROWS=(
     +section(169,"GLASS|CHINA|SILVER|LINEN|UNIFORM-LAUNDRY|LAUNDRY CHARGES|CLEANING SUPPLIES|DECORATION|MUSIC & ENTERTAINMENT|GUEST SUPPLIES|FUEL, GAS  & ICE|CHARCOAL|PRINTING AND STATIONERY|KITCHEN & RESTAURENT|KITCHEN UTENSIL|TELEPHONE EXPENSES|INTERNET/EMAIL|TRANSPORTATION CHARGES|VEHICLE OPERATIONS -FUEL EXP|TRAVEL & ENTERTAINMENT|LICENSES|FIREWOOD|LOADING AND OFF LOADING CHARGES|FOOD HANDLERS EXAMN FEE")
     +[(193,"TOTAL OPERATING EXP","total"),(195,"DEPT PROFIT/LOSS","total")]
 )
-SCHEDULES={26:ROOM_ROWS,27:FB_ROWS}
+from .profitability_extra_schedules import EXTRA_SCHEDULES, direct_values, denominator
+SCHEDULES={26:ROOM_ROWS,27:FB_ROWS,**EXTRA_SCHEDULES}
+
+def detail_denominator(dept,result):
+    if dept in (26,27):
+        return result[75 if dept==26 else 135]
+    return denominator(dept,result)
 
 def detail_values(dept,mapping,amounts,summary):
+    if dept in EXTRA_SCHEDULES:
+        return direct_values(dept,mapping,amounts,summary)
     rows=SCHEDULES[dept]
     result={row:ZERO for row,_,kind in rows if kind!="heading"}
     leaves={row for row,_,kind in rows if kind=="value"}

@@ -94,3 +94,6 @@ Source: Profit or Loss Format.xls, visible Format sheet, rows 8–57. MTD and YT
 
 ## Phase 5.2 departmental reports and budgets
 Rooms and F&B source schedules with explicit detail mapping; department totals reconcile to summary. Monthly account budgets prepared by Finance and independently approved by General Manager. Missing/mismatched months or partial-month comparison remain unavailable. No journal or procurement posting from budgets. Other departmental schedules and exact workbook/formula parity remain outstanding.
+
+## Phase 5.3 expanded workbook schedules
+Visible Format row labels through 806 included, additional direct mapped operating departments and overhead detail totals. Internal Laundry and Staff Cafeteria charge-outs intentionally remain unavailable; overlapping Boat/Jetty/Transportation/F&B rollups and exact formula parity require approval. No fabricated transfers or postings. Occupancy, ARR, exchange rate and RevPAR still pending.
