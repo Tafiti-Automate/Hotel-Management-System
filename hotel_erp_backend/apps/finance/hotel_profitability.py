@@ -11,6 +11,8 @@ from rest_framework.exceptions import ValidationError
 from apps.departments.models import Branch
 from .ledger_models import LedgerAccount, LedgerJournal, LedgerLine
 from .ledger_service import _scope
+from .profitability_budgets import budget_amounts
+from .profitability_details import SCHEDULES,detail_values
 
 ZERO=Decimal("0.00")
 # Row identifiers and labels transcribed from the visible Format worksheet.
@@ -111,20 +113,21 @@ def calculation(accounts,mapping,amounts):
 
 def period_values(branch_id,mapping,accounts,start,end,opening):
     if mapping is None:
-        return None,"Approved property account mapping not configured."
+        return None,"Approved property account mapping not configured.",None
     if opening is None or opening.business_date>start:
-        return None,"Verified opening balance does not cover this reporting period."
+        return None,"Verified opening balance does not cover this reporting period.",None
     journals=LedgerJournal.objects.filter(branch_id=branch_id,status="posted",is_opening=False,business_date__range=(start,end))
     if not journals.exists():
-        return None,"No posted journals for this period."
+        return None,"No posted journals for this period.",None
     lines=LedgerLine.objects.filter(journal__in=journals)
     if lines.exclude(account__branch_id=branch_id).exists():
         raise ValidationError("Cross-property ledger account detected.")
     rows=lines.filter(account__kind__in=("revenue","expense")).values("account__code","account__kind").annotate(d=Sum("debit"),c=Sum("credit"))
-    result,missing=calculation(accounts,mapping,[(x["account__code"],x["account__kind"],x["d"],x["c"]) for x in rows])
+    amounts=[(x["account__code"],x["account__kind"],x["d"],x["c"]) for x in rows]
+    result,missing=calculation(accounts,mapping,amounts)
     if missing:
-        return None,"Unmapped or invalid P&L accounts: "+", ".join(missing)
-    return result,"Posted internal journals only; completeness requires reconciliation."
+        return None,"Unmapped or invalid P&L accounts: "+", ".join(missing),None
+    return result,"Posted internal journals only; completeness requires reconciliation.",amounts
 
 @transaction.atomic
 def profitability(*,actor,branch_id,start,end):
@@ -141,9 +144,21 @@ def profitability(*,actor,branch_id,start,end):
     periods={"mtd_actual":(start,end),"mtd_ly_actual":(ly.replace(day=1),ly),
         "ytd_actual":(date(end.year,1,1),end),"ytd_ly_actual":(date(ly.year,1,1),ly)}
     values={}
+    sources={}
     notes=[]
     for key,(first,last) in periods.items():
-        values[key],status=period_values(branch_id,mapping,accounts,first,last,opening)
+        values[key],status,sources[key]=period_values(branch_id,mapping,accounts,first,last,opening)
+        notes.append({"label":key.replace("_"," ").upper()+": "+status})
+    for key,first in (("mtd_budget",start),("ytd_budget",date(end.year,1,1))):
+        amounts,status=budget_amounts(branch_id,first,end)
+        values[key]=None
+        if amounts is not None and mapping is not None:
+            result,missing=calculation(accounts,mapping,amounts)
+            if missing:
+                status="Invalid budget mapping: "+", ".join(missing)
+            else:
+                values[key]=result
+                sources[key]=amounts
         notes.append({"label":key.replace("_"," ").upper()+": "+status})
     rows=[]
     for row,label,kind in ROWS:
@@ -156,9 +171,31 @@ def profitability(*,actor,branch_id,start,end):
             # Explicit provisional convention; source percentages not fully specified.
             data[key+"_pct"]=money(value/gross*100) if value is not None and gross else None
         rows.append(data)
+    details=[]
+    detail_notes=[]
+    for dept,schedule in SCHEDULES.items():
+        detail_periods={}
+        for key in PERIOD_KEYS:
+            if values.get(key) is None or sources.get(key) is None:
+                detail_periods[key]=None
+                continue
+            result,status=detail_values(dept,mapping,sources[key],values[key])
+            detail_periods[key]=result
+            if result is None:
+                detail_notes.append({"label":schedule[0][1]+" / "+key.upper()+": "+status})
+        revenue_row=75 if dept==26 else 135
+        for row,label,kind in schedule:
+            data={"source_row":row,"label":label,"kind":kind}
+            for key in PERIOD_KEYS:
+                result=detail_periods.get(key)
+                value=result.get(row) if result is not None else None
+                data[key]=money(value) if value is not None else None
+                gross=result.get(revenue_row) if result is not None else None
+                data[key+"_pct"]=money(value/gross*100) if value is not None and gross else None
+            details.append(data)
     pending=LedgerJournal.objects.filter(branch_id=branch_id,business_date__range=(date(end.year,1,1),end)).exclude(status="posted").count()
-    notes.extend([{"label":"Source: Profit or Loss Format.xls, visible Format sheet, rows 8–57. Summary only; detailed departmental schedules remain outstanding."},
+    notes.extend([{"label":"Source: Profit or Loss Format.xls, visible Format sheet, rows 8–57. Summary and first two departmental schedules; remaining source schedules are outstanding."},
         {"label":"YTD is calendar-year-to-date (January 1). Previous year uses the comparable date; February 29 is clamped when necessary. Percentage columns use gross operating revenue as a provisional denominator, pending client approval."},
-        {"label":"Budget and room metrics are unavailable until approved source data is integrated; blanks are not zero. Gift shop and administration revenue must have an approved allocation to one of the five source department profit lines."},
+        {"label":"Budgets require every included calendar month to be approved, and no partial-month proration is assumed. Room metrics remain unavailable; blanks are not zero. Gift shop and administration revenue must have an approved allocation to one of the five source department profit lines."},
         {"label":f"Current YTD unposted journals excluded: {pending}. No automatic account classification or revenue recognition is performed."}])
-    return {"hotel_profitability":rows,"notices":notes}
+    return {"hotel_profitability":rows,"hotel_department_profitability":details,"notices":notes+detail_notes+[{"label":"Room and F&B detail rows use explicit detail_row mappings and provisional departmental revenue percentages; each department profit must reconcile to its summary. Remaining schedules from row 197 onward are not implemented."}]}

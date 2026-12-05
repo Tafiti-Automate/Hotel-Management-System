@@ -5,7 +5,7 @@ from apps.hospitality.cash_reversal_api import CashReversalRegister, CashReversa
 from apps.hospitality.deposit_api import DepositRegister, DepositOptions, DepositAllocation
 from apps.hospitality.day_close_api import DayCloseRegister, DayCloseAction
 from rest_framework.routers import DefaultRouter
-from .hotel_profitability_api import HotelProfitability
+from .hotel_profitability_api import HotelProfitability, HotelBudgets, HotelBudgetReview
 from .financial_reports import FinancialStatements, FinancialAccounts, FinancialJournals, FinancialJournalAction, FinancialAssets, FinancialAssetDepreciation, FinancialPOSReports, FinancialReconciliations, FinancialReconciliationConfirm
 
 from apps.finance.views import (
@@ -40,6 +40,8 @@ router.register("supplier-payment-reconciliations", SupplierPaymentReconciliatio
 
 urlpatterns = router.urls + [
     path('financial-reports/hotel-profitability/', HotelProfitability.as_view()),
+    path('financial-reports/hotel-budgets/', HotelBudgets.as_view()),
+    path('financial-reports/hotel-budgets/<uuid:budget_id>/review/', HotelBudgetReview.as_view()),
     path('financial-reports/day-close/', DayCloseRegister.as_view()),
     path('financial-reports/day-close/<uuid:outlet_id>/close/', DayCloseAction.as_view()),
     path('financial-reports/deposits/', DepositRegister.as_view()),

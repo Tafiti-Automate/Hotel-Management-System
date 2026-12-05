@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { readBackendPayload, readBackendRecords, createBackendRecord, runBackendAction, errorMessage } from '../lib/api'
 import { useApp } from '../state/AppContext'
 import { roleKey } from '../lib/access'
@@ -8,6 +8,8 @@ const root = 'financial-reports'
 const sections = [
   ['profit_and_loss', 'Profit and Loss Statement'],
   ['hotel_profitability','Hotel Profitability · MTD / YTD'],
+  ['hotel_department_profitability','Rooms & F&B Profitability'],
+  ['hotel_budgets','Monthly Profitability Budgets'],
   ['balance_sheet', 'Balance Sheet'],
   ['cash_flow_indirect', 'Cash Flow Statement (indirect)'],
   ['cash_flow', 'Cash Flow Statement (direct classification)'],
@@ -61,11 +63,11 @@ function StatementPreview({ section, rows, start, end }: { section: string; rows
   </article>
 }
 
-function HotelProfitabilityPreview({rows,end}:{rows:Row[];end:string}) {
+function HotelProfitabilityPreview({rows,end,department=false}:{rows:Row[];end:string;department?:boolean}) {
   if(!rows.length)return null
   const periods=['mtd_actual','mtd_budget','mtd_ly_actual','ytd_actual','ytd_budget','ytd_ly_actual']
   const shown=(v:unknown)=>v===null||v===undefined?'—':display(v)
-  return <article className="fr-document fr-hotel-profitability"><header><h2>FINANCIAL REPORTING — PROFITABILITY STATEMENT</h2><p>CURRENT PERIOD ENDING {end} · UGX · CLIENT FORMAT SUMMARY</p></header><div className="fr-wide-table"><table><thead><tr><th colSpan={6}>MONTH TO DATE</th><th rowSpan={2}>Description</th><th colSpan={6}>YEAR TO DATE</th></tr><tr>{[0,1].map(side=>['ACTUAL','%','BUDGET','%','LY ACTUAL','%'].map((label,i)=><th key={side+'-'+i}>{label}</th>))}</tr></thead><tbody>{rows.map(row=><tr key={String(row.source_row)} className={row.kind==='heading'?'fr-profit-heading':row.kind==='total'?'is-total':''}>{periods.slice(0,3).map(key=><><td key={key}>{shown(row[key])}</td><td key={key+'_pct'}>{shown(row[key+'_pct'])}</td></>)}<th>{String(row.label)}</th>{periods.slice(3).map(key=><><td key={key}>{shown(row[key])}</td><td key={key+'_pct'}>{shown(row[key+'_pct'])}</td></>)}</tr>)}</tbody></table></div><p>— = unavailable or not applicable. Actuals are posted internal ledger values, not certified financial statements.</p></article>
+  return <article className="fr-document fr-hotel-profitability"><header><h2>{department?'DEPARTMENTAL PROFITABILITY — ROOMS AND F&B':'FINANCIAL REPORTING — PROFITABILITY STATEMENT'}</h2><p>CURRENT PERIOD ENDING {end} · UGX · CLIENT FORMAT SUMMARY</p></header><div className="fr-wide-table"><table><thead><tr><th colSpan={6}>MONTH TO DATE</th><th rowSpan={2}>Description</th><th colSpan={6}>YEAR TO DATE</th></tr><tr>{[0,1].map(side=>['ACTUAL','%','BUDGET','%','LY ACTUAL','%'].map((label,i)=><th key={side+'-'+i}>{label}</th>))}</tr></thead><tbody>{rows.map(row=><tr key={String(row.source_row)} className={row.kind==='heading'?'fr-profit-heading':row.kind==='total'?'is-total':''}>{periods.slice(0,3).map(key=><Fragment key={key}><td>{shown(row[key])}</td><td>{shown(row[key+'_pct'])}</td></Fragment>)}<th>{String(row.label)}</th>{periods.slice(3).map(key=><Fragment key={key}><td>{shown(row[key])}</td><td>{shown(row[key+'_pct'])}</td></Fragment>)}</tr>)}</tbody></table></div><p>— = unavailable or not applicable. Actuals are posted internal ledger values, not certified financial statements.</p></article>
 }
 
 function AssetSchedule({ rows, start, end }: { rows: Row[]; start: string; end: string }) {
@@ -92,6 +94,8 @@ export default function FinancialReports() {
   const [data, setData] = useState<Record<string, Row[]>>({})
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [budgetValues,setBudgetValues]=useState<Record<string,string>>({})
+  const [budgetEvidence,setBudgetEvidence]=useState('')
   const [asset, setAsset] = useState({tag:'', name:'', category:'land', opening_date:'', cost:'', opening_depreciation:'0', residual_value:'0', annual_rate:'0', cost_account:'', accumulated_account:'', expense_account:'', evidence:''})
   const [authorization,setAuthorization]=useState({method:'event_charge',label:'',outlet:'',customer_id:'',account_code:'',funding_journal_id:'',limit:'',starts_on:today(),ends_on:today(),evidence:''})
   const [recon, setRecon] = useState({account_code:'',as_of:today(),source_type:'bank',source_balance:'',evidence:''})
@@ -106,7 +110,10 @@ export default function FinancialReports() {
       if (section === 'accounts' || section === 'journals') {
         const records = await readBackendRecords(root + '/' + section)
         setData({ [section]: records })
-      } else if(section==='hotel_profitability') {
+      } else if(section==='hotel_budgets') {
+        const result=await readBackendPayload(root+'/hotel-budgets?month='+encodeURIComponent(start.slice(0,7)+'-01'))
+        setData(result);setBudgetValues({});setBudgetEvidence('')
+      } else if(section==='hotel_profitability'||section==='hotel_department_profitability') {
         setData(await readBackendPayload(root+'/hotel-profitability?start='+encodeURIComponent(start)+'&end='+encodeURIComponent(end)))
       } else if (section in posSections) {
         setData({[section]: await readBackendRecords(root + '/pos-reports?start=' + encodeURIComponent(start) + '&end=' + encodeURIComponent(end) + '&type=' + posSections[section])})
@@ -136,7 +143,7 @@ export default function FinancialReports() {
   const rows = data[section] || []
   const periods=['mtd_actual','mtd_budget','mtd_ly_actual','ytd_actual','ytd_budget','ytd_ly_actual']
   const pair=(key:string)=>[key,key+'_pct']
-  const columns = section==='hotel_profitability'?[...periods.slice(0,3).flatMap(pair),'label',...periods.slice(3).flatMap(pair)]:rows.length ? Object.keys(rows[0]).filter(k => k !== 'id') : []
+  const columns = ['hotel_profitability','hotel_department_profitability'].includes(section)?[...periods.slice(0,3).flatMap(pair),'label',...periods.slice(3).flatMap(pair)]:rows.length ? Object.keys(rows[0]).filter(k => k !== 'id') : []
   const cell = (v: unknown) => typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? '')
   function exportCsv() {
     const quote = (value: unknown) => '"' + cell(value).replace(/^[=+@-](?=[^0-9])/, "'$&").replace(/"/g, '""') + '"'
@@ -157,7 +164,8 @@ export default function FinancialReports() {
     </div>
     {error && <p className="fr-error" role="alert">{error}</p>}
     <StatementPreview section={section} rows={rows} start={start} end={end}/>
-    {section==='hotel_profitability'&&<><p className="fr-reconciliation-note">Choose the first day of the month and a period end. Budget and room metrics remain unavailable until verified inputs exist.</p><HotelProfitabilityPreview rows={rows} end={end}/></>}
+    {['hotel_profitability','hotel_department_profitability'].includes(section)&&<><p className="fr-reconciliation-note">Choose the first day of the month and a period end. Full-month approved budgets only; room metrics remain unavailable. Department percentages use department revenue pending client approval.</p><HotelProfitabilityPreview rows={rows} end={end} department={section==='hotel_department_profitability'}/></>}
+    {section==='hotel_budgets'&&<section className="fr-action-form"><h2>Monthly budget · {start.slice(0,7)}</h2><p>Budget amounts use each account's natural balance: revenue credit-positive, expense debit-positive. Enter explicit zero where approved. Budgets do not create accounting journals.</p>{role==='financial manager'&&!!data.budget_accounts?.length&&!rows.some(r=>r.status==='approved'||r.status==='pending')&&<form onSubmit={e=>{e.preventDefault();void mutate(()=>createBackendRecord(root+'/hotel-budgets',{month:start.slice(0,7)+'-01',amounts:budgetValues,evidence:budgetEvidence}))}}><div className="fr-wide-table"><table className="fr-budget-entry"><thead><tr><th>Account</th><th>Type</th><th>Summary row</th><th>Detail row</th><th>Budget UGX</th></tr></thead><tbody>{data.budget_accounts.map(a=><tr key={String(a.code)}><td>{String(a.code)} — {String(a.name)}</td><td>{String(a.kind)}</td><td>{String(a.summary_row)}</td><td>{String(a.detail_row??'—')}</td><td><input aria-label={'Budget '+String(a.code)} required inputMode="decimal" type="number" step="0.01" value={budgetValues[String(a.code)]??''} onChange={e=>setBudgetValues(old=>({...old,[String(a.code)]:e.target.value}))}/></td></tr>)}</tbody></table></div><label>Approved budget source / evidence<textarea minLength={12} maxLength={500} required value={budgetEvidence} onChange={e=>setBudgetEvidence(e.target.value)}/></label><button disabled={busy||budgetEvidence.trim().length<12||data.budget_accounts.some(a=>!(String(a.code) in budgetValues)||budgetValues[String(a.code)].trim()==='')}>Submit monthly budget for approval</button></form>}{rows.map(row=><article key={String(row.id)} className="fr-document"><h3>{String(row.month)} · {String(row.status)}</h3><p>Prepared by {String(row.prepared_by)} · {String(row.account_count)} accounts</p><p>{String(row.evidence)}</p><div className="fr-wide-table"><table><thead><tr><th>Account</th><th>Budget UGX</th></tr></thead><tbody>{Object.entries((row.amounts||{}) as Record<string,string>).map(([code,amount])=><tr key={code}><td>{code}</td><td>{display(amount)}</td></tr>)}</tbody></table></div>{row.review_note&&<p>Review: {String(row.review_note)}</p>}{role==='general manager'&&row.status==='pending'&&(['approved','rejected'] as const).map(decision=><button type="button" disabled={busy} key={decision} onClick={()=>{const note=window.prompt('Record independent review evidence (12+ characters)');if(note&&note.trim().length>=12)void mutate(()=>runBackendAction(root+'/hotel-budgets',String(row.id),'review',{decision,note:note.trim()}))}}>{decision==='approved'?'Approve budget':'Reject budget'}</button>)}</article>)}</section>}
     {section==='fixed_assets' && <AssetSchedule rows={rows} start={start} end={end}/>} 
     {section==='asset_register' && role==='financial manager' && <form className="fr-action-form" onSubmit={e=>{e.preventDefault();void mutate(()=>createBackendRecord(root+'/assets',asset))}}>
       <h2 className="font-semibold">Register verified opening asset</h2>
@@ -221,7 +229,7 @@ export default function FinancialReports() {
       <button disabled={busy}>Prepare journal</button>
     </form>}
     {data.notices?.map((n,i)=><p key={i} className="fr-reconciliation-note">{cell(n.label)}</p>)}
-    {rows.length>0 && !['profit_and_loss','hotel_profitability','balance_sheet','cash_flow_indirect','cash_flow','fixed_assets'].includes(section) && <div className="fr-data-table"><table><thead><tr>{columns.map(c=><th key={c}>{c.replace(/_/g,' ')}</th>)}{section==='journals'&&<th>Action</th>}</tr></thead><tbody>{rows.map((r,i)=><tr key={String(r.id||i)}>{columns.map(c=><td key={c}>{c==='status' ? <span className={['variance','stale'].includes(String(r[c]))?'fr-status-bad':r[c]==='confirmed'?'fr-status-good':''}>{cell(r[c]).replace(/_/g,' ')}</span> : cell(r[c])}</td>)}{section==='journals'&&<td>{role==='general manager'&&r.status==='draft'&&<button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/journals',String(r.id),'approve'))}>Approve</button>}{role==='financial manager'&&r.status==='approved'&&<button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/journals',String(r.id),'post'))}>Post</button>}</td>}</tr>)}</tbody></table></div>}
+    {rows.length>0 && !['profit_and_loss','hotel_profitability','hotel_department_profitability','hotel_budgets','balance_sheet','cash_flow_indirect','cash_flow','fixed_assets'].includes(section) && <div className="fr-data-table"><table><thead><tr>{columns.map(c=><th key={c}>{c.replace(/_/g,' ')}</th>)}{section==='journals'&&<th>Action</th>}</tr></thead><tbody>{rows.map((r,i)=><tr key={String(r.id||i)}>{columns.map(c=><td key={c}>{c==='status' ? <span className={['variance','stale'].includes(String(r[c]))?'fr-status-bad':r[c]==='confirmed'?'fr-status-good':''}>{cell(r[c]).replace(/_/g,' ')}</span> : cell(r[c])}</td>)}{section==='journals'&&<td>{role==='general manager'&&r.status==='draft'&&<button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/journals',String(r.id),'approve'))}>Approve</button>}{role==='financial manager'&&r.status==='approved'&&<button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/journals',String(r.id),'post'))}>Post</button>}</td>}</tr>)}</tbody></table></div>}
     {!rows.length && !busy && <p className="fr-empty">No report loaded or no records available for the selected period.</p>}
   </section>
 }
