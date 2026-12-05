@@ -175,6 +175,27 @@ type ProvisionalBill = {
   methods: {code: string; label: string; enabled: boolean}[];
 }
 
+type CashReceipt = {receipt_number:string; check:string; business_date:string; currency:string; gross:string; net:string; tax:string; tendered:string; change:string; journal_status:string; notice:string}
+type TillSummary = {session:string; status:string; opening_float:string; cash_sales:string; expected_cash:string; counted_cash:string|null; variance:string|null; receipt_count:number; notice:string}
+
+function printCashReceipt(receipt: CashReceipt) {
+  const popup = window.open('', '_blank', 'width=480,height=650')
+  if (!popup) throw new Error('Allow pop-ups to print the cash receipt.')
+  popup.opener = null
+  popup.document.title = 'Internal cash receipt'
+  const heading = popup.document.createElement('h2')
+  heading.textContent = 'INTERNAL CASH RECEIPT'
+  popup.document.body.append(heading)
+  for (const text of [receipt.receipt_number, receipt.business_date,
+    'Total: UGX '+receipt.gross, 'Net: UGX '+receipt.net, 'Tax: UGX '+receipt.tax,
+    'Cash received: UGX '+receipt.tendered, 'Change: UGX '+receipt.change, receipt.notice]) {
+    const p = popup.document.createElement('p')
+    p.textContent = text
+    popup.document.body.append(p)
+  }
+  popup.focus(); popup.print()
+}
+
 function printProvisionalBill(bill: ProvisionalBill) {
   const popup = window.open('', '_blank', 'width=540,height=700')
   if (!popup) throw new Error('Allow pop-ups to print the provisional bill.')
@@ -237,7 +258,11 @@ export function BarPosWorkspace() {
   const [tenderMethod, setTenderMethod] = useState<'cash'|'electronic'>('cash')
   const [tenderAmount, setTenderAmount] = useState('')
   const [paymentReference, setPaymentReference] = useState('')
-  const [preflight, setPreflight] = useState<{check:string; bill_fingerprint:string; bill_total:string; tendered:string; change:string; blockers:string[]; notice:string} | null>(null)
+  const [preflight, setPreflight] = useState<{check:string; method:string; bill_fingerprint:string; bill_total:string; tendered:string; change:string; settlement_enabled:boolean; blockers:string[]; notice:string} | null>(null)
+  const [receipt, setReceipt] = useState<CashReceipt | null>(null)
+  const [tillSummary, setTillSummary] = useState<TillSummary | null>(null)
+  const [closingCount, setClosingCount] = useState('')
+  const [closingNote, setClosingNote] = useState('')
   const [orderQuantity, setOrderQuantity] = useState('1')
   const [orderNote, setOrderNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -383,6 +408,47 @@ export function BarPosWorkspace() {
     } catch(e) {setBillError(errorMessage(e))}
     finally {setBillBusy(false)}
   }
+  const confirmCash = async () => {
+    if (!visibleBill || !preflight?.settlement_enabled || tenderMethod !== 'cash' ||
+      preflight.check !== visibleBill.check || preflight.bill_fingerprint !== visibleBill.bill_fingerprint ||
+      Number(preflight.tendered)!==Number(tenderAmount) || billBusy || saving) return
+    if (!window.confirm('Confirm actual cash received. This records a cash receipt and deducts stock.')) return
+    setBillBusy(true);setBillError('');setPreflight(null)
+    try {
+      const result = await runBackendAction('hospitality-pos-checks', visibleBill.check, 'settle-cash', {amount:tenderAmount,bill_fingerprint:visibleBill.bill_fingerprint})
+      setReceipt(result as unknown as CashReceipt);setBillPreview(null);setTillSummary(null)
+      setSuccess('Cash recorded. The finance journal awaits independent approval.')
+      await load()
+    } catch(e) {setBillError(errorMessage(e))}
+    finally {setBillBusy(false)}
+  }
+  const retrieveReceipt = async () => {
+    if (!selectedCheck) return
+    setBillBusy(true);setBillError('')
+    try {setReceipt(await readBackendPayload('hospitality-pos-checks/'+encodeURIComponent(selectedCheck)+'/cash-receipt') as unknown as CashReceipt)}
+    catch(e){setBillError(errorMessage(e))}
+    finally{setBillBusy(false)}
+  }
+  const activeTill = cashierSessions.find(row=>row.status==='open')
+  const viewTill = async (id:string) => {
+    setSaving(true);setError('')
+    try {setTillSummary(await readBackendPayload('hospitality-cashier-sessions/'+encodeURIComponent(id)+'/cash-summary') as unknown as TillSummary)}
+    catch(e){setError(errorMessage(e))}
+    finally{setSaving(false)}
+  }
+  const closeTill = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!activeTill || !closingCount || saving || billBusy) return
+    if (!window.confirm('Confirm the physical cash count and close your till?')) return
+    setSaving(true);setError('')
+    try {
+      await runBackendAction('hospitality-cashier-sessions',val(activeTill.id),'close',{closing_count:closingCount,note:closingNote.trim()})
+      setTillSummary(await readBackendPayload('hospitality-cashier-sessions/'+encodeURIComponent(val(activeTill.id))+'/cash-summary') as unknown as TillSummary)
+      setClosingCount('');setClosingNote('');setBillPreview(null);setPreflight(null);setSuccess('Till closed. Review the recorded variance.')
+      await load()
+    } catch(e){setError(errorMessage(e))}
+    finally{setSaving(false)}
+  }
   const selectedChecks = checks.filter(r => !outlet || val(r.outlet) === outlet)
   const chooseTable = (table: Row) => {
     const open = selectedChecks.find(check => val(check.table) === val(table.id) && val(check.status) === 'open')
@@ -465,16 +531,37 @@ export function BarPosWorkspace() {
               <p>Bill: UGX {preflight.bill_total} · Proposed tender: UGX {preflight.tendered} · Proposed change: UGX {preflight.change}</p>
               <ul>{preflight.blockers.map(reason=><li key={reason}>{reason}</li>)}</ul>
               <Notice message={preflight.notice} kind="info"/>
+              {preflight.settlement_enabled && tenderMethod==='cash' && <button type="button" className="hs-button hs-button-primary" disabled={billBusy||saving} onClick={()=>void confirmCash()}>Confirm cash received</button>}
             </div>}
           </div>}
         </div>
-        {canOpenSession && <div className="hs-panel-head hs-panel-divider"><h2>Cashier till session</h2><span>Custody only, no payment posting</span></div>}
+        {canOpenSession && selectedChecks.some(row=>val(row.id)===selectedCheck && row.status==='settled') && <div className="hs-panel-body"><button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void retrieveReceipt()}>Retrieve cash receipt</button></div>}
+        {receipt && receipt.check===selectedCheck && <div className="hs-panel-body">
+          <h3>Recorded cash receipt</h3><p>{receipt.receipt_number}</p><p>Total: UGX {receipt.gross} · Change: UGX {receipt.change}</p><p>Finance journal: {receipt.journal_status}</p>
+          <button type="button" className="hs-button" onClick={()=>{try{printCashReceipt(receipt)}catch(e){setBillError(errorMessage(e))}}}>Print internal cash receipt</button>
+          <Notice message={receipt.notice} kind="info"/>
+        </div>}
+        {canOpenSession && <div className="hs-panel-head hs-panel-divider"><h2>Cashier till session</h2><span>Native cash pilot reconciliation</span></div>}
         {canOpenSession && <form className="hs-panel-body hs-order-form" onSubmit={e => void openCashier(e)}>
           <label>Opening cash float<input type="number" step="0.01" min="0" value={openingFloat} onChange={e=>setOpeningFloat(e.target.value)} disabled={saving || cashierSessions.some(x=>x.status==='open')}/></label>
           <button className="hs-button hs-button-primary" type="submit" disabled={saving || !outlet || cashierSessions.some(x=>x.status==='open')}>Open cashier session</button>
           <span className="hs-pill">{cashierSessions.find(x=>x.status==='open') ? 'Till open' : 'No open till'}</span>
         </form>}
-        <Notice message="Draft ordering and cashier shift opening are available. Payments, receipts, room charges, session closing, settlement and stock depletion remain disabled until financial controls are implemented." kind="info"/>
+        {canOpenSession && activeTill && <div className="hs-panel-body">
+          <button type="button" className="hs-button" disabled={saving||billBusy} onClick={()=>void viewTill(val(activeTill.id))}>Review till totals</button>
+          <form className="hs-order-form" onSubmit={e=>void closeTill(e)}>
+            <label>Physical cash count<input type="number" min="0" step="0.01" required value={closingCount} disabled={saving||billBusy} onChange={e=>setClosingCount(e.target.value)}/></label>
+            <label>Variance explanation<textarea maxLength={250} value={closingNote} disabled={saving||billBusy} onChange={e=>setClosingNote(e.target.value)}/></label>
+            <button className="hs-button hs-button-primary" disabled={saving||billBusy||!closingCount}>Close till</button>
+          </form>
+        </div>}
+        {canOpenSession && tillSummary && <div className="hs-panel-body"><h3>Till reconciliation</h3>
+          <p>Opening float: UGX {tillSummary.opening_float} · Cash sales: UGX {tillSummary.cash_sales}</p>
+          <p>Expected cash: UGX {tillSummary.expected_cash} · Receipts: {tillSummary.receipt_count}</p>
+          {tillSummary.counted_cash!==null && <p>Counted: UGX {tillSummary.counted_cash} · Variance: UGX {tillSummary.variance}</p>}
+          <Notice message={tillSummary.notice} kind="info"/>
+        </div>}
+        <Notice message="Native cash settlement is available only for explicitly configured pilot outlets. Electronic and other settlement methods, room charges, fiscal invoices and full till reconciliation remain pending." kind="info"/>
       </section>
     </div>
   </div>

@@ -11,6 +11,7 @@ from rest_framework.response import Response
 
 from apps.hospitality.bill_preview import build_bill_preview
 from apps.hospitality.cash_settlement import cashier_for_check, receipt_payload, settle_cash
+from apps.hospitality.cash_config import cash_config
 from apps.hospitality.settlement_preflight import preflight_settlement
 from apps.hospitality.models import (
     CashierSession, GuestFolio, KitchenOrderTicket, POSCheck, POSMembership,
@@ -260,6 +261,16 @@ class CashierSessionViewSet(PropertyScopedMixin, viewsets.ReadOnlyModelViewSet):
             raise ValidationError({"opening_float": "Opening float supports at most two decimals."})
         session = open_cashier_session(request.user, outlet, amount)
         return Response(self.get_serializer(session).data, status=201)
+
+    @action(detail=True, methods=("get",), url_path="cash-summary")
+    def cash_summary(self, request, pk=None):
+        from apps.hospitality.till_reconciliation import till_summary
+        session = self.get_object()
+        employee = require_property(request.user, session.branch_id)
+        require_outlet(employee, session.outlet)
+        response = Response(till_summary(session))
+        response["Cache-Control"] = "no-store"
+        return response
 
     @action(detail=True, methods=("post",), url_path="close")
     def close(self, request, pk=None):
@@ -583,17 +594,27 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
         lines = check.order_lines.values(
             "id", "item_name_snapshot", "quantity", "unit_price_snapshot", "line_total", "voided_at",
         )
-        response = Response(build_bill_preview(check, lines, cashier_session_open=cashier_session_open))
+        preview = build_bill_preview(check, lines, cashier_session_open=cashier_session_open)
+        if cashier_session_open and request.user.has_perm("hospitality.change_poscheck") and cash_config(check.outlet_id):
+            preview["notice"] = "Provisional bill. Cash pilot is configured; validate settlement before confirming actual cash received."
+        response = Response(preview)
         response["Cache-Control"] = "no-store"
         return response
 
     @action(detail=True, methods=("post",), url_path="settlement-preflight")
     def settlement_preflight(self, request, pk=None):
-        result = preflight_settlement(
-            request.user, self.get_object(), method=request.data.get("method"),
-            amount=request.data.get("amount"), reference=request.data.get("reference", ""),
-            fingerprint=request.data.get("bill_fingerprint"),
-        )
+        check = self.get_object()
+        if request.data.get("method") == "cash" and cash_config(check.outlet_id):
+            if request.data.get("reference"):
+                raise ValidationError("Cash does not use an electronic transaction reference.")
+            result = settle_cash(request.user, check, amount=request.data.get("amount"),
+                                 fingerprint=request.data.get("bill_fingerprint"), validate_only=True)
+        else:
+            result = preflight_settlement(
+                request.user, check, method=request.data.get("method"),
+                amount=request.data.get("amount"), reference=request.data.get("reference", ""),
+                fingerprint=request.data.get("bill_fingerprint"),
+            )
         response = Response(result)
         response["Cache-Control"] = "no-store"
         return response
@@ -615,7 +636,7 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
     def cash_receipt(self, request, pk=None):
         check = self.get_object()
         employee = cashier_for_check(request.user, check)
-        receipt = POSCashReceipt.objects.filter(check=check, session__cashier=employee).select_related("journal").first()
+        receipt = POSCashReceipt.objects.filter(pos_check=check, session__cashier=employee).select_related("journal").first()
         if receipt is None:
             from rest_framework.exceptions import NotFound
             raise NotFound("Cash receipt not found.")

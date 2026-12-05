@@ -43,3 +43,6 @@ Example shape (placeholders, no real rates or accounts supplied):
 "accounts":{"cash":"CASH_CODE","revenue":"REVENUE_CODE","tax":"TAX_CODE","inventory":"INVENTORY_CODE","cogs":"COGS_CODE"}}}
 ```
 The environment variable is POS_CASH_SETTLEMENT_CONFIG. Leave it unset in production.
+
+## Cashier pilot UI
+The configured outlet can validate the same posting controls without writes, then explicitly confirm cash received. Receipt retrieval and internal receipt printing are connected. Native till summary records opening float + net cash receipts and compares the physical close count; discrepancies require a reason. Cash drops, refunds, supervisor variance approval, fiscal invoices and full reconciliation remain release gates. No production config is enabled.

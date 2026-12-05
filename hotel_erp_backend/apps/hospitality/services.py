@@ -362,7 +362,7 @@ def open_cashier_session(user, outlet, opening_float):
 
 
 def close_cashier_session(user, session, closing_count, note):
-    """Close till custody only; does NOT reconcile sales, collect money or post revenue."""
+    """Close till custody; record a reason for a native cash variance."""
     from decimal import Decimal
     from django.utils import timezone
     from apps.hospitality.models import CashierSession
@@ -384,6 +384,11 @@ def close_cashier_session(user, session, closing_count, note):
             raise ValidationError({"status": "Session is already closed."})
         if locked.cashier_id != employee.pk:
             raise PermissionDenied("Only the owning cashier can close their till.")
+        if locked.cash_receipts.exists():
+            from apps.hospitality.till_reconciliation import till_summary
+            expected = Decimal(till_summary(locked)["expected_cash"])
+            if closing_count != expected and len(note) < 8:
+                raise ValidationError({"note": "Explain the cash variance (at least 8 characters)."})
         locked.status = CashierSession.STATUS_CLOSED
         locked.closed_at = timezone.now()
         locked.closed_by = employee

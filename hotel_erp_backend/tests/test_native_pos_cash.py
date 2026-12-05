@@ -64,6 +64,10 @@ def test_cash_settlement_atomic_retry_and_draft_journal(operational_context):
     with override_settings(POS_CASH_SETTLEMENT_CONFIG=cfg):
         assert c["bartender"].post(url+"settle-cash/",data,format="json").status_code==403
         assert cashier.post(url+"settle-cash/",dict(data,bill_fingerprint="stale"),format="json").status_code==400
+        validated=cashier.post(url+"settlement-preflight/",dict(data,method="cash"),format="json")
+        assert validated.status_code==200,validated.data
+        assert validated.data["settlement_enabled"] is True
+        assert POSCashReceipt.objects.count()==0
         first=cashier.post(url+"settle-cash/",data,format="json")
         assert first.status_code==201,first.data
         assert first.data["change"]=="8200.00"
@@ -73,7 +77,7 @@ def test_cash_settlement_atomic_retry_and_draft_journal(operational_context):
         assert retry.status_code==200,retry.data
         assert retry.data["receipt_number"]==first.data["receipt_number"]
         assert cashier.post(url+"settle-cash/",dict(data,amount="21000"),format="json").status_code==400
-    receipt=POSCashReceipt.objects.get(check=check)
+    receipt=POSCashReceipt.objects.get(pos_check=check)
     check.refresh_from_db()
     bal.refresh_from_db()
     assert check.status=="settled"
@@ -83,3 +87,12 @@ def test_cash_settlement_atomic_retry_and_draft_journal(operational_context):
     assert sum(x.debit for x in receipt.journal.lines.all())==sum(x.credit for x in receipt.journal.lines.all())==D("13800")
     assert cashier.get(url+"cash-receipt/").status_code==200
     assert c["other"].get(url+"cash-receipt/").status_code in (403,404)
+
+    session_url=f"/api/v1/hospitality-cashier-sessions/{receipt.session_id}/"
+    summary=cashier.get(session_url+"cash-summary/")
+    assert summary.status_code==200,summary.data
+    assert summary.data["expected_cash"]=="11800.00"
+    assert cashier.post(session_url+"close/",{"closing_count":"11700","note":""},format="json").status_code==400
+    closed=cashier.post(session_url+"close/",{"closing_count":"11700","note":"Count variance verified"},format="json")
+    assert closed.status_code==200,closed.data
+    assert cashier.get(session_url+"cash-summary/").data["variance"]=="-100.00"

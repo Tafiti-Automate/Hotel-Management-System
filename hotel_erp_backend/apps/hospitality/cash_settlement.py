@@ -45,7 +45,7 @@ def cashier_for_check(user, check):
 
 def receipt_payload(receipt):
     return {
-        "receipt_number": receipt.receipt_number, "check": str(receipt.check_id),
+        "receipt_number": receipt.receipt_number, "check": str(receipt.pos_check_id),
         "business_date": receipt.business_date.isoformat(), "currency": "UGX",
         "gross": str(receipt.gross), "net": str(receipt.net), "tax": str(receipt.tax),
         "tendered": str(receipt.tendered), "change": str(receipt.change),
@@ -56,14 +56,16 @@ def receipt_payload(receipt):
 
 
 @transaction.atomic
-def settle_cash(user, check, *, amount, fingerprint):
+def settle_cash(user, check, *, amount, fingerprint, validate_only=False):
     employee = cashier_for_check(user, check)
     Branch.objects.select_for_update().get(pk=check.branch_id)
     check = POSCheck.objects.select_for_update().get(pk=check.pk)
     cashier_for_check(user, check)
     tendered = money_amount(amount)
-    prior = POSCashReceipt.objects.filter(check=check).select_related("session", "journal").first()
+    prior = POSCashReceipt.objects.filter(pos_check=check).select_related("session", "journal").first()
     if prior:
+        if validate_only:
+            raise ValidationError("Check already settled.")
         if prior.session.cashier_id != employee.pk or prior.fingerprint != fingerprint or prior.tendered != tendered:
             raise ValidationError("Check already settled; do not collect another payment.")
         return prior, False
@@ -173,6 +175,16 @@ def settle_cash(user, check, *, amount, fingerprint):
     source_key = "native-pos-cash:" + str(check.pk)
     if LedgerJournal.objects.filter(branch_id=check.branch_id, source_key=source_key).exists():
         raise ValidationError("Existing POS journal requires Finance reconciliation.")
+    if validate_only:
+        return {
+            "check": str(check.pk), "method": "cash", "currency": "UGX",
+            "bill_total": format(gross, ".2f"), "tendered": format(tendered, ".2f"),
+            "change": format(change, ".2f"), "reference": "",
+            "cashier_session": str(session.pk), "bill_fingerprint": fingerprint,
+            "status": "preflight_only", "settlement_enabled": True,
+            "blockers": [],
+            "notice": "Cash pilot checks passed. Confirm actual cash received before recording. Final posting revalidates all controls.",
+        }
     journal = LedgerJournal.objects.create(branch_id=check.branch_id, period=periods[0],
         source_key=source_key, business_date=today, evidence="Internal cash receipt " + receipt_number,
         cash_activity="operating", prepared_by=user)
@@ -180,7 +192,7 @@ def settle_cash(user, check, *, amount, fingerprint):
     flow = CashFlow.objects.create(store_id=check.outlet_id, amount=gross,
         transaction_type=CashFlowType.INFLOW, reference=receipt_number, payment_method=payment_method,
         note="Native POS cash receipt; journal awaits independent approval.", created_by=user)
-    receipt = POSCashReceipt.objects.create(check=check, session=session, journal=journal, cashflow=flow,
+    receipt = POSCashReceipt.objects.create(pos_check=check, session=session, journal=journal, cashflow=flow,
         receipt_number=receipt_number, fingerprint=fingerprint, business_date=today,
         gross=gross, net=net, tax=tax, tendered=tendered, change=change, cogs=cogs)
     for item_id, qty in demand.items():

@@ -23,7 +23,7 @@ class Migration(migrations.Migration):
                 ("change", models.DecimalField(max_digits=15, decimal_places=2)),
                 ("cogs", models.DecimalField(max_digits=18, decimal_places=2)),
                 ("created_at", models.DateTimeField(auto_now_add=True)),
-                ("check", models.OneToOneField(to="hospitality.poscheck", on_delete=deletion.PROTECT, related_name="cash_receipt")),
+                ("pos_check", models.OneToOneField(to="hospitality.poscheck", on_delete=deletion.PROTECT, related_name="cash_receipt")),
                 ("session", models.ForeignKey(to="hospitality.cashiersession", on_delete=deletion.PROTECT, related_name="cash_receipts")),
                 ("journal", models.OneToOneField(to="finance.ledgerjournal", on_delete=deletion.PROTECT)),
                 ("cashflow", models.OneToOneField(to="finance.cashflow", on_delete=deletion.PROTECT)),

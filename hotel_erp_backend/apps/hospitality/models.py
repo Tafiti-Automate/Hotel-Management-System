@@ -429,7 +429,7 @@ class CashierSession(BaseModel):
 class POSCashReceipt(models.Model):
     """Immutable native POS cash receipt; accounting approval is separate."""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    check = models.OneToOneField(POSCheck, on_delete=models.PROTECT, related_name="cash_receipt")
+    pos_check = models.OneToOneField(POSCheck, on_delete=models.PROTECT, related_name="cash_receipt")
     session = models.ForeignKey(CashierSession, on_delete=models.PROTECT, related_name="cash_receipts")
     journal = models.OneToOneField("finance.LedgerJournal", on_delete=models.PROTECT)
     cashflow = models.OneToOneField("finance.CashFlow", on_delete=models.PROTECT)

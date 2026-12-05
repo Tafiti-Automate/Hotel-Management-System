@@ -529,7 +529,7 @@ class POSImportBatch(BaseModel):
             Branch.objects.select_for_update().get(pk=self.outlet.branch_id)
             batch = POSImportBatch.objects.select_for_update().get(pk=self.pk)
             if cash_config(batch.outlet_id) or POSCashReceipt.objects.filter(
-                check__outlet_id=batch.outlet_id, business_date=batch.business_date,
+                pos_check__outlet_id=batch.outlet_id, business_date=batch.business_date,
             ).exists():
                 raise ValidationError("External POS depletion is blocked for a native cash outlet/date.")
             lines = list(
@@ -924,7 +924,7 @@ class FiscalPeriod(BaseModel):
             blockers.append(f"{unresolved_pos.count()} POS import(s) need depletion.")
         from apps.hospitality.models import POSCashReceipt
         pending_native = POSCashReceipt.objects.filter(
-            check__branch=self.branch, business_date__range=(self.start_date, self.end_date),
+            pos_check__branch=self.branch, business_date__range=(self.start_date, self.end_date),
         ).exclude(journal__status="posted")
         if pending_native.exists():
             blockers.append("Native POS cash journals require independent approval and posting.")
