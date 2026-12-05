@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from apps.hospitality.bill_preview import build_bill_preview
 from apps.hospitality.cash_settlement import cashier_for_check, receipt_payload, settle_cash
 from apps.hospitality.cash_config import cash_config
+from apps.hospitality.extra_charges import approved_options
 from apps.hospitality.kot_cancellation import request_cancellation, review_cancellation, cancellation_payload
 from apps.hospitality.bill_operations import operate, operation_payload, supervisor, waiter_options
 from apps.hospitality.account_charges import account_targets, charge_payload
@@ -654,7 +655,7 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
     def bill_operation_options(self,request,pk=None):
         check=self.get_object()
         supervisor(request.user,check)
-        response=Response({"waiters":waiter_options(check)})
+        response=Response({"waiters":waiter_options(check),"extra_charges":approved_options(check)})
         response["Cache-Control"]="no-store"
         return response
 
@@ -672,7 +673,7 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
             request_id=request.data.get("request_id"),expected=request.data.get("bill_fingerprint"),
             reason=request.data.get("reason"),target=request.data.get("target"),
             lines=request.data.get("lines"),destination_expected=request.data.get("destination_fingerprint"),
-            partial_quantities=request.data.get("partial_quantities"),discount_amount=request.data.get("discount_amount"))
+            partial_quantities=request.data.get("partial_quantities"),discount_amount=request.data.get("discount_amount"),charge_code=request.data.get("charge_code"))
         response=Response(operation_payload(row),status=201 if created else 200)
         response["Cache-Control"]="no-store"
         return response

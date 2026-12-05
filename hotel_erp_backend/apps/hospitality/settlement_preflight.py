@@ -12,6 +12,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from apps.departments.models import Branch
 from apps.finance.ledger_models import LedgerJournal
 from apps.hospitality.models import CashierSession, POSCheck
+from apps.hospitality.extra_charges import extra_snapshot, extra_amount, validate_fee_for_settlement
 from apps.hospitality.services import require_outlet, require_property
 from apps.inventory.models import InventoryBalance
 from apps.materials_control.models import FiscalPeriod
@@ -27,7 +28,11 @@ def bill_fingerprint(check, lines):
          str(line["line_total"]))
         for line in lines if not line["voided_at"]
     )
-    return sha256(json.dumps([str(check.pk), str(getattr(check,"table_id",None)), getattr(check,"table_reference",""), str(getattr(check,"assigned_waiter_id",None)), rows], separators=(",", ":")).encode()).hexdigest()
+    parts=[str(check.pk), str(getattr(check,"table_id",None)), getattr(check,"table_reference",""), str(getattr(check,"assigned_waiter_id",None)), rows]
+    fee=extra_snapshot(check)
+    if fee:
+        parts.append(fee)
+    return sha256(json.dumps(parts, separators=(",", ":"), sort_keys=True).encode()).hexdigest()
 
 
 def money_amount(value):
@@ -83,7 +88,12 @@ def preflight_settlement(user, check, *, method, amount, reference, fingerprint)
     if not isinstance(fingerprint, str) or fingerprint != bill_fingerprint(check, snapshot):
         raise ValidationError({"bill": "The bill has changed. Refresh the bill before preparing settlement."})
     active = [line for line in lines if not line.voided_at]
-    total = sum((line.line_total for line in active), Decimal("0.00"))
+    from apps.hospitality.electronic_evidence import require_unheld
+    require_unheld(check)
+    if not active:
+        raise ValidationError("At least one active menu item is required.")
+    validate_fee_for_settlement(check)
+    total = sum((line.line_total for line in active), Decimal("0.00")) + extra_amount(check)
     tender, change, reference = validate_tender(method, total, amount, reference)
     session = CashierSession.objects.select_for_update().filter(
         branch_id=check.branch_id, outlet_id=check.outlet_id,

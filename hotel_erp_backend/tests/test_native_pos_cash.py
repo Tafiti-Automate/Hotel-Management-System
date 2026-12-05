@@ -1,4 +1,5 @@
 from datetime import timedelta
+from uuid import uuid4
 from decimal import Decimal as D
 
 import pytest
@@ -22,7 +23,8 @@ def test_tax_calculation():
 
 
 @pytest.mark.django_db
-def test_cash_settlement_atomic_retry_and_draft_journal(operational_context):
+@pytest.mark.parametrize("with_fee",[False,True])
+def test_cash_settlement_atomic_retry_and_draft_journal(operational_context,with_fee):
     c = operational_context
     cashier, employee = c["staff"]("Cashier", "cashier-native", c["a"])
     OutletAssignment.objects.create(employee=employee, outlet=c["outlet_a"], is_active=True)
@@ -48,7 +50,7 @@ def test_cash_settlement_atomic_retry_and_draft_journal(operational_context):
         business_date=today-timedelta(days=1), evidence="Test opening fixture", is_opening=True,
         status="posted", prepared_by=employee.user)
     for code, kind, cash in [("cash","asset",True), ("rev","revenue",False),
-        ("tax","liability",False), ("inv","asset",False), ("cogs","expense",False)]:
+        ("tax","liability",False), ("inv","asset",False), ("cogs","expense",False), ("fee","revenue",False)]:
         LedgerAccount.objects.create(branch=c["a"], code=code, name=code,
                                      kind=kind, is_cash=cash, report_group=code)
     PaymentMethod.objects.create(name="Native cash test")
@@ -61,7 +63,19 @@ def test_cash_settlement_atomic_retry_and_draft_journal(operational_context):
     cfg={str(c["outlet_a"].pk): {"enabled":True, "native_only":True, "tax_inclusive":True,
         "cash_payment_method":"Native cash test", "recipe_tax_rates":{str(recipe.pk):"18"},
         "accounts":{"cash":"cash","revenue":"rev","tax":"tax","inventory":"inv","cogs":"cogs"}}}
+    cfg[str(c["outlet_a"].pk)]["extra_charges"]={"enabled":True,"tax_and_revenue_approved":True,"types":{"service":{"label":"Service fee","amount":"1180","tax_rate":"18","revenue_account":"fee"}}}
     with override_settings(POS_CASH_SETTLEMENT_CONFIG=cfg):
+        if with_fee:
+            supervisor,supervisor_employee=c["staff"]("Bar Supervisor","fee-supervisor",c["a"])
+            OutletAssignment.objects.create(employee=supervisor_employee,outlet=c["outlet_a"],is_active=True)
+            op={"action":"extra_charge","request_id":str(uuid4()),"reason":"Approved service fee","charge_code":"service","bill_fingerprint":data["bill_fingerprint"]}
+            fee_result=supervisor.post(url+"bill-operation/",op,format="json")
+            assert fee_result.status_code==201,fee_result.data
+            assert supervisor.post(url+"bill-operation/",op,format="json").status_code==200
+            assert cashier.post(url+"settle-cash/",data,format="json").status_code==400
+            updated=cashier.get(url+"bill-preview/").data
+            assert updated["draft_total"]=="12980.00" and updated["extra_charge_total"]=="1180.00"
+            data["bill_fingerprint"]=updated["bill_fingerprint"]
         assert c["bartender"].post(url+"settle-cash/",data,format="json").status_code==403
         assert cashier.post(url+"settle-cash/",dict(data,bill_fingerprint="stale"),format="json").status_code==400
         validated=cashier.post(url+"settlement-preflight/",dict(data,method="cash"),format="json")
@@ -70,8 +84,8 @@ def test_cash_settlement_atomic_retry_and_draft_journal(operational_context):
         assert POSCashReceipt.objects.count()==0
         first=cashier.post(url+"settle-cash/",data,format="json")
         assert first.status_code==201,first.data
-        assert first.data["change"]=="8200.00"
-        assert first.data["tax"]=="1800.00"
+        assert first.data["change"]==("7020.00" if with_fee else "8200.00")
+        assert first.data["tax"]==("1980.00" if with_fee else "1800.00")
         assert first.data["journal_status"]=="draft"
         retry=cashier.post(url+"settle-cash/",data,format="json")
         assert retry.status_code==200,retry.data
@@ -84,15 +98,18 @@ def test_cash_settlement_atomic_retry_and_draft_journal(operational_context):
     assert bal.quantity_in_stock==D("9")
     assert CashFlow.objects.filter(reference=receipt.receipt_number).count()==1
     assert StockLedger.objects.filter(reference_id=receipt.pk).count()==1
-    assert sum(x.debit for x in receipt.journal.lines.all())==sum(x.credit for x in receipt.journal.lines.all())==D("13800")
+    assert sum(x.debit for x in receipt.journal.lines.all())==sum(x.credit for x in receipt.journal.lines.all())==D("14980" if with_fee else "13800")
+    assert receipt.journal.lines.filter(account__code="fee").count()==int(with_fee)
+    if with_fee:
+        assert receipt.journal.lines.get(account__code="fee").credit==D("1000")
     assert cashier.get(url+"cash-receipt/").status_code==200
     assert c["other"].get(url+"cash-receipt/").status_code in (403,404)
 
     session_url=f"/api/v1/hospitality-cashier-sessions/{receipt.session_id}/"
     summary=cashier.get(session_url+"cash-summary/")
     assert summary.status_code==200,summary.data
-    assert summary.data["expected_cash"]=="11800.00"
+    assert summary.data["expected_cash"]==("12980.00" if with_fee else "11800.00")
     assert cashier.post(session_url+"close/",{"closing_count":"11700","note":""},format="json").status_code==400
     closed=cashier.post(session_url+"close/",{"closing_count":"11700","note":"Count variance verified"},format="json")
     assert closed.status_code==200,closed.data
-    assert cashier.get(session_url+"cash-summary/").data["variance"]=="-100.00"
+    assert cashier.get(session_url+"cash-summary/").data["variance"]==("-1280.00" if with_fee else "-100.00")

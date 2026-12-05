@@ -5,6 +5,7 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from apps.hospitality.settlement_preflight import bill_fingerprint
+from apps.hospitality.extra_charges import extra_snapshot, extra_amount
 
 SETTLEMENT_METHODS = (
     ("cash", "Cash"),
@@ -27,7 +28,7 @@ def build_bill_preview(check, lines, *, cashier_session_open=False):
     if check.status != "open":
         raise ValidationError({"status": "Only open checks have a provisional bill."})
     active = [line for line in lines if not line["voided_at"]]
-    total = sum((line["line_total"] for line in active), Decimal("0.00"))
+    total = sum((line["line_total"] for line in active), Decimal("0.00")) + extra_amount(check)
     return {
         "check": str(check.pk),
         "reference": check.reference,
@@ -39,6 +40,8 @@ def build_bill_preview(check, lines, *, cashier_session_open=False):
         "active_line_count": len(active),
         "bill_fingerprint": bill_fingerprint(check, active),
         "draft_total": format(total, ".2f"),
+        "extra_charge": extra_snapshot(check),
+        "extra_charge_total": format(extra_amount(check),".2f"),
         "discount_total": format(sum((line.get("discount_amount",Decimal("0")) for line in active),Decimal("0")),".2f"),
         "cashier_session_open": cashier_session_open,
         "lines": [

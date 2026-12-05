@@ -141,6 +141,7 @@ class POSCheck(BaseModel):
         "employees.Employee", on_delete=models.PROTECT, related_name="opened_pos_checks",
     )
     assigned_waiter = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, null=True, blank=True, related_name="assigned_pos_checks")
+    extra_charge = models.JSONField(default=dict, blank=True)
     notes = models.TextField(blank=True)
 
     class Meta(BaseModel.Meta):
@@ -557,7 +558,7 @@ class POSBillOperation(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     source = models.ForeignKey(POSCheck, on_delete=models.PROTECT, related_name="bill_operations")
     destination = models.ForeignKey(POSCheck, on_delete=models.PROTECT, null=True, blank=True, related_name="received_bill_operations")
-    action = models.CharField(max_length=20, choices=[("split","Split"),("merge","Merge"),("transfer_table","Transfer table"),("transfer_waiter","Transfer waiter"),("cancel","Cancel draft"),("discount","Discount")])
+    action = models.CharField(max_length=20, choices=[("split","Split"),("merge","Merge"),("transfer_table","Transfer table"),("transfer_waiter","Transfer waiter"),("cancel","Cancel draft"),("discount","Discount"),("extra_charge","Extra charge"),("remove_charge","Remove extra charge")])
     request_id = models.UUIDField()
     request_hash = models.CharField(max_length=64)
     reason = models.CharField(max_length=250)

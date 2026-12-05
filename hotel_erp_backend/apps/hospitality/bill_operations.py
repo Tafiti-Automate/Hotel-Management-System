@@ -21,7 +21,8 @@ from apps.hospitality.electronic_evidence import require_unheld
 from apps.hospitality.settlement_preflight import bill_fingerprint
 from apps.materials_control.models import OutletAssignment
 
-ACTIONS=("split","merge","transfer_table","transfer_waiter","cancel","discount")
+ACTIONS=("split","merge","transfer_table","transfer_waiter","cancel","discount","extra_charge","remove_charge")
+from apps.hospitality.extra_charges import approved_fee, extra_snapshot, extra_amount
 
 
 def as_uuid(value):
@@ -56,7 +57,7 @@ def summary(check,rows):
     return {"id":str(check.pk),"reference":check.reference,"status":check.status,
         "table":str(check.table_id or ""),"table_reference":check.table_reference,
         "waiter":str(check.assigned_waiter_id or check.opened_by_id),
-        "total":format(total(rows),".2f"),"discount":format(sum((row.discount_amount for row in rows),Decimal("0")),".2f"),"lines":[str(row.pk) for row in rows]}
+        "total":format(total(rows)+extra_amount(check),".2f"),"extra_charge":extra_snapshot(check),"discount":format(sum((row.discount_amount for row in rows),Decimal("0")),".2f"),"lines":[str(row.pk) for row in rows]}
 
 
 def editable(check):
@@ -164,7 +165,7 @@ def waiter_options(check):
 
 
 @transaction.atomic
-def operate(user,source,*,action,request_id,expected,reason,target=None,lines=None,destination_expected=None, partial_quantities=None, discount_amount=None):
+def operate(user,source,*,action,request_id,expected,reason,target=None,lines=None,destination_expected=None, partial_quantities=None, discount_amount=None, charge_code=None):
     employee=supervisor(user,source)
     request_id=as_uuid(request_id)
     if action not in ACTIONS or not isinstance(reason,str) or not 8<=len(reason.strip())<=250:
@@ -189,7 +190,12 @@ def operate(user,source,*,action,request_id,expected,reason,target=None,lines=No
     discount=positive_decimal(discount_amount,2,Decimal("9999999999999.99")) if action=="discount" else None
     if action!="discount" and discount_amount is not None:
         raise ValidationError("Discount amount is only allowed for a discount operation.")
-    request_hash=sha256(json.dumps([action,str(target_id),ids,expected,destination_expected,reason,
+    if action=="extra_charge":
+        if not isinstance(charge_code,str) or not 1<=len(charge_code)<=50:
+            raise ValidationError("Select an approved extra charge.")
+    elif charge_code is not None:
+        raise ValidationError("Charge code only applies to Extra Charge.")
+    request_hash=sha256(json.dumps([action,str(target_id),ids,expected,destination_expected,reason,charge_code,
         sorted((key,format(value.normalize(),"f")) for key,value in quantities.items()),str(discount)],separators=(",",":")).encode()).hexdigest()
     Branch.objects.select_for_update().get(pk=source.branch_id)
     source=POSCheck.objects.select_for_update().get(pk=source.pk)
@@ -200,6 +206,8 @@ def operate(user,source,*,action,request_id,expected,reason,target=None,lines=No
             raise ValidationError("Operation request was already used for different details.")
         return prior,False
     editable(source)
+    if action in ("split","merge","cancel") and extra_snapshot(source):
+        raise ValidationError("Remove the extra charge with a recorded reason before splitting, merging or cancelling this bill.")
     rows=active_lines(source)
     if expected!=fingerprint(source,rows):
         raise ValidationError("Source bill changed. Refresh it before adjusting.")
@@ -234,6 +242,8 @@ def operate(user,source,*,action,request_id,expected,reason,target=None,lines=No
         if not destination:
             raise ValidationError("Destination check is outside the assigned outlet.")
         editable(destination)
+        if extra_snapshot(destination):
+            raise ValidationError("Remove the destination extra charge before merging bills.")
         if source.membership_id!=destination.membership_id or any((source.pos_reservation_id,source.reservation_id,destination.pos_reservation_id,destination.reservation_id)):
             raise ValidationError("Merge requires matching membership and no linked reservations.")
         dest_rows=active_lines(destination)
@@ -272,6 +282,18 @@ def operate(user,source,*,action,request_id,expected,reason,target=None,lines=No
         source.save(update_fields=("assigned_waiter","updated_at"))
     elif action=="discount":
         evidence["discount"]=apply_discount(source,rows,target_id,discount)
+    elif action=="extra_charge":
+        if not rows or extra_snapshot(source):
+            raise ValidationError("Extra charge requires active items and no existing extra charge.")
+        source.extra_charge=approved_fee(source,charge_code)
+        source.save(update_fields=("extra_charge","updated_at"))
+        evidence["added_charge"]=extra_snapshot(source)
+    elif action=="remove_charge":
+        if not extra_snapshot(source):
+            raise ValidationError("No extra charge to remove.")
+        evidence["removed_charge"]=extra_snapshot(source)
+        source.extra_charge={}
+        source.save(update_fields=("extra_charge","updated_at"))
     elif action=="cancel":
         if source.pos_reservation_id or source.reservation_id:
             raise ValidationError("Linked reservations require their own cancellation workflow.")

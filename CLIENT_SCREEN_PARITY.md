@@ -11,7 +11,7 @@ Source: screens.zip, photographs dated 2026-12-01. 25 photos including two dupli
 | 10.57.34 | Membership register | Membership exists; package/loyalty settlement pending |
 | 10.59.31 | Tutorials 1–5: POS module, points of sale, menu items, users/passwords, footer notes on bills/receipts | Outlet/recipe/role controls; footer notes pending |
 | 10.59.49 | Tutorials 6–11: placing orders, KOT notes, print bills, splitting bill, cash, electronic payments | Ordering/notes/print/split; cash gated, electronic evidence only |
-| 11.00.10 | Tutorials 12–17: post POS bills to rooms, merge bills, room service, extra charge, add items, POS discount | Room charge gated, draft merge/add/discount; room service and extra charge pending |
+| 11.00.10 | Tutorials 12–17: post POS bills to rooms, merge bills, room service, extra charge, add items, POS discount | Room charge gated, draft merge/add/discount; room service pending; extra charge controlled pilot |
 | 11.00.34 | Tutorials 18–23: KDS, KOT progress, KOT summary report, delete order items, returns/reversed sale, cashier handover report | KDS/progress; pre-preparation cancellation implemented, reversal and complete handover pending |
 | 11.00.53 | Tutorials 24–29: POS printers, close day, clear pending order, menu costing, POS reservations, reservation deposit | Browser printing/draft cancel/costing/reservations partial; printer routing, close day, deposits pending |
 | 11.01.29 | Tutorials 36–41: preset KOT notes, loyalty payment member, tables, auto menu pricing, order notes, credit sales | Notes/tables/credit pilot; presets, loyalty, auto pricing parity pending |
@@ -22,7 +22,7 @@ Source: screens.zip, photographs dated 2026-12-01. 25 photos including two dupli
 | 11.12.23 | Kitchen Display System, chef password | Role-based chef access; reauthentication lifecycle review pending |
 | 11.19.00 | Current Order, KOT, BILL, TABS, SETTLE, OPTIONS | Functions partial; consolidated touch layout and TABS behavior pending |
 | 11.19.57 | Settle Payment: Cash, Credit Sale, Electronic, Charge to Room, Charge to Event, House Use, Meal Plan, Complimentary; Number of Pax | Seven gated posting pilots, electronic evidence; pax and modal parity pending |
-| 11.21.07 | Options: Order List, Delivery, Extra Charge, View KOT Progress, Posting Date, Returns, Close Day, Deposits, Discounts, Room Service, Split/Transfer, Delete Item(s), Sales Report, KOT Report, Footer Notes, Memberships | Partial; use these labels to guide acceptance |
+| 11.21.07 | Options: Order List, Delivery, Extra Charge, View KOT Progress, Posting Date, Returns, Close Day, Deposits, Discounts, Room Service, Split/Transfer, Delete Item(s), Sales Report, KOT Report, Footer Notes, Memberships | Extra Charge pilot implemented; other remaining features partial; use these labels to guide acceptance |
 | 11.22.03 | KOT progress: New, Seen, Processing, Ready; refresh/view details | KDS progression; presentation parity review pending |
 
 Tafiti design choices: property/outlet isolation, independent finance approval, explicit tax policy, stale-bill checks, idempotency, immutable evidence, gated pilots and independent chef acknowledgement. Not confirmed vendor features. Client approval required for actual policy. Final integration: back$front.

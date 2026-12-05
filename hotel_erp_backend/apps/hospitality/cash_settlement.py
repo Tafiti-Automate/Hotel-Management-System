@@ -12,6 +12,7 @@ from apps.finance.ledger_models import LedgerAccount, LedgerJournal, LedgerLine
 from apps.finance.ledger_validation import validate_lines
 from apps.finance.models import CashFlow, PaymentMethod
 from apps.hospitality.cash_config import cash_config
+from apps.hospitality.extra_charges import validate_fee_for_settlement
 from apps.hospitality.models import CashierSession, POSCashReceipt, POSAccountCharge, POSCheck
 from apps.hospitality.account_charges import resolve_target
 from apps.hospitality.settlement_authorizations import SPECIAL_METHODS, INTERNAL_METHODS, resolve_authorization
@@ -51,6 +52,7 @@ def receipt_payload(receipt):
         "business_date": receipt.business_date.isoformat(), "currency": "UGX",
         "gross": str(receipt.gross), "net": str(receipt.net), "tax": str(receipt.tax),
         "tendered": str(receipt.tendered), "change": str(receipt.change),
+        "extra_charge": receipt.pos_check.extra_charge,
         "journal_status": receipt.journal.status,
         "status": "cash_recorded",
         "notice": "Internal cash receipt, not a fiscal tax invoice.",
@@ -104,7 +106,15 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
     if fingerprint != bill_fingerprint(check, snapshot):
         raise ValidationError("Bill changed; review it again before settlement.")
     active = [x for x in lines if not x.voided_at]
-    gross = sum((x.line_total for x in active), ZERO)
+    if not active:
+        raise ValidationError("At least one active menu item is required.")
+    fee=validate_fee_for_settlement(check)
+    fee_amount=Decimal(fee.get("amount","0.00"))
+    fee_tax=Decimal(fee.get("tax","0.00"))
+    fee_net=fee_amount-fee_tax
+    if fee and method in (*INTERNAL_METHODS,"meal_plan"):
+        raise ValidationError("Remove extra charges before internal consumption or meal plan settlement.")
+    gross = sum((x.line_total for x in active), ZERO)+fee_amount
     if method in (*INTERNAL_METHODS,"meal_plan") and any(x.discount_amount>0 for x in active):
         raise ValidationError("Discounted checks are not eligible for internal consumption or meal plan redemption.")
     if noncash:
@@ -132,7 +142,7 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
     if cfg.get("tax_inclusive") is not True or not isinstance(cfg.get("recipe_tax_rates"), dict):
         raise ValidationError("Finance must explicitly configure tax-inclusive pricing and every recipe tax rate.")
     rates = cfg["recipe_tax_rates"]
-    tax = ZERO
+    tax = fee_tax
     demand = defaultdict(lambda: Decimal("0.0000"))
     for line in active:
         if line.recipe.outlet_id != check.outlet_id or line.line_total <= 0:
@@ -205,7 +215,14 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
             raise ValidationError("Internal consumption requires positive valued ingredient cost.")
         rows=[(accounts["receivable"],cogs,ZERO),(accounts["inventory"],ZERO,cogs)]
     else:
-        rows = [(accounts["receivable" if noncash else "cash"], gross, ZERO), (accounts["revenue"], ZERO, net)]
+        rows = [(accounts["receivable" if noncash else "cash"], gross, ZERO)]
+        if fee and fee["revenue_account"]!=accounts["revenue"].code:
+            fee_account=LedgerAccount.objects.select_for_update().filter(branch_id=check.branch_id,code=fee["revenue_account"],is_active=True,kind="revenue",is_cash=False).first()
+            if not fee_account:
+                raise ValidationError("Extra-charge revenue account is no longer available.")
+            rows.extend([(accounts["revenue"], ZERO, net-fee_net),(fee_account,ZERO,fee_net)])
+        else:
+            rows.append((accounts["revenue"], ZERO, net))
         if tax:
             rows.append((accounts["tax"], ZERO, tax))
         if cogs:

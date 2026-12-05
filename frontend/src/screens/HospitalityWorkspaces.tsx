@@ -170,7 +170,7 @@ export function ReceptionWorkspace() {
 type ProvisionalBill = {
   check: string; reference: string; outlet: string; table: string; as_of: string;
   status: 'provisional'; currency: string; draft_total: string; active_line_count: number;
-  cashier_session_open: boolean; settlement_enabled: boolean; notice: string; bill_fingerprint: string; discount_total?:string;
+  cashier_session_open: boolean; settlement_enabled: boolean; notice: string; bill_fingerprint: string; discount_total?:string; extra_charge?:{code?:string;label?:string;amount?:string;tax?:string}; extra_charge_total?:string;
   electronic_evidence_enabled?: boolean; electronic_hold?: boolean; kitchen_hold?:boolean;
   lines: {item: string; quantity: string; unit_price: string; line_total: string}[];
   methods: {code: string; label: string; enabled: boolean}[];
@@ -212,7 +212,7 @@ function printProvisionalBill(bill: ProvisionalBill) {
   const table = popup.document.createElement('table')
   table.style.width = '100%'
   table.style.borderCollapse = 'collapse'
-  for (const values of [['Item', 'Qty', 'Unit price', 'Total'], ...bill.lines.map(line => [line.item, line.quantity, line.unit_price, line.line_total])]) {
+  for (const values of [['Item', 'Qty', 'Unit price', 'Total'], ...bill.lines.map(line => [line.item, line.quantity, line.unit_price, line.line_total]), ...(bill.extra_charge?.label?[[bill.extra_charge.label,'1',bill.extra_charge.amount||'',bill.extra_charge.amount||'']]:[])]) {
     const row = table.insertRow()
     for (const value of values) {
       const cell = row.insertCell()
@@ -289,6 +289,7 @@ export function BarPosWorkspace() {
   const [adjustTarget,setAdjustTarget]=useState('')
   const [adjustReason,setAdjustReason]=useState('')
   const [adjustWaiters,setAdjustWaiters]=useState<Row[]>([])
+  const [extraCharges,setExtraCharges]=useState<Row[]>([])
   const [adjustHistory,setAdjustHistory]=useState<Row[]>([])
   useEffect(()=>{setAdjustLines([]);setPartialQuantities({});setDiscountAmount('');setAdjustTarget('');setAdjustReason('');setAdjustHistory([]);setAdjustWaiters([])},[selectedCheck,outlet])
   const load = useCallback(async () => {
@@ -445,8 +446,8 @@ export function BarPosWorkspace() {
     if(!selectedCheck||!canAdjustBill)return
     setBillBusy(true);setBillError('')
     try{
-      const options=await readBackendPayload('hospitality-pos-checks/'+encodeURIComponent(selectedCheck)+'/bill-operation-options') as unknown as {waiters:Row[]}
-      setAdjustWaiters(options.waiters)
+      const options=await readBackendPayload('hospitality-pos-checks/'+encodeURIComponent(selectedCheck)+'/bill-operation-options') as unknown as {waiters:Row[];extra_charges:Row[]}
+      setAdjustWaiters(options.waiters);setExtraCharges(options.extra_charges)
       setAdjustHistory(await readBackendPayload('hospitality-pos-checks/'+encodeURIComponent(selectedCheck)+'/bill-operation-history') as unknown as Row[])
     }catch(e){setBillError(errorMessage(e))}
     finally{setBillBusy(false)}
@@ -464,7 +465,8 @@ export function BarPosWorkspace() {
       }
       const row=await runBackendAction('hospitality-pos-checks',visibleBill.check,'bill-operation',{
         action:adjustAction,request_id:requestId,bill_fingerprint:visibleBill.bill_fingerprint,
-        reason:adjustReason.trim(),target:adjustTarget||null,lines:adjustAction==='split'?adjustLines:[],
+        reason:adjustReason.trim(),target:adjustAction==='extra_charge'?null:adjustTarget||null,lines:adjustAction==='split'?adjustLines:[],
+        charge_code:adjustAction==='extra_charge'?adjustTarget:null,
         destination_fingerprint:destinationFingerprint||null,
         partial_quantities:adjustAction==='split'?Object.fromEntries(adjustLines.filter(id=>partialQuantities[id]?.trim()).map(id=>[id,partialQuantities[id]])):{},
         discount_amount:adjustAction==='discount'?discountAmount:null,
@@ -627,7 +629,7 @@ export function BarPosWorkspace() {
           </form>
           <label>Kitchen order note (optional)<input maxLength={250} value={orderNote} disabled={!canAddLine || !selectedCheck || saving} onChange={e=>setOrderNote(e.target.value)} placeholder="e.g. no onions, well done, serve together"/></label>
           <div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Menu item</th><th>Qty</th><th>Kitchen note</th><th>Unit price</th><th>Line total</th><th>Status</th></tr></thead><tbody>{orderLines.map(line=>{const ticket=tickets.find(row=>val(row.id)===val(line.kitchen_ticket));const cancellation=line.cancellation as Row|null|undefined;return <tr key={val(line.id)}><td>{val(line.item_name_snapshot)}</td><td>{val(line.quantity)}</td><td>{val(line.order_note)||'—'}</td><td>{val(line.unit_price_snapshot)}</td><td>{val(line.line_total)}</td><td>{line.voided_at ? <span className="hs-pill">Voided — {val(line.void_reason)}</span> : ticket ? <><span className={`hs-pill hs-kot-${val(ticket.status)}`}>KOT · {val(ticket.status)}</span>{cancellation?.status==='pending'?<small>Awaiting chef review</small>:canAdjustBill&&['new','seen'].includes(val(ticket.status))&&<button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void requestKitchenCancellation(val(line.id))}>Delete Item(s)</button>}</> : canVoidLine ? <button className="hs-button" disabled={saving} type="button" onClick={() => void voidLine(val(line.id))}>Void</button> : <span className="hs-pill">Draft</span>}</td></tr>})}</tbody></table></div>
-          <strong className="hs-order-total">Draft total: {orderLines.filter(row=>!row.voided_at).reduce((sum,row)=>sum+Number(row.line_total||0),0).toLocaleString('en-UG',{maximumFractionDigits:2})}</strong>
+          <strong className="hs-order-total">Menu subtotal: {orderLines.filter(row=>!row.voided_at).reduce((sum,row)=>sum+Number(row.line_total||0),0).toLocaleString('en-UG',{maximumFractionDigits:2})}</strong>
           <div className="hs-inline-actions"><button type="button" className="hs-button hs-button-primary" disabled={!canSendKot || !selectedCheck || saving || !orderLines.some(row=>!row.voided_at&&!row.kitchen_ticket)} onClick={() => void sendKot()}><Icon name="restaurant" size={16}/> Send KOT to kitchen</button>{tickets.map(ticket=><span key={val(ticket.id)} className={`hs-pill hs-kot-${val(ticket.status)}`}>{val(ticket.ticket_number)} · {val(ticket.status)}</span>)}</div>
         </div>
         <div className="hs-panel-head hs-panel-divider"><h2>Bill and settlement review</h2><span>Provisional · no payment posting</span></div>
@@ -638,6 +640,7 @@ export function BarPosWorkspace() {
             <p>{visibleBill.reference} · {visibleBill.table} · {visibleBill.outlet}</p>
             <div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Item</th><th>Quantity</th><th>Unit price</th><th>Total</th></tr></thead><tbody>{visibleBill.lines.map((line,index)=><tr key={index}><td>{line.item}</td><td>{line.quantity}</td><td>{line.unit_price}</td><td>{line.line_total}</td></tr>)}</tbody></table></div>
             {Number(visibleBill.discount_total||0)>0&&<p>Approved discount: UGX {visibleBill.discount_total}</p>}
+            {visibleBill.extra_charge?.label&&<p>Extra Charge: {visibleBill.extra_charge.label} · UGX {visibleBill.extra_charge.amount} (tax included: {visibleBill.extra_charge.tax})</p>}
             <strong className="hs-order-total">{visibleBill.currency} {visibleBill.draft_total}</strong>
             <p>Snapshot: {new Date(visibleBill.as_of).toLocaleString('en-UG')}</p>
             <button type="button" className="hs-button" disabled={saving || billBusy || !visibleBill.active_line_count} onClick={() => {try {printProvisionalBill(visibleBill)} catch(e){setBillError(errorMessage(e))}}}>Print provisional bill</button>
@@ -648,14 +651,16 @@ export function BarPosWorkspace() {
             {visibleBill.kitchen_hold&&<Notice message="Kitchen cancellation pending. Wait for chef acknowledgement before settling or changing this bill." kind="info"/>}
             {canAdjustBill&&!visibleBill.electronic_hold&&!visibleBill.kitchen_hold&&<div className="hs-order-form">
               <h3>Supervisor bill operations</h3>
-              <label>Operation<select value={adjustAction} disabled={billBusy} onChange={e=>{setAdjustAction(e.target.value);setAdjustTarget('');setAdjustLines([]);setPartialQuantities({});setDiscountAmount('')}}>{['split','merge','transfer_table','transfer_waiter','cancel','discount'].map(k=><option key={k} value={k}>{k.replace(/_/g,' ')}</option>)}</select></label>
+              <label>Operation<select value={adjustAction} disabled={billBusy} onChange={e=>{setAdjustAction(e.target.value);setAdjustTarget('');setAdjustLines([]);setPartialQuantities({});setDiscountAmount('')}}>{['split','merge','transfer_table','transfer_waiter','cancel','discount','extra_charge','remove_charge'].map(k=><option key={k} value={k}>{k.replace(/_/g,' ')}</option>)}</select></label>
               {adjustAction==='split'&&<fieldset><legend>Select undispatched items; optional quantity to move</legend>{orderLines.filter(row=>!row.voided_at&&!row.kitchen_ticket).map(row=><div key={val(row.id)}><label><input type="checkbox" checked={adjustLines.includes(val(row.id))} onChange={e=>setAdjustLines(old=>e.target.checked?[...old,val(row.id)]:old.filter(id=>id!==val(row.id)))}/> {val(row.item_name_snapshot)} · {val(row.quantity)}</label>{adjustLines.includes(val(row.id))&&<label>Quantity to move<input type="number" min="0.0001" max={val(row.quantity)} step="0.0001" value={partialQuantities[val(row.id)]||''} placeholder="Whole item" onChange={e=>setPartialQuantities(old=>({...old,[val(row.id)]:e.target.value}))}/></label>}</div>)}</fieldset>}
               {adjustAction==='discount'&&<><label>Discount line<select value={adjustTarget} onChange={e=>setAdjustTarget(e.target.value)}><option value="">Select active line</option>{orderLines.filter(row=>!row.voided_at).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.item_name_snapshot)} · UGX {val(row.line_total)}</option>)}</select></label><label>Additional discount (UGX)<input type="number" min="0.01" step="0.01" value={discountAmount} onChange={e=>setDiscountAmount(e.target.value)}/></label></>}
+              {adjustAction==='extra_charge'&&<><button type="button" className="hs-button" disabled={billBusy} onClick={()=>void loadAdjustmentOptions()}>Load approved extra charges</button><label>Extra charge<select value={adjustTarget} onChange={e=>setAdjustTarget(e.target.value)}><option value="">Select approved fee</option>{extraCharges.map(row=><option key={val(row.code)} value={val(row.code)}>{val(row.label)} · UGX {val(row.amount)}</option>)}</select></label></>}
+              {adjustAction==='remove_charge'&&<Notice message="Remove the existing charge with an audit reason before splitting, merging or cancelling the bill." kind="info"/>}
               {adjustAction==='merge'&&<label>Destination check<select value={adjustTarget} onChange={e=>setAdjustTarget(e.target.value)}><option value="">Select check</option>{selectedChecks.filter(row=>row.status==='open'&&val(row.id)!==selectedCheck).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.reference)}</option>)}</select></label>}
               {adjustAction==='transfer_table'&&<label>Destination table<select value={adjustTarget} onChange={e=>setAdjustTarget(e.target.value)}><option value="">Select table</option>{tables.filter(row=>val(row.outlet)===outlet&&row.is_active!==false&&!selectedChecks.some(c=>c.status==='open'&&val(c.table)===val(row.id))).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.code)}</option>)}</select></label>}
               {adjustAction==='transfer_waiter'&&<><button className="hs-button" type="button" disabled={billBusy} onClick={()=>void loadAdjustmentOptions()}>Load assigned operators</button><label>New operator<select value={adjustTarget} onChange={e=>setAdjustTarget(e.target.value)}><option value="">Select operator</option>{adjustWaiters.map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.name)}</option>)}</select></label></>}
               <label>Reason<input maxLength={250} value={adjustReason} disabled={billBusy} onChange={e=>setAdjustReason(e.target.value)}/></label>
-              <button className="hs-button hs-button-primary" type="button" disabled={billBusy||saving||adjustReason.trim().length<8||(adjustAction==='split'&&!adjustLines.length)||(['merge','transfer_table','transfer_waiter','discount'].includes(adjustAction)&&!adjustTarget)||(adjustAction==='discount'&&Number(discountAmount)<=0)} onClick={()=>void adjustBill()}>Apply draft adjustment</button>
+              <button className="hs-button hs-button-primary" type="button" disabled={billBusy||saving||adjustReason.trim().length<8||(adjustAction==='split'&&!adjustLines.length)||(['merge','transfer_table','transfer_waiter','discount','extra_charge'].includes(adjustAction)&&!adjustTarget)||(adjustAction==='discount'&&Number(discountAmount)<=0)} onClick={()=>void adjustBill()}>Apply draft adjustment</button>
               <Notice message="Only authorized draft adjustments. Dispatched items and financial records remain protected." kind="info"/>
             </div>}
             {canOpenSession && visibleBill.cashier_session_open && !visibleBill.electronic_hold && <div className="hs-order-form">

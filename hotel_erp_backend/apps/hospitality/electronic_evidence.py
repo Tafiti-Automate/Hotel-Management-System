@@ -11,6 +11,7 @@ from apps.departments.models import Branch
 from apps.hospitality.models import CashierSession, POSCheck, POSElectronicEvidence
 from apps.hospitality.services import require_property, require_outlet
 from apps.hospitality.settlement_preflight import bill_fingerprint, validate_tender
+from apps.hospitality.extra_charges import extra_amount, validate_fee_for_settlement
 
 
 def evidence_enabled(outlet_id):
@@ -65,7 +66,10 @@ def submit_evidence(user, pos_check, *, channel, reference, amount, fingerprint)
     current = bill_fingerprint(pos_check, rows)
     if fingerprint != current or pos_check.status != POSCheck.STATUS_OPEN:
         raise ValidationError("The open bill has changed. Refresh before submitting evidence.")
-    total = sum((r["line_total"] for r in rows if not r["voided_at"]), Decimal("0.00"))
+    if not any(not row["voided_at"] for row in rows):
+        raise ValidationError("At least one active menu item is required.")
+    validate_fee_for_settlement(pos_check)
+    total = sum((r["line_total"] for r in rows if not r["voided_at"]), Decimal("0.00")) + extra_amount(pos_check)
     amount, _, _ = validate_tender("electronic", total, amount, reference)
     previous = POSElectronicEvidence.objects.filter(channel=channel, reference=reference).first()
     if previous:
