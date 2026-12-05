@@ -14,6 +14,7 @@ from .ledger_models import LedgerAccount, LedgerJournal, LedgerLine  # noqa: F40
 from .asset_models import FixedAsset, AssetDepreciation  # noqa: F401
 from .reconciliation_models import AccountReconciliation  # noqa: F401
 from .profitability_budget_models import ProfitabilityBudget  # noqa: F401
+from .room_statistics_models import RoomStatistics  # noqa: F401
 
 
 class PaymentMethod(BaseModel):

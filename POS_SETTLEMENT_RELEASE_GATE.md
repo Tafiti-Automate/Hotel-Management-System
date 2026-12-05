@@ -97,3 +97,6 @@ Rooms and F&B source schedules with explicit detail mapping; department totals r
 
 ## Phase 5.3 expanded workbook schedules
 Visible Format row labels through 806 included, additional direct mapped operating departments and overhead detail totals. Internal Laundry and Staff Cafeteria charge-outs intentionally remain unavailable; overlapping Boat/Jetty/Transportation/F&B rollups and exact formula parity require approval. No fabricated transfers or postings. Occupancy, ARR, exchange rate and RevPAR still pending.
+
+## Phase 5.4 room performance
+Daily approved statistics and explicit lodging-only posted GL reconciliation provide workbook rows 8–12. Current date and incomplete periods unavailable, no assumed historical inventory or currency rates. KPI formulas are proposed definitions subject to client approval, not certified workbook formula parity. Budget KPIs and automated night audit remain outstanding.

@@ -12,6 +12,7 @@ from apps.departments.models import Branch
 from .ledger_models import LedgerAccount, LedgerJournal, LedgerLine
 from .ledger_service import _scope
 from .profitability_budgets import budget_amounts
+from .room_statistics import period_statistics
 from .profitability_details import SCHEDULES,detail_values,detail_denominator
 
 ZERO=Decimal("0.00")
@@ -160,14 +161,18 @@ def profitability(*,actor,branch_id,start,end):
                 values[key]=result
                 sources[key]=amounts
         notes.append({"label":key.replace("_"," ").upper()+": "+status})
+    kpis={}
+    for key,(first,last) in periods.items():
+        kpis[key],status=period_statistics(branch_id,first,last,mapping,opening)
+        notes.append({"label":key.upper()+" ROOM STATISTICS: "+status})
     rows=[]
     for row,label,kind in ROWS:
         data={"source_row":row,"label":label,"kind":kind}
         for key in PERIOD_KEYS:
             result=values.get(key)
-            value=result.get(row) if result is not None else None
+            value=kpis.get(key,{}).get(row) if kind=="kpi" else result.get(row) if result is not None else None
             data[key]=money(value) if value is not None else None
-            gross=result.get(24) if result is not None else None
+            gross=result.get(24) if result is not None and kind!="kpi" else None
             # Explicit provisional convention; source percentages not fully specified.
             data[key+"_pct"]=money(value/gross*100) if value is not None and gross else None
         rows.append(data)
@@ -195,6 +200,6 @@ def profitability(*,actor,branch_id,start,end):
     pending=LedgerJournal.objects.filter(branch_id=branch_id,business_date__range=(date(end.year,1,1),end)).exclude(status="posted").count()
     notes.extend([{"label":"Source: Profit or Loss Format.xls, visible Format sheet, rows 8–57. Summary and detailed schedule labels through row 806; internal allocations remain outstanding."},
         {"label":"YTD is calendar-year-to-date (January 1). Previous year uses the comparable date; February 29 is clamped when necessary. Percentage columns use gross operating revenue as a provisional denominator, pending client approval."},
-        {"label":"Budgets require every included calendar month to be approved, and no partial-month proration is assumed. Room metrics remain unavailable; blanks are not zero. Gift shop and administration revenue must have an approved allocation to one of the five source department profit lines."},
+        {"label":"Budgets require every included calendar month to be approved, and no partial-month proration is assumed. Room KPI budgets remain unavailable; actual KPIs require approved daily evidence and reconciled lodging revenue. Blanks are not zero. Gift shop and administration revenue must have an approved allocation to one of the five source department profit lines."},
         {"label":f"Current YTD unposted journals excluded: {pending}. No automatic account classification or revenue recognition is performed."}])
     return {"hotel_profitability":rows,"hotel_department_profitability":details,"notices":notes+detail_notes+[{"label":"Detail rows require explicit mappings. Gift shop, transport, boat and jetty are direct attributed subsets, not certified consolidated rollups. Rooms/F&B remain unavailable if their original summary reconciliation fails. Laundry and staff cafeteria charge-out schedules are unavailable until an approved allocation policy is implemented. Expense-only schedule percentages are unavailable; other departmental percentages use mapped revenue provisionally."}]}
