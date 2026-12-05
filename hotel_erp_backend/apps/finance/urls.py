@@ -7,6 +7,7 @@ from apps.hospitality.day_close_api import DayCloseRegister, DayCloseAction
 from rest_framework.routers import DefaultRouter
 from .hotel_profitability_api import HotelProfitability, HotelBudgets, HotelBudgetReview, HotelProfitabilityExport
 from .room_statistics_api import RoomStatisticsRegister, RoomStatisticsReview
+from .pos_sales_reports import DetailedPOSSales, POSReportDetail, POSCashiersReport
 from .financial_reports import FinancialStatements, FinancialAccounts, FinancialJournals, FinancialJournalAction, FinancialAssets, FinancialAssetDepreciation, FinancialPOSReports, FinancialReconciliations, FinancialReconciliationConfirm
 
 from apps.finance.views import (
@@ -63,6 +64,9 @@ urlpatterns = router.urls + [
     path('financial-reports/assets/<uuid:asset_id>/depreciation/', FinancialAssetDepreciation.as_view()),
     path('financial-reports/statements/', FinancialStatements.as_view()),
     path('financial-reports/pos-reports/', FinancialPOSReports.as_view()),
+    path('financial-reports/pos-sales/', DetailedPOSSales.as_view()),
+    path('financial-reports/pos-sales/<uuid:check_id>/details/', POSReportDetail.as_view()),
+    path('financial-reports/pos-cashiers/', POSCashiersReport.as_view()),
     path('financial-reports/accounts/', FinancialAccounts.as_view()),
     path('financial-reports/journals/', FinancialJournals.as_view()),
     path('financial-reports/journals/<uuid:journal_id>/<str:action>/', FinancialJournalAction.as_view()),

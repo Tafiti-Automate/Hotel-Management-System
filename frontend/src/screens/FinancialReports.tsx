@@ -1,4 +1,5 @@
 import { Fragment, useState } from 'react'
+import DetailedPOSSalesReport from './DetailedPOSSalesReport'
 import { readBackendPayload, readBackendRecords, createBackendRecord, runBackendAction, errorMessage, downloadHotelProfitability } from '../lib/api'
 import { useApp } from '../state/AppContext'
 import { roleKey } from '../lib/access'
@@ -15,7 +16,8 @@ const sections = [
   ['cash_flow_indirect', 'Cash Flow Statement (indirect)'],
   ['cash_flow', 'Cash Flow Statement (direct classification)'],
   ['pos_summary', 'POS Operations Summary'],
-  ['pos_detailed', 'Detailed POS Orders'],
+  ['pos_sales', 'Detailed P.O.S Sales'],
+  ['pos_detailed', 'Detailed POS Order Lines'],
   ['pos_kot', 'Kitchen Order Ticket Progress'],
   ['trial_balance', 'Trial Balance'],
   ['accounts', 'Chart of Accounts'],
@@ -164,13 +166,14 @@ export default function FinancialReports() {
     <p className="fr-reconciliation-note" role="status">Statements draw automatically from posted internal journals. POS reports are operational evidence only; reconciliation remains required before revenue, cash, receivables, assets or opening balances are finalized.</p>
     <div className="fr-controls">
       <label>Report <select value={section} disabled={busy} onChange={e=>{setSection(e.target.value);setData({});setError('')}}>{sections.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-      <label>From <input type="date" value={start} onChange={e=>{setStart(e.target.value);setData({})}} /></label>
+      {section!=='pos_sales'&&<><label>From <input type="date" value={start} onChange={e=>{setStart(e.target.value);setData({})}} /></label>
       <label>To <input type="date" value={end} onChange={e=>{setEnd(e.target.value);setData({})}} /></label>
       <button type="button" disabled={busy} onClick={()=>void refresh()}>{busy?'Loading…':'Load report'}</button>
       <button type="button" disabled={!rows.length||busy} onClick={exportCsv}>Export CSV</button>
       {['hotel_profitability','hotel_department_profitability'].includes(section)&&<button type="button" disabled={busy||!start||!end} onClick={()=>void exportExcel()}>Export Excel (.xlsx)</button>}
-      <button type="button" disabled={!rows.length||busy} onClick={()=>window.print()}>Print</button>
+      <button type="button" disabled={!rows.length||busy} onClick={()=>window.print()}>Print</button></> }
     </div>
+    {section==='pos_sales'&&<DetailedPOSSalesReport/>}
     {error && <p className="fr-error" role="alert">{error}</p>}
     <StatementPreview section={section} rows={rows} start={start} end={end}/>
     {['hotel_profitability','hotel_department_profitability'].includes(section)&&<><p className="fr-reconciliation-note">Choose the first day of the month and a period end. Full-month approved budgets only. Room actuals require complete approved daily evidence; ARR and RevPAR require posted lodging reconciliation. Department percentages use mapped revenue where available. Direct subsets must not be added to consolidated figures; Laundry and Staff Cafeteria allocations remain unavailable.</p><HotelProfitabilityPreview rows={rows} end={end} department={section==='hotel_department_profitability'}/></>}
@@ -240,6 +243,6 @@ export default function FinancialReports() {
     </form>}
     {data.notices?.map((n,i)=><p key={i} className="fr-reconciliation-note">{cell(n.label)}</p>)}
     {rows.length>0 && !['profit_and_loss','hotel_profitability','hotel_department_profitability','hotel_budgets','balance_sheet','cash_flow_indirect','cash_flow','fixed_assets'].includes(section) && <div className="fr-data-table"><table><thead><tr>{columns.map(c=><th key={c}>{c.replace(/_/g,' ')}</th>)}{section==='journals'&&<th>Action</th>}</tr></thead><tbody>{rows.map((r,i)=><tr key={String(r.id||i)}>{columns.map(c=><td key={c}>{c==='status' ? <span className={['variance','stale'].includes(String(r[c]))?'fr-status-bad':r[c]==='confirmed'?'fr-status-good':''}>{cell(r[c]).replace(/_/g,' ')}</span> : cell(r[c])}</td>)}{section==='journals'&&<td>{role==='general manager'&&r.status==='draft'&&<button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/journals',String(r.id),'approve'))}>Approve</button>}{role==='financial manager'&&r.status==='approved'&&<button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/journals',String(r.id),'post'))}>Post</button>}</td>}</tr>)}</tbody></table></div>}
-    {!rows.length && !busy && <p className="fr-empty">No report loaded or no records available for the selected period.</p>}
+    {section!=='pos_sales' && !rows.length && !busy && <p className="fr-empty">No report loaded or no records available for the selected period.</p>}
   </section>
 }

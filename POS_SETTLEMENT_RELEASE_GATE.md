@@ -103,3 +103,6 @@ Daily approved statistics and explicit lodging-only posted GL reconciliation pro
 
 ## Phase 5.5 Excel report export
 Authenticated property-scoped XLSX from the verified report service, source row positions and 13 columns, notes and print setup. Values are server-calculated snapshots; exact legacy layout/formula parity and outstanding operational allocation policies remain release gates.
+
+## Detailed P.O.S Sales (reference photos 11.07.15 and 11.07.37)
+Combined property-scoped sales evidence; order, bill (existing check reference), cash receipt views; order/settlement date, outlet, cashier, customer, table, status and reference filters. Receipt view uses recorded cash receipts only. Native settlements, internal consumption and draft order values explicitly separated; no card/phone postings assumed. Refund shown against its original receipt with separate date and journal status. View Order Details lists active/voided lines and KOT; internal receipt copy only. Cashiers Report shows whole till sessions by opening date, not cash movement for arbitrary periods. Results >500 require narrowing rather than truncation; UI pages 50 and CSV includes all loaded results. No new posting, no migrations, no automatic deployment. Client presentation and electronic/external sales parity pending.

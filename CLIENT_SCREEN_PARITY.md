@@ -17,7 +17,7 @@ Source: screens.zip, photographs dated 2026-12-01. 25 photos including two dupli
 | 11.01.29 | Tutorials 36–41: preset KOT notes, loyalty payment member, tables, auto menu pricing, order notes, credit sales | Notes/tables/credit pilot; configured KOT presets implemented; loyalty and auto pricing parity pending |
 | 11.02.35 | POS Tables register | Table administration |
 | 11.04.41 / 11.05.32 | POS Reservations, Deposit, reservation entry | Reservation register; cash deposit collection and receivable allocation pilot |
-| 11.07.15 / 11.07.37 | Detailed POS Sales, View Order Details, Cashiers Report, order/bill/receipt filter | Operational report; settled sales and filter parity pending |
+| 11.07.15 / 11.07.37 | Detailed POS Sales, View Order Details, Cashiers Report, order/bill/receipt filter | Combined P.O.S Sales report with Order/Bill (check reference)/cash Receipt views, date/POS/cashier/customer/table/status filters, detail drill-down, receipt copy and cashier till report. Electronic and external sales excluded; independent bill numbering and exact vendor presentation pending |
 | 11.08.45 / 11.09.16 | POS Management, menu items/categories/price/currency | Recipe management; UI parity review pending |
 | 11.12.23 | Kitchen Display System, chef password | Role-based chef access; reauthentication lifecycle review pending |
 | 11.19.00 | Current Order, KOT, BILL, TABS, SETTLE, OPTIONS | Consolidated responsive selling layout; TABS opens order register and tables, KOT/BILL/SETTLE/OPTIONS connected to existing flows; vendor-specific TABS behavior not verified |

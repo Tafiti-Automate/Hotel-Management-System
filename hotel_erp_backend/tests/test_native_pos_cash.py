@@ -96,6 +96,14 @@ def test_cash_settlement_atomic_retry_and_draft_journal(operational_context,with
     check.refresh_from_db()
     bal.refresh_from_db()
     assert check.status=="settled"
+    report_client,_=c["staff"]("Financial Manager","native-report-fm",c["a"])
+    report_url="/api/v1/financial-reports/pos-sales/"
+    report=report_client.get(report_url,{"start":today.isoformat(),"end":today.isoformat(),"view_by":"receipt","reference":receipt.receipt_number})
+    assert report.status_code==200,report.data
+    report_row=report.data["pos_sales"][0]
+    assert report_row["cash"]==str(receipt.gross) and report_row["journal_status"]=="draft" and report_row["recognized_net_before_refunds"] is None
+    detail=report_client.get(report_url+str(check.pk)+"/details/")
+    assert detail.status_code==200 and detail.data["receipt"][0]["receipt_no"]==receipt.receipt_number
     assert bal.quantity_in_stock==D("9")
     assert CashFlow.objects.filter(reference=receipt.receipt_number).count()==1
     assert StockLedger.objects.filter(reference_id=receipt.pk).count()==1
