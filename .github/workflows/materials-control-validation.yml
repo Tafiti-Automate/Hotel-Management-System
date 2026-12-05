@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - 'back$front'
+      - 'feature/pos-bill-preview-20261205'
   workflow_dispatch:
 
 jobs:

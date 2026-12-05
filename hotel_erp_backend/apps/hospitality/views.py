@@ -10,6 +10,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from apps.hospitality.bill_preview import build_bill_preview
+from apps.hospitality.settlement_preflight import preflight_settlement
 from apps.hospitality.models import (
     CashierSession, GuestFolio, KitchenOrderTicket, POSCheck, POSMembership,
     POSOrderLine, POSReservation, POSTable, PropertyGuest, Reservation, Room, RoomType,
@@ -579,9 +580,20 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
             ).exists()
         )
         lines = check.order_lines.values(
-            "item_name_snapshot", "quantity", "unit_price_snapshot", "line_total", "voided_at",
+            "id", "item_name_snapshot", "quantity", "unit_price_snapshot", "line_total", "voided_at",
         )
         response = Response(build_bill_preview(check, lines, cashier_session_open=cashier_session_open))
+        response["Cache-Control"] = "no-store"
+        return response
+
+    @action(detail=True, methods=("post",), url_path="settlement-preflight")
+    def settlement_preflight(self, request, pk=None):
+        result = preflight_settlement(
+            request.user, self.get_object(), method=request.data.get("method"),
+            amount=request.data.get("amount"), reference=request.data.get("reference", ""),
+            fingerprint=request.data.get("bill_fingerprint"),
+        )
+        response = Response(result)
         response["Cache-Control"] = "no-store"
         return response
 

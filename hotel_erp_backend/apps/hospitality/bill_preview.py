@@ -4,6 +4,8 @@ from decimal import Decimal
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
+from apps.hospitality.settlement_preflight import bill_fingerprint
+
 SETTLEMENT_METHODS = (
     ("cash", "Cash"),
     ("credit_sale", "Credit sale"),
@@ -35,6 +37,7 @@ def build_bill_preview(check, lines, *, cashier_session_open=False):
         "status": "provisional",
         "currency": "UGX",
         "active_line_count": len(active),
+        "bill_fingerprint": bill_fingerprint(check, active),
         "draft_total": format(total, ".2f"),
         "cashier_session_open": cashier_session_open,
         "lines": [

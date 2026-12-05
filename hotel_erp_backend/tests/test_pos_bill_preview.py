@@ -14,7 +14,7 @@ class ProvisionalBillTests(SimpleTestCase):
                                table_reference="T1")
 
     def line(self, total, *, voided=False):
-        return {"item_name_snapshot": "Menu item", "quantity": Decimal("1.0000"),
+        return {"id": total, "item_name_snapshot": "Menu item", "quantity": Decimal("1.0000"),
                 "unit_price_snapshot": Decimal(total), "line_total": Decimal(total),
                 "voided_at": "voided" if voided else None}
 

@@ -170,7 +170,7 @@ export function ReceptionWorkspace() {
 type ProvisionalBill = {
   check: string; reference: string; outlet: string; table: string; as_of: string;
   status: 'provisional'; currency: string; draft_total: string; active_line_count: number;
-  cashier_session_open: boolean; settlement_enabled: boolean; notice: string;
+  cashier_session_open: boolean; settlement_enabled: boolean; notice: string; bill_fingerprint: string;
   lines: {item: string; quantity: string; unit_price: string; line_total: string}[];
   methods: {code: string; label: string; enabled: boolean}[];
 }
@@ -234,6 +234,10 @@ export function BarPosWorkspace() {
   const [billPreview, setBillPreview] = useState<ProvisionalBill | null>(null)
   const [billBusy, setBillBusy] = useState(false)
   const [billError, setBillError] = useState('')
+  const [tenderMethod, setTenderMethod] = useState<'cash'|'electronic'>('cash')
+  const [tenderAmount, setTenderAmount] = useState('')
+  const [paymentReference, setPaymentReference] = useState('')
+  const [preflight, setPreflight] = useState<{check:string; bill_fingerprint:string; bill_total:string; tendered:string; change:string; blockers:string[]; notice:string} | null>(null)
   const [orderQuantity, setOrderQuantity] = useState('1')
   const [orderNote, setOrderNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -354,7 +358,8 @@ export function BarPosWorkspace() {
     } catch(e) {setError(errorMessage(e))}
     finally {setSaving(false)}
   }
-  useEffect(() => {setBillPreview(null);setBillError('')}, [selectedCheck, outlet, orderLines])
+  useEffect(() => {setBillPreview(null);setBillError('');setPreflight(null);setTenderAmount('');setPaymentReference('')}, [selectedCheck, outlet, orderLines])
+  useEffect(() => {setPreflight(null)}, [tenderMethod, tenderAmount, paymentReference])
   const previewBill = async () => {
     if (!selectedCheck) return
     setBillBusy(true);setBillError('');setBillPreview(null)
@@ -365,6 +370,19 @@ export function BarPosWorkspace() {
     finally {setBillBusy(false)}
   }
   const visibleBill = billPreview?.check === selectedCheck && checks.some(row => val(row.id) === selectedCheck && val(row.outlet) === outlet) ? billPreview : null
+  const prepareSettlement = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!visibleBill || !canOpenSession || !visibleBill.cashier_session_open) return
+    setBillBusy(true);setBillError('');setPreflight(null)
+    try {
+      const result = await runBackendAction('hospitality-pos-checks', visibleBill.check, 'settlement-preflight', {
+        method:tenderMethod, amount:tenderAmount, reference:tenderMethod==='electronic'?paymentReference.trim():'',
+        bill_fingerprint:visibleBill.bill_fingerprint,
+      })
+      setPreflight(result as unknown as NonNullable<typeof preflight>)
+    } catch(e) {setBillError(errorMessage(e))}
+    finally {setBillBusy(false)}
+  }
   const selectedChecks = checks.filter(r => !outlet || val(r.outlet) === outlet)
   const chooseTable = (table: Row) => {
     const open = selectedChecks.find(check => val(check.table) === val(table.id) && val(check.status) === 'open')
@@ -437,6 +455,17 @@ export function BarPosWorkspace() {
             {canOpenSession && <p>{visibleBill.cashier_session_open ? 'Your till is open for this outlet.' : 'No open till for this outlet.'}</p>}
             <div className="hs-inline-actions" aria-label="Planned settlement methods">{visibleBill.methods.map(method=><button key={method.code} type="button" className="hs-button" disabled title="Financial posting is not enabled">{method.label}</button>)}</div>
             <Notice message={visibleBill.notice} kind="info"/>
+            {canOpenSession && visibleBill.cashier_session_open && <form className="hs-order-form" onSubmit={e=>void prepareSettlement(e)}>
+              <label>Settlement validation<select value={tenderMethod} disabled={billBusy} onChange={e=>setTenderMethod(e.target.value as 'cash'|'electronic')}><option value="cash">Cash</option><option value="electronic">Electronic</option></select></label>
+              <label>{tenderMethod==='cash'?'Proposed cash tender':'Proposed electronic amount'}<input type="number" min="0.01" step="0.01" value={tenderAmount} disabled={billBusy} required onChange={e=>setTenderAmount(e.target.value)}/></label>
+              {tenderMethod==='electronic' && <label>Transaction reference<input value={paymentReference} maxLength={100} required disabled={billBusy} onChange={e=>setPaymentReference(e.target.value)}/></label>}
+              <button className="hs-button hs-button-primary" type="submit" disabled={billBusy || saving || !tenderAmount || !visibleBill.active_line_count}>Validate settlement details</button>
+            </form>}
+            {preflight && preflight.check===visibleBill.check && preflight.bill_fingerprint===visibleBill.bill_fingerprint && <div aria-live="polite">
+              <p>Bill: UGX {preflight.bill_total} · Proposed tender: UGX {preflight.tendered} · Proposed change: UGX {preflight.change}</p>
+              <ul>{preflight.blockers.map(reason=><li key={reason}>{reason}</li>)}</ul>
+              <Notice message={preflight.notice} kind="info"/>
+            </div>}
           </div>}
         </div>
         {canOpenSession && <div className="hs-panel-head hs-panel-divider"><h2>Cashier till session</h2><span>Custody only, no payment posting</span></div>}

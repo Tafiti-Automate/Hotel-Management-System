@@ -1,0 +1,22 @@
+# POS settlement release gate
+
+The existing hospitality check is a draft order, not a receipt. The preflight endpoint validates only; it does not authorize a cashier to collect money. All eight settlement types remain disabled for final posting.
+
+## Cash and electronic first
+- Cashier must own an active till at the assigned property and outlet.
+- A server fingerprint protects against stale or replaced order lines.
+- Cash tender must cover the total. Electronic tender must match it exactly and have a reference; a reference is not evidence of successful payment.
+- Published recipe expansion and available stock/WAC are checked. No depletion is performed.
+- Exactly one open fiscal period and a prior verified opening journal are required.
+- No cost figures or stock quantities are exposed to cashiers by preflight.
+
+## Before final posting is enabled
+- Approve explicit property/outlet-specific revenue, tax liability, cash, clearing, inventory and COGS account mapping. Confirm whether menu prices include tax and configure item-level tax treatment. Do not assume a tax rate.
+- Agree which operational transactions can be automatically posted, preserving existing independent approval for manual journals. Implement an atomic, idempotent settlement service and immutable receipt/payment evidence.
+- Use the existing recursive recipe demand and inventory valuation rules. Prevent duplicate native-POS and imported-POS depletion. Confirm batch/expiry policy.
+- Verify electronic payments with a provider or an approved reconciliation procedure; never infer receipt from a typed reference.
+- Reconcile cashier shifts, including cash drops, refunds and approved variances. Distinguish provisional bills from final receipts and fiscal invoices.
+- Add property isolation, concurrent PostgreSQL settlement/retry, rollback, fiscal-period, tax and stock tests. Run full backend and frontend regression suites and client UAT.
+- Implement remaining six settlement types, bill split/merge/transfer, checkout, events and profitability reporting before final client parity.
+
+Development is staged in the existing draft PR targeting back$front. No production merge until validation.
