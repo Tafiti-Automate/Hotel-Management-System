@@ -240,6 +240,11 @@ export function BarPosWorkspace() {
   const [reservations, setReservations] = useState<Row[]>([])
   const [outlet, setOutlet] = useState('')
   const [selectedTable, setSelectedTable] = useState('')
+  const [roomOptions,setRoomOptions]=useState<Row[]>([])
+  const [roomFolio,setRoomFolio]=useState('')
+  const [roomNote,setRoomNote]=useState('')
+  const [roomRequest,setRoomRequest]=useState('')
+  useEffect(()=>{setRoomOptions([]);setRoomFolio('');setRoomRequest('')},[outlet])
   const [membership, setMembership] = useState('')
   const [posReservation, setPosReservation] = useState('')
   const [tableRef, setTableRef] = useState('')
@@ -349,6 +354,46 @@ export function BarPosWorkspace() {
     }catch(e){if(active) setError(errorMessage(e))}})()
     return ()=>{active=false}
   },[selectedCheck])
+  const loadRooms = async () => {
+    if(!outlet)return
+    setSaving(true);setError('')
+    try{setRoomOptions(await readBackendPayload('hospitality-pos-checks/room-service-rooms?outlet='+encodeURIComponent(outlet)) as unknown as Row[])}
+    catch(e){setError(errorMessage(e))}
+    finally{setSaving(false)}
+  }
+  const openRoomService = async (event:FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if(!outlet||!roomFolio||!canCreate||saving)return
+    const existing=roomOptions.find(row=>val(row.id)===roomFolio)
+    if(existing?.open_check){setSelectedCheck(val(existing.open_check));return}
+    const id=roomRequest||crypto.randomUUID()
+    setRoomRequest(id);setSaving(true);setError('')
+    try{
+      const check=await createBackendRecord('hospitality-pos-checks/open-room-service',{outlet,folio:roomFolio,request_id:id,note:roomNote.trim()})
+      await load();setSelectedCheck(val(check.id));setRoomRequest('');setRoomOptions([]);setRoomFolio('');setRoomNote('')
+      setSuccess('Room service check opened. No charge posted yet.')
+    }catch(e){setError(errorMessage(e))}
+    finally{setSaving(false)}
+  }
+  const refreshRoomOrder = async () => {
+    if(!selectedCheck)return
+    setSaving(true);setError('')
+    try{
+      const prefix='hospitality-pos-checks/'+encodeURIComponent(selectedCheck)
+      const [lines,kots]=await Promise.all([readBackendPayload(prefix+'/lines'),readBackendPayload(prefix+'/kitchen-tickets')])
+      setOrderLines(lines as unknown as Row[]);setTickets(kots as unknown as Row[]);await load()
+    }catch(e){setError(errorMessage(e))}
+    finally{setSaving(false)}
+  }
+  const deliverRoomService = async () => {
+    if(!selectedCheck||saving)return
+    const note=window.prompt('Confirm all ordered items were delivered to the occupied guest room. Record a note (8+ characters).')
+    if(!note||note.trim().length<8)return
+    setSaving(true);setError('')
+    try{await runBackendAction('hospitality-pos-checks',selectedCheck,'room-service-deliver',{note:note.trim()});setBillPreview(null);setPreflight(null);await load();setSuccess('Delivery recorded. Cashier can review the matching guest folio charge.')}
+    catch(e){setError(errorMessage(e))}
+    finally{setSaving(false)}
+  }
   const addOrderLine = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!canAddLine || !selectedCheck || !selectedRecipe) return
@@ -574,6 +619,7 @@ export function BarPosWorkspace() {
     finally{setSaving(false)}
   }
   const selectedChecks = checks.filter(r => !outlet || val(r.outlet) === outlet)
+  const roomOrder=selectedChecks.find(row=>val(row.id)===selectedCheck&&Boolean(row.reservation))
   const chooseTable = (table: Row) => {
     const open = selectedChecks.find(check => val(check.table) === val(table.id) && val(check.status) === 'open')
     if (open) {setSelectedCheck(val(open.id)); return}
@@ -613,6 +659,12 @@ export function BarPosWorkspace() {
           {!canCreate && <Notice message="This role can view assigned checks but cannot open new ones." kind="info"/>}
           {!outlets.length && !busy && <Notice message="No assigned outlets. Ask the system administrator to assign your employee to a bar or restaurant outlet." kind="info"/>}
         </form>
+        {canCreate&&<div className="hs-panel-body"><h3>Room Service</h3><button className="hs-button" type="button" disabled={!outlet||saving} onClick={()=>void loadRooms()}>Load occupied rooms</button>
+          <form className="hs-booking-form" onSubmit={e=>void openRoomService(e)}>
+            <label>Occupied guest room<select value={roomFolio} disabled={saving} onChange={e=>{setRoomFolio(e.target.value);setRoomRequest('')}}><option value="">Choose room with open folio</option>{roomOptions.map(row=><option key={val(row.id)} value={val(row.id)}>Room {val(row.room)}{row.open_check?' · Open order':''}</option>)}</select></label>
+            <label>Room service note<input maxLength={250} value={roomNote} onChange={e=>{setRoomNote(e.target.value);setRoomRequest('')}} disabled={saving}/></label>
+            <button className="hs-button hs-button-primary" disabled={!roomFolio||saving}>{roomOptions.find(row=>val(row.id)===roomFolio)?.open_check?'Resume room order':'Open room service order'}</button>
+          </form><Notice message="Delivery confirmation does not post payment. Matching approved guest folio settlement remains required." kind="info"/></div>}
       </section>
       <section className="hs-panel">
         <div className="hs-panel-head"><h2>Check register</h2><span>{selectedChecks.length} checks</span></div>
@@ -621,11 +673,12 @@ export function BarPosWorkspace() {
         <div className="hs-panel-head hs-panel-divider"><h2>Draft order lines</h2><span>Not yet a posted sale</span></div>
         <div className="hs-panel-body">
           <label>Active POS check<select value={selectedCheck} onChange={e => setSelectedCheck(e.target.value)}><option value="">Select an open check</option>{selectedChecks.filter(row=>row.status==='open').map(row=><option value={val(row.id)} key={val(row.id)}>{val(row.reference)}</option>)}</select></label>
+          {roomOrder&&<div className="hs-panel-body"><h3>Room Service · {val(roomOrder.table_reference)}</h3><p>{roomOrder.room_service_delivered_at?`Delivered ${val(roomOrder.room_service_delivered_at).replace("T"," ").slice(0,16)}`:"Awaiting delivery"}</p><button className="hs-button" type="button" disabled={saving} onClick={()=>void refreshRoomOrder()}>Refresh KOT progress</button>{!roomOrder.room_service_delivered_at&&canCreate&&roomOrder.status==="open"&&<button className="hs-button hs-button-primary" type="button" disabled={saving} onClick={()=>void deliverRoomService()}>Confirm room delivery</button>}</div>}
           <form className="hs-order-form" onSubmit={e => void addOrderLine(e)}>
             <label>Find menu item<input value={menuSearch} onChange={e => {setMenuSearch(e.target.value);setSelectedRecipe('')}} placeholder="Search published menu" disabled={!canAddLine || !selectedCheck}/></label>
             <label>Published menu item<select value={selectedRecipe} onChange={e=>setSelectedRecipe(e.target.value)} disabled={!canAddLine || !selectedCheck}><option value="">Choose product</option>{menu.filter(row=>val(row.name).toLowerCase().includes(menuSearch.trim().toLowerCase())).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.name)} · {val(row.price)}</option>)}</select></label>
             <label>Quantity<input type="number" step="0.0001" min="0.0001" value={orderQuantity} onChange={e=>setOrderQuantity(e.target.value)} disabled={!canAddLine || !selectedCheck}/></label>
-            <button className="hs-button hs-button-primary" disabled={!canAddLine || !selectedCheck || !selectedRecipe || saving || Number(orderQuantity)<=0} type="submit">{saving?'Adding…':'Add draft order item'}</button>
+            <button className="hs-button hs-button-primary" disabled={!canAddLine || !selectedCheck || !selectedRecipe || saving || Boolean(roomOrder?.room_service_delivered_at) || Number(orderQuantity)<=0} type="submit">{saving?'Adding…':'Add draft order item'}</button>
           </form>
           <label>Kitchen order note (optional)<input maxLength={250} value={orderNote} disabled={!canAddLine || !selectedCheck || saving} onChange={e=>setOrderNote(e.target.value)} placeholder="e.g. no onions, well done, serve together"/></label>
           <div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Menu item</th><th>Qty</th><th>Kitchen note</th><th>Unit price</th><th>Line total</th><th>Status</th></tr></thead><tbody>{orderLines.map(line=>{const ticket=tickets.find(row=>val(row.id)===val(line.kitchen_ticket));const cancellation=line.cancellation as Row|null|undefined;return <tr key={val(line.id)}><td>{val(line.item_name_snapshot)}</td><td>{val(line.quantity)}</td><td>{val(line.order_note)||'—'}</td><td>{val(line.unit_price_snapshot)}</td><td>{val(line.line_total)}</td><td>{line.voided_at ? <span className="hs-pill">Voided — {val(line.void_reason)}</span> : ticket ? <><span className={`hs-pill hs-kot-${val(ticket.status)}`}>KOT · {val(ticket.status)}</span>{cancellation?.status==='pending'?<small>Awaiting chef review</small>:canAdjustBill&&['new','seen'].includes(val(ticket.status))&&<button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void requestKitchenCancellation(val(line.id))}>Delete Item(s)</button>}</> : canVoidLine ? <button className="hs-button" disabled={saving} type="button" onClick={() => void voidLine(val(line.id))}>Void</button> : <span className="hs-pill">Draft</span>}</td></tr>})}</tbody></table></div>

@@ -142,6 +142,9 @@ class POSCheck(BaseModel):
     )
     assigned_waiter = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, null=True, blank=True, related_name="assigned_pos_checks")
     extra_charge = models.JSONField(default=dict, blank=True)
+    room_service_delivered_at = models.DateTimeField(null=True, blank=True)
+    room_service_delivered_by = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, null=True, blank=True, related_name="delivered_room_service_checks")
+    room_service_delivery_note = models.CharField(max_length=250, blank=True)
     notes = models.TextField(blank=True)
 
     class Meta(BaseModel.Meta):
@@ -151,6 +154,8 @@ class POSCheck(BaseModel):
                 fields=("table",), condition=models.Q(status="open", table__isnull=False),
                 name="unique_open_pos_check_per_table",
             ),
+            models.UniqueConstraint(fields=("reservation","outlet"), condition=models.Q(status="open",reservation__isnull=False), name="unique_open_room_service_per_outlet"),
+            models.CheckConstraint(condition=models.Q(room_service_delivered_at__isnull=True,room_service_delivered_by__isnull=True)|models.Q(reservation__isnull=False,room_service_delivered_at__isnull=False,room_service_delivered_by__isnull=False),name="room_service_delivery_evidence"),
         ]
 
     def clean(self):

@@ -21,6 +21,14 @@ def account_config(cfg, method):
 
 def account_targets(check, cfg):
     result = []
+    if check.reservation_id:
+        room=account_config(cfg,"room_charge")
+        if check.room_service_delivered_at and room and isinstance(room.get("limits"),dict):
+            from apps.hospitality.room_service import eligible_folios
+            for folio in eligible_folios(check.branch_id).filter(reservation_id=check.reservation_id):
+                if str(folio.pk) in room["limits"]:
+                    result.append({"method":"room_charge","id":str(folio.pk),"label":check.table_reference})
+        return result
     credit = account_config(cfg, "credit_sale")
     if credit and isinstance(credit.get("limits"), dict):
         members = POSMembership.objects.filter(branch_id=check.branch_id, is_active=True, customer__is_active=True)

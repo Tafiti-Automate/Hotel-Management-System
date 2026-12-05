@@ -29,6 +29,8 @@ def bill_fingerprint(check, lines):
         for line in lines if not line["voided_at"]
     )
     parts=[str(check.pk), str(getattr(check,"table_id",None)), getattr(check,"table_reference",""), str(getattr(check,"assigned_waiter_id",None)), rows]
+    if getattr(check,"reservation_id",None):
+        parts.append(["room_service",str(check.reservation_id),str(check.room_service_delivered_at or "")])
     fee=extra_snapshot(check)
     if fee:
         parts.append(fee)
@@ -79,6 +81,8 @@ def preflight_settlement(user, check, *, method, amount, reference, fingerprint)
     if check.status != POSCheck.STATUS_OPEN:
         raise ValidationError({"check": "Only an open check can be prepared."})
     require_outlet(employee, check.outlet)
+    if check.reservation_id:
+        raise ValidationError("Room service must use the matching guest folio.")
     lines = list(check.order_lines.select_for_update().order_by("pk"))
     snapshot = [
         {"id": line.pk, "quantity": line.quantity, "unit_price_snapshot": line.unit_price_snapshot,

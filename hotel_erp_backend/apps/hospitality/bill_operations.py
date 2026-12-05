@@ -295,8 +295,8 @@ def operate(user,source,*,action,request_id,expected,reason,target=None,lines=No
         source.extra_charge={}
         source.save(update_fields=("extra_charge","updated_at"))
     elif action=="cancel":
-        if source.pos_reservation_id or source.reservation_id:
-            raise ValidationError("Linked reservations require their own cancellation workflow.")
+        if source.pos_reservation_id or source.room_service_delivered_at:
+            raise ValidationError("Linked restaurant reservations or delivered room service require their own cancellation workflow.")
         undelivered(rows)
         for row in rows:
             retire_line(row,employee,"Cancelled: "+reason)

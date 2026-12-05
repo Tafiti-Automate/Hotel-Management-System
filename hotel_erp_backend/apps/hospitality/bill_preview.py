@@ -34,6 +34,8 @@ def build_bill_preview(check, lines, *, cashier_session_open=False):
         "reference": check.reference,
         "outlet": check.outlet.name,
         "table": check.table_reference or "Walk-in",
+        "room_service": bool(getattr(check,"reservation_id",None)),
+        "room_service_delivered_at": str(getattr(check,"room_service_delivered_at",None) or ""),
         "as_of": timezone.now().isoformat(),
         "status": "provisional",
         "currency": "UGX",

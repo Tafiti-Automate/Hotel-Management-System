@@ -13,6 +13,7 @@ from apps.hospitality.bill_preview import build_bill_preview
 from apps.hospitality.cash_settlement import cashier_for_check, receipt_payload, settle_cash
 from apps.hospitality.cash_config import cash_config
 from apps.hospitality.extra_charges import approved_options
+from apps.hospitality.room_service import room_options, open_room_service, confirm_delivery
 from apps.hospitality.kot_cancellation import request_cancellation, review_cancellation, cancellation_payload
 from apps.hospitality.bill_operations import operate, operation_payload, supervisor, waiter_options
 from apps.hospitality.account_charges import account_targets, charge_payload
@@ -566,6 +567,25 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
             outlet__branch_id=employee.branch_id,
         ).values_list("outlet_id", flat=True)
         return super().get_queryset().filter(outlet_id__in=outlet_ids)
+
+    @action(detail=False, methods=("get",), url_path="room-service-rooms")
+    def room_service_rooms(self,request):
+        response=Response(room_options(request.user,request.query_params.get("outlet")))
+        response["Cache-Control"]="no-store"
+        return response
+
+    @action(detail=False, methods=("post",), url_path="open-room-service")
+    def open_room_service(self,request):
+        check,created=open_room_service(request.user,outlet_id=request.data.get("outlet"),
+            folio_id=request.data.get("folio"),request_id=request.data.get("request_id"),note=request.data.get("note",""))
+        response=Response(self.get_serializer(check).data,status=201 if created else 200)
+        response["Cache-Control"]="no-store"
+        return response
+
+    @action(detail=True, methods=("post",), url_path="room-service-deliver")
+    def room_service_deliver(self,request,pk=None):
+        check=confirm_delivery(request.user,self.get_object(),request.data.get("note"))
+        return Response(self.get_serializer(check).data)
 
     @action(detail=False, methods=('get',), url_path='menu')
     def menu(self, request):

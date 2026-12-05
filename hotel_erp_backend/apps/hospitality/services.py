@@ -108,8 +108,8 @@ def add_pos_line(user, check, recipe, quantity, client_reference, order_note="")
         raise PermissionDenied("This role cannot enter orders.")
     with transaction.atomic():
         locked = POSCheck.objects.select_for_update().get(pk=check.pk)
-        if locked.status != POSCheck.STATUS_OPEN:
-            raise ValidationError({"check": "Only open checks accept order lines."})
+        if locked.status != POSCheck.STATUS_OPEN or locked.room_service_delivered_at:
+            raise ValidationError({"check": "Only open, undelivered checks accept order lines."})
         from apps.hospitality.electronic_evidence import require_unheld
         require_unheld(locked)
         existing = POSOrderLine.objects.filter(
@@ -186,8 +186,8 @@ def dispatch_kitchen_order_ticket(user, check):
     with transaction.atomic():
         Branch.objects.select_for_update().get(pk=check.branch_id)
         locked = POSCheck.objects.select_for_update().get(pk=check.pk)
-        if locked.status != POSCheck.STATUS_OPEN:
-            raise ValidationError({"check": "Only open checks can send kitchen orders."})
+        if locked.status != POSCheck.STATUS_OPEN or locked.room_service_delivered_at:
+            raise ValidationError({"check": "Only open, undelivered checks can send kitchen orders."})
         unsent = list(POSOrderLine.objects.select_for_update().filter(
             pos_check=locked, voided_at__isnull=True, kitchen_ticket__isnull=True,
         ).order_by("created_at"))
@@ -490,6 +490,9 @@ def move_reservation_room(user, reservation, target_room_id, reason):
         booked = Reservation.objects.select_for_update().get(pk=reservation.pk, branch_id=reservation.branch_id)
         if booked.status not in (Reservation.STATUS_RESERVED, Reservation.STATUS_CHECKED_IN):
             raise ValidationError({"reservation": "Only reserved or checked-in reservations can move rooms."})
+        from apps.hospitality.models import POSCheck
+        if POSCheck.objects.filter(reservation=booked,status="open").exists():
+            raise ValidationError({"room": "Resolve open room service checks before moving this guest."})
         if str(booked.room_id) == str(target_key):
             raise ValidationError({"target_room": "Choose a different room."})
         try:

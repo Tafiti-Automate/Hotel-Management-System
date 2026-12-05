@@ -92,8 +92,11 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
         raise ValidationError("Only open checks can be settled.")
     from apps.hospitality.electronic_evidence import require_unheld
     require_unheld(check)
-    if check.reservation_id and method != "room_charge":
-        raise ValidationError("Use the matching room folio for this check.")
+    if check.reservation_id:
+        if method != "room_charge":
+            raise ValidationError("Use the matching room folio for this check.")
+        if not check.room_service_delivered_at:
+            raise ValidationError("Confirm room service delivery before charging the guest folio.")
     session = CashierSession.objects.select_for_update().filter(
         branch_id=check.branch_id, outlet_id=check.outlet_id, cashier=employee,
         status=CashierSession.STATUS_OPEN,
