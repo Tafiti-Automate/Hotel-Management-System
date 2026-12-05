@@ -36,3 +36,22 @@ def test_export_requires_financial_property_role(operational_context):
     wb=load_workbook(BytesIO(b"".join(response.streaming_content)))
     assert wb["Format"]["G57"].value=="NET PROFIT"
     assert wb["Format"]["A57"].value is None
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("role", ["Cost Controller", "General Manager"])
+def test_profitability_export_authorized_roles_and_property_boundary(operational_context, role):
+    c = operational_context
+    client, _ = c["staff"](role, "report-" + role.lower().replace(" ", "-"), c["a"])
+    url = "/api/v1/financial-reports/hotel-profitability/export/"
+    query = {"start": "2026-04-01", "end": "2026-04-30"}
+    report = client.get("/api/v1/financial-reports/hotel-profitability/", query)
+    assert report.status_code == 200, report.data
+    response = client.get(url, query)
+    assert response.status_code == 200
+    assert "spreadsheetml.sheet" in response["Content-Type"]
+    assert response["Cache-Control"] == "no-store"
+    wb = load_workbook(BytesIO(b"".join(response.streaming_content)))
+    assert wb["Format"]["G57"].value == "NET PROFIT"
+    assert client.get(url, dict(query, branch=str(c["b"].pk))).status_code == 403
+    assert client.get(url, dict(query, start="2026-01-01")).status_code == 400
+    assert client.get(url, {"start":"2099-12-01","end":"2099-12-31"}).status_code == 400

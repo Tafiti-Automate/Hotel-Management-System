@@ -4,6 +4,7 @@ import { readBackendPayload, readBackendRecords, createBackendRecord, runBackend
 import { useApp } from '../state/AppContext'
 import { roleKey } from '../lib/access'
 import type { Row } from '../lib/data'
+import { isProfitabilityReport, profitabilityPeriod, reportingToday } from '../features/shared/profitabilityPeriod'
 
 const root = 'financial-reports'
 const sections = [
@@ -106,8 +107,13 @@ export default function FinancialReports() {
   const [account, setAccount] = useState({ code: '', name: '', kind: 'asset', report_group: '', is_cash: false })
   const [journal, setJournal] = useState({ source_key: '', business_date: today(), evidence: '', is_opening: false, cash_activity: '' })
   const [lines, setLines] = useState([{ account: '', debit: '0', credit: '0' }, { account: '', debit: '0', credit: '0' }])
-  async function refresh() {
+  const profitability = isProfitabilityReport(section)
+  const selectedPeriod = profitability ? profitabilityPeriod(end) : null
+  async function refresh(reportSection = section, reportStart = start, reportEnd = end) {
+    const section = reportSection, start = reportStart, end = reportEnd
     setError('')
+    const period = isProfitabilityReport(section) ? profitabilityPeriod(end) : null
+    if (isProfitabilityReport(section) && !period) { setData({}); setError('Select a valid reporting date no later than today.'); return }
     setBusy(true)
     setData({})
     try {
@@ -119,8 +125,8 @@ export default function FinancialReports() {
       } else if(section==='hotel_budgets') {
         const result=await readBackendPayload(root+'/hotel-budgets?month='+encodeURIComponent(start.slice(0,7)+'-01'))
         setData(result);setBudgetValues({});setBudgetEvidence('')
-      } else if(section==='hotel_profitability'||section==='hotel_department_profitability') {
-        setData(await readBackendPayload(root+'/hotel-profitability?start='+encodeURIComponent(start)+'&end='+encodeURIComponent(end)))
+      } else if(period) {
+        setData(await readBackendPayload(root+'/hotel-profitability?'+new URLSearchParams({start:period.start,end:period.end}).toString()))
       } else if (section in posSections) {
         setData({[section]: await readBackendRecords(root + '/pos-reports?start=' + encodeURIComponent(start) + '&end=' + encodeURIComponent(end) + '&type=' + posSections[section])})
       } else if(section==='day_close') {
@@ -152,8 +158,21 @@ export default function FinancialReports() {
   const columns = ['hotel_profitability','hotel_department_profitability'].includes(section)?[...periods.slice(0,3).flatMap(pair),'label',...periods.slice(3).flatMap(pair)]:rows.length ? Object.keys(rows[0]).filter(k => k !== 'id') : []
   const cell = (v: unknown) => typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? '')
   async function exportExcel(){
+    if (!selectedPeriod) { setError('Select a valid reporting date no later than today.'); return }
     setBusy(true);setError('')
-    try{await downloadHotelProfitability(start,end)}catch(e){setError(errorMessage(e))}finally{setBusy(false)}
+    try{await downloadHotelProfitability(selectedPeriod.start,selectedPeriod.end)}catch(e){setError(errorMessage(e))}finally{setBusy(false)}
+  }
+  function selectReport(next: string) {
+    setSection(next);setData({});setError('')
+    if (isProfitabilityReport(next)) {
+      const period = profitabilityPeriod(reportingToday())!
+      setStart(period.start);setEnd(period.end)
+      void refresh(next,period.start,period.end)
+    }
+  }
+  function changeEnd(value: string) {
+    setEnd(value);setData({});setError('')
+    if (profitability) setStart(profitabilityPeriod(value)?.start || '')
   }
   function exportCsv() {
     const quote = (value: unknown) => '"' + cell(value).replace(/^[=+@-](?=[^0-9])/, "'$&").replace(/"/g, '""') + '"'
@@ -165,18 +184,18 @@ export default function FinancialReports() {
     <header className="fr-heading"><div><span>Finance / Reporting</span><h1>Financial Reports</h1><p>Property: {app.user.branchName || 'Assigned property'} · UGX · Reported from posted, property-scoped evidence.</p></div></header>
     <p className="fr-reconciliation-note" role="status">Statements draw automatically from posted internal journals. POS reports are operational evidence only; reconciliation remains required before revenue, cash, receivables, assets or opening balances are finalized.</p>
     <div className="fr-controls">
-      <label>Report <select value={section} disabled={busy} onChange={e=>{setSection(e.target.value);setData({});setError('')}}>{sections.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-      {section!=='pos_sales'&&<><label>From <input type="date" value={start} onChange={e=>{setStart(e.target.value);setData({})}} /></label>
-      <label>To <input type="date" value={end} onChange={e=>{setEnd(e.target.value);setData({})}} /></label>
-      <button type="button" disabled={busy} onClick={()=>void refresh()}>{busy?'Loading…':'Load report'}</button>
+      <label>Report <select value={section} disabled={busy} onChange={e=>selectReport(e.target.value)}>{sections.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+      {section!=='pos_sales'&&<><label>{profitability?'MTD from (automatic)':'From'} <input type="date" value={profitability?(selectedPeriod?.start || ''):start} readOnly={profitability} disabled={busy} onChange={e=>{setStart(e.target.value);setData({});setError('')}} /></label>
+      <label>{profitability?'Reporting date':'To'} <input type="date" value={end} disabled={busy} max={profitability?reportingToday():undefined} min={profitability?'1901-01-01':undefined} onChange={e=>changeEnd(e.target.value)} /></label>
+      <button type="button" disabled={busy||(profitability&&!selectedPeriod)} onClick={()=>void refresh()}>{busy?'Loading…':'Load report'}</button>
       <button type="button" disabled={!rows.length||busy} onClick={exportCsv}>Export CSV</button>
-      {['hotel_profitability','hotel_department_profitability'].includes(section)&&<button type="button" disabled={busy||!start||!end} onClick={()=>void exportExcel()}>Export Excel (.xlsx)</button>}
+      {['hotel_profitability','hotel_department_profitability'].includes(section)&&<button type="button" disabled={busy||!selectedPeriod} onClick={()=>void exportExcel()}>Export Excel (.xlsx)</button>}
       <button type="button" disabled={!rows.length||busy} onClick={()=>window.print()}>Print</button></> }
     </div>
     {section==='pos_sales'&&<DetailedPOSSalesReport/>}
     {error && <p className="fr-error" role="alert">{error}</p>}
     <StatementPreview section={section} rows={rows} start={start} end={end}/>
-    {['hotel_profitability','hotel_department_profitability'].includes(section)&&<><p className="fr-reconciliation-note">Choose the first day of the month and a period end. Full-month approved budgets only. Room actuals require complete approved daily evidence; ARR and RevPAR require posted lodging reconciliation. Department percentages use mapped revenue where available. Direct subsets must not be added to consolidated figures; Laundry and Staff Cafeteria allocations remain unavailable.</p><HotelProfitabilityPreview rows={rows} end={end} department={section==='hotel_department_profitability'}/></>}
+    {['hotel_profitability','hotel_department_profitability'].includes(section)&&<><p className="fr-reconciliation-note">{selectedPeriod ? `MTD: ${selectedPeriod.start} to ${selectedPeriod.end} · YTD: ${selectedPeriod.ytdStart} to ${selectedPeriod.end}. ` : 'Select a valid current or historical reporting date. '} Full-month approved budgets only. Room actuals require complete approved daily evidence; ARR and RevPAR require posted lodging reconciliation. Department percentages use mapped revenue where available. Direct subsets must not be added to consolidated figures; Laundry and Staff Cafeteria allocations remain unavailable.</p><HotelProfitabilityPreview rows={rows} end={end} department={section==='hotel_department_profitability'}/></>}
     {section==='room_statistics'&&<section className="fr-action-form"><h2>Daily room-night evidence</h2><p>Enter verified completed business dates from the front-office night report and approved FX evidence. Available rooms exclude approved out-of-order inventory. Paid nights are a subset of occupied nights. Revenue is net lodging-only UGX, excluding taxes and unrelated charges.</p>{role==='financial manager'&&<form onSubmit={e=>{e.preventDefault();void mutate(async()=>{await createBackendRecord(root+'/room-statistics',roomStats);setRoomStats({business_date:'',available:'',occupied:'',paid:'',room_revenue:'',exchange_rate:'',evidence:''})})}}><label>Business date<input required type="date" value={roomStats.business_date} onChange={e=>setRoomStats(old=>({...old,business_date:e.target.value}))}/></label>{(['available','occupied','paid','room_revenue','exchange_rate'] as const).map(k=><label key={k}>{({available:'Available room nights',occupied:'Occupied room nights',paid:'Paid room nights',room_revenue:'Net lodging revenue UGX',exchange_rate:'UGX per USD'})[k]}<input required type="number" min={k==='exchange_rate'?'0.000001':'0'} step={k==='exchange_rate'?'0.000001':k==='room_revenue'?'0.01':'1'} value={roomStats[k]} onChange={e=>setRoomStats(old=>({...old,[k]:e.target.value}))}/></label>)}<label>Night report and FX source evidence<textarea required minLength={12} maxLength={500} value={roomStats.evidence} onChange={e=>setRoomStats(old=>({...old,evidence:e.target.value}))}/></label><button disabled={busy}>Submit daily statistics</button></form>}{role==='general manager'&&rows.filter(row=>row.status==='pending').map(row=><article key={String(row.id)}><h3>{String(row.business_date)}</h3><p>Available {String(row.available)} · Occupied {String(row.occupied)} · Paid {String(row.paid)} · Revenue UGX {String(row.room_revenue)} · FX {String(row.exchange_rate)}</p><p>{String(row.evidence)}</p>{(['approved','rejected'] as const).map(decision=><button key={decision} disabled={busy} onClick={()=>{const note=window.prompt('Independent review evidence (12+ characters)');if(note&&note.trim().length>=12)void mutate(()=>runBackendAction(root+'/room-statistics',String(row.id),'review',{decision,note:note.trim()}))}}>{decision==='approved'?'Approve':'Reject'}</button>)}</article>)}</section>}
     {section==='hotel_budgets'&&<section className="fr-action-form"><h2>Monthly budget · {start.slice(0,7)}</h2><p>Budget amounts use each account's natural balance: revenue credit-positive, expense debit-positive. Enter explicit zero where approved. Budgets do not create accounting journals.</p>{role==='financial manager'&&!!data.budget_accounts?.length&&!rows.some(r=>r.status==='approved'||r.status==='pending')&&<form onSubmit={e=>{e.preventDefault();void mutate(()=>createBackendRecord(root+'/hotel-budgets',{month:start.slice(0,7)+'-01',amounts:budgetValues,evidence:budgetEvidence}))}}><div className="fr-wide-table"><table className="fr-budget-entry"><thead><tr><th>Account</th><th>Type</th><th>Summary row</th><th>Detail row</th><th>Budget UGX</th></tr></thead><tbody>{data.budget_accounts.map(a=><tr key={String(a.code)}><td>{String(a.code)} — {String(a.name)}</td><td>{String(a.kind)}</td><td>{String(a.summary_row)}</td><td>{String(a.detail_row??'—')}</td><td><input aria-label={'Budget '+String(a.code)} required inputMode="decimal" type="number" step="0.01" value={budgetValues[String(a.code)]??''} onChange={e=>setBudgetValues(old=>({...old,[String(a.code)]:e.target.value}))}/></td></tr>)}</tbody></table></div><label>Approved budget source / evidence<textarea minLength={12} maxLength={500} required value={budgetEvidence} onChange={e=>setBudgetEvidence(e.target.value)}/></label><button disabled={busy||budgetEvidence.trim().length<12||data.budget_accounts.some(a=>!(String(a.code) in budgetValues)||budgetValues[String(a.code)].trim()==='')}>Submit monthly budget for approval</button></form>}{rows.map(row=><article key={String(row.id)} className="fr-document"><h3>{String(row.month)} · {String(row.status)}</h3><p>Prepared by {String(row.prepared_by)} · {String(row.account_count)} accounts</p><p>{String(row.evidence)}</p><div className="fr-wide-table"><table><thead><tr><th>Account</th><th>Budget UGX</th></tr></thead><tbody>{Object.entries((row.amounts||{}) as Record<string,string>).map(([code,amount])=><tr key={code}><td>{code}</td><td>{display(amount)}</td></tr>)}</tbody></table></div>{row.review_note&&<p>Review: {String(row.review_note)}</p>}{role==='general manager'&&row.status==='pending'&&(['approved','rejected'] as const).map(decision=><button type="button" disabled={busy} key={decision} onClick={()=>{const note=window.prompt('Record independent review evidence (12+ characters)');if(note&&note.trim().length>=12)void mutate(()=>runBackendAction(root+'/hotel-budgets',String(row.id),'review',{decision,note:note.trim()}))}}>{decision==='approved'?'Approve budget':'Reject budget'}</button>)}</article>)}</section>}
     {section==='fixed_assets' && <AssetSchedule rows={rows} start={start} end={end}/>} 

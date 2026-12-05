@@ -1828,7 +1828,12 @@ export async function downloadHotelProfitability(start: string,end: string): Pro
   if(!response.ok){
     let body:unknown=null
     try{body=await response.json()}catch{/* non-JSON */}
-    throw new Error(apiErrorDetail(body,`Profitability export failed (${response.status}).`))
+    const fallback = response.status === 404
+      ? 'Excel export endpoint is unavailable (404). The backend deployment or API proxy must be checked. You can use CSV or Print after loading the report.'
+      : response.status === 403 ? 'Excel export is not authorized for this account or property.'
+      : response.status === 401 ? 'Your session has expired. Sign in again before exporting.'
+      : `Profitability export failed (${response.status}).`
+    throw new Error(response.status === 404 ? fallback : apiErrorDetail(body,fallback))
   }
   if(!response.headers.get('Content-Type')?.includes('spreadsheetml.sheet'))throw new Error('Unexpected Excel export response.')
   const url=URL.createObjectURL(await response.blob())
