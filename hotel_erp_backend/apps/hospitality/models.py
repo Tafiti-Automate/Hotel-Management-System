@@ -490,8 +490,10 @@ class POSAccountCharge(models.Model):
     pos_check = models.OneToOneField(POSCheck, on_delete=models.PROTECT, related_name="account_charge")
     session = models.ForeignKey(CashierSession, on_delete=models.PROTECT)
     journal = models.OneToOneField("finance.LedgerJournal", on_delete=models.PROTECT)
-    method = models.CharField(max_length=20, choices=[("credit_sale", "Credit sale"), ("room_charge", "Charge to room")])
-    customer = models.ForeignKey("customers.Customer", on_delete=models.PROTECT)
+    method = models.CharField(max_length=20, choices=[("credit_sale", "Credit sale"), ("room_charge", "Charge to room"), ("event_charge", "Charge to event"), ("house_use", "House use"), ("meal_plan", "Meal plan"), ("complimentary", "Complimentary")])
+    customer = models.ForeignKey("customers.Customer", on_delete=models.PROTECT, null=True, blank=True)
+    authorization = models.ForeignKey("POSSettlementAuthorization", on_delete=models.PROTECT, null=True, blank=True, related_name="charges")
+    reason = models.CharField(max_length=250, blank=True)
     folio = models.ForeignKey(GuestFolio, on_delete=models.PROTECT, null=True, blank=True, related_name="pos_charges")
     reference = models.CharField(max_length=50, unique=True)
     fingerprint = models.CharField(max_length=64)
@@ -506,7 +508,7 @@ class POSAccountCharge(models.Model):
         constraints = [
             models.CheckConstraint(condition=models.Q(gross__gt=0, net__gte=0, tax__gte=0, cogs__gte=0), name="pos_account_charge_positive"),
             models.CheckConstraint(condition=models.Q(gross=models.F("net")+models.F("tax")), name="pos_account_charge_tax_balance"),
-            models.CheckConstraint(condition=models.Q(method="credit_sale", folio__isnull=True)|models.Q(method="room_charge", folio__isnull=False), name="pos_account_charge_target"),
+            models.CheckConstraint(condition=(models.Q(method="credit_sale", folio__isnull=True, authorization__isnull=True, customer__isnull=False) | models.Q(method="room_charge", folio__isnull=False, authorization__isnull=True, customer__isnull=False) | models.Q(method__in=("event_charge","meal_plan"), folio__isnull=True, authorization__isnull=False, customer__isnull=False) | models.Q(method__in=("house_use","complimentary"), folio__isnull=True, authorization__isnull=False)), name="pos_account_charge_target"),
         ]
 
     def save(self, *args, **kwargs):
@@ -516,3 +518,30 @@ class POSAccountCharge(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValidationError("Use an approved reversal rather than deleting a charge.")
+
+
+class POSSettlementAuthorization(models.Model):
+    """Independently approved property/outlet settlement entitlement."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    branch = models.ForeignKey("departments.Branch", on_delete=models.PROTECT)
+    outlet = models.ForeignKey("inventory.StoreLocation", on_delete=models.PROTECT)
+    method = models.CharField(max_length=20, choices=[("event_charge", "Charge to event"), ("house_use", "House use"), ("meal_plan", "Meal plan"), ("complimentary", "Complimentary")])
+    label = models.CharField(max_length=150)
+    customer = models.ForeignKey("customers.Customer", on_delete=models.PROTECT, null=True, blank=True)
+    account = models.ForeignKey("finance.LedgerAccount", on_delete=models.PROTECT)
+    funding_journal = models.OneToOneField("finance.LedgerJournal", on_delete=models.PROTECT, null=True, blank=True)
+    limit = models.DecimalField(max_digits=15, decimal_places=2)
+    starts_on = models.DateField()
+    ends_on = models.DateField()
+    evidence = models.CharField(max_length=500)
+    status = models.CharField(max_length=16, choices=[("draft","Draft"),("approved","Approved"),("closed","Closed")], default="draft")
+    prepared_by = models.ForeignKey("accounts.User", on_delete=models.PROTECT, related_name="+")
+    approved_by = models.ForeignKey("accounts.User", on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(limit__gt=0, ends_on__gte=models.F("starts_on")), name="pos_auth_limit_dates"),
+            models.CheckConstraint(condition=models.Q(method="meal_plan", funding_journal__isnull=False, customer__isnull=False)|models.Q(method="event_charge", funding_journal__isnull=True, customer__isnull=False)|models.Q(method__in=("house_use","complimentary"), funding_journal__isnull=True), name="pos_auth_target_kind"),
+        ]

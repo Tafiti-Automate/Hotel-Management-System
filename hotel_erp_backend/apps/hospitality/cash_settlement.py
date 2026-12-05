@@ -14,6 +14,7 @@ from apps.finance.models import CashFlow, PaymentMethod
 from apps.hospitality.cash_config import cash_config
 from apps.hospitality.models import CashierSession, POSCashReceipt, POSAccountCharge, POSCheck
 from apps.hospitality.account_charges import resolve_target
+from apps.hospitality.settlement_authorizations import SPECIAL_METHODS, INTERNAL_METHODS, resolve_authorization
 from apps.hospitality.services import require_outlet, require_property
 from apps.hospitality.settlement_preflight import bill_fingerprint, money_amount, validate_tender
 from apps.inventory.models import InventoryBalance, InventoryBatch, StockLedger
@@ -57,19 +58,22 @@ def receipt_payload(receipt):
 
 
 @transaction.atomic
-def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method="cash", target_id=None):
+def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method="cash", target_id=None, reason=""):
     employee = cashier_for_check(user, check)
     Branch.objects.select_for_update().get(pk=check.branch_id)
     check = POSCheck.objects.select_for_update().get(pk=check.pk)
     cashier_for_check(user, check)
-    if method not in ("cash", "credit_sale", "room_charge"):
+    if method not in ("cash", "credit_sale", "room_charge", *SPECIAL_METHODS):
         raise ValidationError("Unsupported settlement method.")
     noncash = method != "cash"
+    internal = method in INTERNAL_METHODS
+    authorization = None
     tendered = money_amount(amount) if not noncash else ZERO
     prior_charge = POSAccountCharge.objects.filter(pos_check=check).select_related("session", "journal").first()
     if prior_charge:
         if (validate_only or prior_charge.session.cashier_id != employee.pk or prior_charge.fingerprint != fingerprint
-                or prior_charge.method != method or str(prior_charge.folio_id or prior_charge.customer_id) != str(target_id)):
+                or prior_charge.method != method or str(prior_charge.authorization_id or prior_charge.folio_id or prior_charge.customer_id) != str(target_id)
+                or prior_charge.reason != (reason.strip() if isinstance(reason,str) else "")):
             raise ValidationError("Check already charged; do not collect another payment.")
         return prior_charge, False
     prior = POSCashReceipt.objects.filter(pos_check=check).select_related("session", "journal").first()
@@ -103,7 +107,11 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
     gross = sum((x.line_total for x in active), ZERO)
     if noncash:
         validate_tender("cash", gross, gross)
-        customer, folio, receivable_code = resolve_target(check, cfg, method, target_id, gross)
+        if method in SPECIAL_METHODS:
+            authorization=resolve_authorization(check,cfg,method,target_id,gross,reason)
+            customer,folio,receivable_code=authorization.customer,None,authorization.account.code
+        else:
+            customer, folio, receivable_code = resolve_target(check, cfg, method, target_id, gross)
         change = ZERO
     else:
         tendered, change, _ = validate_tender("cash", gross, tendered)
@@ -138,6 +146,8 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
             raise ValidationError("A menu item has no stock ingredients.")
         for item_id, qty in expanded.items():
             demand[item_id] += qty
+    if (internal or method=="meal_plan") and tax!=ZERO:
+        raise ValidationError("This pilot only supports explicitly approved zero-tax internal or prepaid redemptions.")
     net = gross - tax
     demand = {key: qty.quantize(QTY) for key, qty in demand.items()}
     balances = {row.item_id: row for row in InventoryBalance.objects.select_for_update().filter(
@@ -162,7 +172,10 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
     if noncash and isinstance(account_codes, dict):
         account_codes = {**account_codes, "receivable": receivable_code}
         expected.pop("cash")
-        expected["receivable"] = ("asset", False)
+        expected["receivable"] = ("liability" if method=="meal_plan" else "expense" if internal else "asset", False)
+        if internal:
+            # Expense at stock cost, no revenue or tax posting.
+            expected = {"receivable":("expense",False),"inventory":("asset",False)}
     if not isinstance(account_codes, dict) or any(not isinstance(account_codes.get(k), str) for k in expected):
         raise ValidationError("Finance must configure all five ledger accounts.")
     if len({account_codes[k] for k in expected}) != len(expected):
@@ -185,11 +198,16 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
         if not payment_method:
             raise ValidationError("Configured cash payment method is unavailable.")
     activity = "" if noncash else "operating"
-    rows = [(accounts["receivable" if noncash else "cash"], gross, ZERO), (accounts["revenue"], ZERO, net)]
-    if tax:
-        rows.append((accounts["tax"], ZERO, tax))
-    if cogs:
-        rows.extend([(accounts["cogs"], cogs, ZERO), (accounts["inventory"], ZERO, cogs)])
+    if internal:
+        if cogs<=ZERO:
+            raise ValidationError("Internal consumption requires positive valued ingredient cost.")
+        rows=[(accounts["receivable"],cogs,ZERO),(accounts["inventory"],ZERO,cogs)]
+    else:
+        rows = [(accounts["receivable" if noncash else "cash"], gross, ZERO), (accounts["revenue"], ZERO, net)]
+        if tax:
+            rows.append((accounts["tax"], ZERO, tax))
+        if cogs:
+            rows.extend([(accounts["cogs"], cogs, ZERO), (accounts["inventory"], ZERO, cogs)])
     try:
         validate_lines([(a.kind, a.is_cash, d, c) for a,d,c in rows], cash_activity=activity)
     except ValueError as exc:
@@ -215,7 +233,8 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
     LedgerLine.objects.bulk_create([LedgerLine(journal=journal, account=a, debit=d, credit=c) for a,d,c in rows])
     if noncash:
         receipt = POSAccountCharge.objects.create(pos_check=check, session=session, journal=journal,
-            method=method, customer=customer, folio=folio, reference=receipt_number,
+            method=method, customer=customer, folio=folio, authorization=authorization,
+            reason=reason.strip() if isinstance(reason,str) else "", reference=receipt_number,
             fingerprint=fingerprint, business_date=today, gross=gross, net=net, tax=tax, cogs=cogs)
     else:
         flow = CashFlow.objects.create(store_id=check.outlet_id, amount=gross,

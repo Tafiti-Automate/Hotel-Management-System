@@ -652,13 +652,16 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=("post",), url_path="account-charge")
     def account_charge(self, request, pk=None):
         method = request.data.get("method")
-        if method not in ("credit_sale", "room_charge"):
-            raise ValidationError("Select credit sale or room charge.")
+        if method not in ("credit_sale", "room_charge", "event_charge", "house_use", "meal_plan", "complimentary"):
+            raise ValidationError("Select a supported account charge method.")
+        reason=request.data.get("reason","")
+        if not isinstance(reason,str) or len(reason.strip())>250:
+            raise ValidationError("Reason must be text of at most 250 characters.")
         validate_only = request.data.get("validate_only") is True
         try:
             result = settle_cash(request.user, self.get_object(), amount=None,
                 fingerprint=request.data.get("bill_fingerprint"), method=method,
-                target_id=request.data.get("target"), validate_only=validate_only)
+                target_id=request.data.get("target"), validate_only=validate_only, reason=reason)
         except DjangoValidationError as error:
             raise ValidationError(error.messages) from error
         if validate_only:

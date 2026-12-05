@@ -37,6 +37,13 @@ def account_targets(check, cfg):
             if str(folio.pk) in room["limits"]:
                 result.append({"method":"room_charge", "id":str(folio.pk),
                     "label":folio.reservation.room.number+" · "+folio.reservation.customer.name})
+    from apps.hospitality.models import POSSettlementAuthorization
+    from apps.hospitality.settlement_authorizations import SPECIAL_METHODS
+    from django.utils import timezone
+    today=timezone.localdate()
+    for row in POSSettlementAuthorization.objects.filter(branch_id=check.branch_id,outlet_id=check.outlet_id,status="approved",starts_on__lte=today,ends_on__gte=today,method__in=SPECIAL_METHODS).order_by("label"):
+        if account_config(cfg,row.method):
+            result.append({"method":row.method,"id":str(row.pk),"label":row.label})
     return result
 
 
@@ -86,8 +93,9 @@ def resolve_target(check, cfg, method, target_id, gross):
 
 def charge_payload(charge):
     return {"reference":charge.reference,"check":str(charge.pos_check_id),
-            "method":charge.method,"target":str(charge.folio_id or charge.customer_id),
+            "method":charge.method,"target":str(charge.authorization_id or charge.folio_id or charge.customer_id),
             "business_date":charge.business_date.isoformat(),"currency":"UGX",
             "gross":format(charge.gross,".2f"),"net":format(charge.net,".2f"),
             "tax":format(charge.tax,".2f"),"journal_status":charge.journal.status,
-            "status":"charged","notice":"Receivable recorded. No payment received. Not a fiscal tax invoice."}
+            "status":"charged","recognized_revenue":format(Decimal("0") if charge.method in ("house_use","complimentary") else charge.net,".2f"),
+            "notice":"Internal consumption recorded at cost; no revenue or payment." if charge.method in ("house_use","complimentary") else "Prepaid liability redeemed; no new payment received." if charge.method=="meal_plan" else "Receivable recorded. No payment received. Not a fiscal tax invoice."}

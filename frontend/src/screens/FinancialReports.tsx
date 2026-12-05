@@ -18,6 +18,7 @@ const sections = [
   ['journals', 'Journal Register'],
   ['reconciliations', 'Financial Reconciliation'],
   ['electronic_evidence', 'POS Electronic Payment Evidence'],
+  ['pos_authorizations', 'POS Settlement Authorizations'],
   ['fixed_assets', 'Fixed Assets Depreciation Schedule'],
   ['asset_register', 'Fixed Asset Register'],
   ['asset_reconciliation', 'Fixed Asset Reconciliation'],
@@ -81,6 +82,7 @@ export default function FinancialReports() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [asset, setAsset] = useState({tag:'', name:'', category:'land', opening_date:'', cost:'', opening_depreciation:'0', residual_value:'0', annual_rate:'0', cost_account:'', accumulated_account:'', expense_account:'', evidence:''})
+  const [authorization,setAuthorization]=useState({method:'event_charge',label:'',outlet:'',customer_id:'',account_code:'',funding_journal_id:'',limit:'',starts_on:today(),ends_on:today(),evidence:''})
   const [recon, setRecon] = useState({account_code:'',as_of:today(),source_type:'bank',source_balance:'',evidence:''})
   const [account, setAccount] = useState({ code: '', name: '', kind: 'asset', report_group: '', is_cash: false })
   const [journal, setJournal] = useState({ source_key: '', business_date: today(), evidence: '', is_opening: false, cash_activity: '' })
@@ -95,6 +97,8 @@ export default function FinancialReports() {
         setData({ [section]: records })
       } else if (section in posSections) {
         setData({[section]: await readBackendRecords(root + '/pos-reports?start=' + encodeURIComponent(start) + '&end=' + encodeURIComponent(end) + '&type=' + posSections[section])})
+      } else if (section === 'pos_authorizations') {
+        setData({pos_authorizations:await readBackendRecords(root+'/pos-authorizations')})
       } else if (section === 'electronic_evidence') {
         setData({electronic_evidence: await readBackendRecords(root+'/electronic-evidence?start='+encodeURIComponent(start)+'&end='+encodeURIComponent(end))})
       } else if (section === 'reconciliations') {
@@ -152,6 +156,13 @@ export default function FinancialReports() {
       <button disabled={busy}>Prepare reconciliation</button>
     </form>}
     {section==='reconciliations' && rows.some(r=>r.status==='awaiting_review') && ['financial manager','general manager'].includes(role) && <div className="fr-action-form"><h2>Awaiting independent confirmation</h2>{rows.filter(r=>r.status==='awaiting_review').map(r=><div key={String(r.id)}>{cell(r.account)} · {cell(r.as_of)} · {cell(r.evidence)} <button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/reconciliations',String(r.id),'confirm'))}>Confirm evidence reviewed</button></div>)}</div>}
+    {section==='pos_authorizations' && role==='financial manager' && <form className="fr-action-form" onSubmit={e=>{e.preventDefault();void mutate(()=>createBackendRecord(root+'/pos-authorizations',{...authorization,customer_id:authorization.customer_id||null,funding_journal_id:authorization.funding_journal_id||null}))}}>
+      <h2>Prepare settlement authorization</h2>
+      <label>Method<select value={authorization.method} onChange={e=>setAuthorization({...authorization,method:e.target.value})}>{['event_charge','house_use','meal_plan','complimentary'].map(k=><option key={k} value={k}>{k.replace(/_/g,' ')}</option>)}</select></label>
+      {(['label','outlet','customer_id','account_code','funding_journal_id','limit','starts_on','ends_on','evidence'] as const).map(k=><label key={k}>{k.replace(/_/g,' ')}<input required={!['customer_id','funding_journal_id'].includes(k)} type={k.endsWith('_on')?'date':'text'} value={authorization[k]} onChange={e=>setAuthorization({...authorization,[k]:e.target.value})}/></label>)}
+      <p>Use approved outlet and customer UUIDs; meal plan requires a posted funding journal. General Manager must independently approve.</p><button disabled={busy}>Prepare authorization</button>
+    </form>}
+    {section==='pos_authorizations' && role==='general manager' && <div className="fr-action-form"><h2>Review settlement authorizations</h2>{rows.filter(r=>r.status==='draft'||r.status==='approved').map(r=><div key={String(r.id)}>{cell(r.label)} · UGX {cell(r.limit)} <button type="button" disabled={busy} onClick={()=>{if(window.confirm('Confirm authorization action after reviewing evidence?'))void mutate(()=>runBackendAction(root+'/pos-authorizations',String(r.id),r.status==='draft'?'approve':'close'))}}>{r.status==='draft'?'Approve':'Close'}</button></div>)}</div>}
     {section==='electronic_evidence' && role==='financial manager' && <div className="fr-action-form"><h2>Independent provider statement review</h2><p>Match only after inspecting the actual provider or bank statement. Reject only when no funds were received. Matching does not settle a bill or post money.</p>{rows.filter(r=>r.status==='pending').map(r=><div key={String(r.id)}>{cell(r.check_reference)} · {cell(r.reference)} · UGX {cell(r.amount)} {(['matched','rejected'] as const).map(decision=><button key={decision} type="button" disabled={busy} onClick={()=>{const note=window.prompt(decision==='matched'?'Enter the independently checked statement reference (at least 12 characters)':'Explain why no funds were received (at least 12 characters)');if(note&&note.trim().length>=12)void mutate(()=>runBackendAction(root+'/electronic-evidence',String(r.id),'review',{decision,note:note.trim()}))}}>{decision==='matched'?'Match statement':'Reject evidence'}</button>)}</div>)}</div>}
     {section==='accounts' && role==='financial manager' && <form className="fr-action-form" onSubmit={e=>{e.preventDefault();void mutate(()=>createBackendRecord(root+'/accounts',account))}}>
       <h2 className="font-semibold">Create ledger account</h2>
