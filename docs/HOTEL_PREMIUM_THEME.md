@@ -4,3 +4,6 @@ Scope limitation: shared UI foundation, not pixel-by-pixel certification of ever
 
 ## Phase 2
 Module-specific screen overrides now cover the dashboard shared panels, financial reports, materials control, procurement, receiving, inventory, HR, employee directory, front office, housekeeping and POS, plus form drawers. Jazzmin admin custom CSS follows the same theme. Only the report load action is marked as primary; exports stay secondary. Existing document print rules and operational status classes remain untouched. Browser screenshots, dark-mode rendering and touch-target acceptance remain unverified.
+
+## Phase 3
+Corrected dark token cascade specificity and keyboard focus colours; added palette contrast assertions and a screen-only responsive pass. A dedicated GitHub Actions Chromium smoke test captures login and mocked Cost Controller shell at three viewports, with light/dark dashboard screenshots and supplier quotations when the navigation entry is visible. Browser fixtures are isolated and intercept API requests; this is not live authentication or transaction acceptance. Screenshot review and real-host verification remain required.
