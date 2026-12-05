@@ -142,6 +142,8 @@ class POSCheck(BaseModel):
     )
     assigned_waiter = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, null=True, blank=True, related_name="assigned_pos_checks")
     extra_charge = models.JSONField(default=dict, blank=True)
+    pax = models.PositiveSmallIntegerField(null=True, blank=True)
+    footer_snapshot = models.CharField(max_length=500, blank=True)
     room_service_delivered_at = models.DateTimeField(null=True, blank=True)
     room_service_delivered_by = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, null=True, blank=True, related_name="delivered_room_service_checks")
     room_service_delivery_note = models.CharField(max_length=250, blank=True)
@@ -154,6 +156,7 @@ class POSCheck(BaseModel):
                 fields=("table",), condition=models.Q(status="open", table__isnull=False),
                 name="unique_open_pos_check_per_table",
             ),
+            models.CheckConstraint(condition=models.Q(pax__isnull=True)|models.Q(pax__gte=1,pax__lte=255),name="pos_check_pax_range"),
             models.UniqueConstraint(fields=("reservation","outlet"), condition=models.Q(status="open",reservation__isnull=False), name="unique_open_room_service_per_outlet"),
             models.CheckConstraint(condition=models.Q(room_service_delivered_at__isnull=True,room_service_delivered_by__isnull=True)|models.Q(reservation__isnull=False,room_service_delivered_at__isnull=False,room_service_delivered_by__isnull=False),name="room_service_delivery_evidence"),
         ]
@@ -563,7 +566,7 @@ class POSBillOperation(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     source = models.ForeignKey(POSCheck, on_delete=models.PROTECT, related_name="bill_operations")
     destination = models.ForeignKey(POSCheck, on_delete=models.PROTECT, null=True, blank=True, related_name="received_bill_operations")
-    action = models.CharField(max_length=20, choices=[("split","Split"),("merge","Merge"),("transfer_table","Transfer table"),("transfer_waiter","Transfer waiter"),("cancel","Cancel draft"),("discount","Discount"),("extra_charge","Extra charge"),("remove_charge","Remove extra charge")])
+    action = models.CharField(max_length=20, choices=[("split","Split"),("merge","Merge"),("transfer_table","Transfer table"),("transfer_waiter","Transfer waiter"),("cancel","Cancel draft"),("discount","Discount"),("extra_charge","Extra charge"),("remove_charge","Remove extra charge"),("set_pax","Number of Pax")])
     request_id = models.UUIDField()
     request_hash = models.CharField(max_length=64)
     reason = models.CharField(max_length=250)

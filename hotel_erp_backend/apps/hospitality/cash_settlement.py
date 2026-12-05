@@ -55,6 +55,7 @@ def receipt_payload(receipt):
         "gross": str(receipt.gross), "net": str(receipt.net), "tax": str(receipt.tax),
         "tendered": str(receipt.tendered), "change": str(receipt.change),
         "extra_charge": receipt.pos_check.extra_charge,
+        "pax":receipt.pos_check.pax,"footer_note":receipt.pos_check.footer_snapshot,
         "journal_status": receipt.journal.status,
         "status": "refunded" if reversal and reversal.status=="paid" else "cash_recorded",
         "reversal_enabled": enabled(receipt.pos_check),

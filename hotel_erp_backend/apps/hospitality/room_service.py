@@ -6,6 +6,7 @@ from rest_framework.exceptions import ValidationError, PermissionDenied
 from apps.departments.models import Branch
 from apps.hospitality.models import POSCheck, Reservation, Room, GuestFolio, PropertyGuest
 from apps.hospitality.services import require_property, require_outlet
+from apps.hospitality.pos_documents import preferences
 from apps.inventory.models import StoreLocation
 
 def parse_uuid(value):
@@ -68,7 +69,8 @@ def open_room_service(user,*,outlet_id,folio_id,request_id,note):
         with transaction.atomic():
             check=POSCheck.objects.create(branch_id=outlet.branch_id,outlet=outlet,reservation=reservation,
                 reference=reference,table_reference="Room "+reservation.room.number,notes=note,
-                opened_by=employee,assigned_waiter=employee,created_by=user)
+                opened_by=employee,assigned_waiter=employee,created_by=user,
+                footer_snapshot=preferences(outlet.pk)["footer_note"])
     except IntegrityError as exc:
         raise ValidationError("Room service request already exists; refresh the room list.") from exc
     return check,True

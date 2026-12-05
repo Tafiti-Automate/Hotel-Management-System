@@ -170,13 +170,14 @@ export function ReceptionWorkspace() {
 type ProvisionalBill = {
   check: string; reference: string; outlet: string; table: string; as_of: string;
   status: 'provisional'; currency: string; draft_total: string; active_line_count: number;
+  pax?:number|null; footer_note?:string; posting_date?:string; posting_date_locked?:boolean;
   cashier_session_open: boolean; settlement_enabled: boolean; notice: string; bill_fingerprint: string; discount_total?:string; extra_charge?:{code?:string;label?:string;amount?:string;tax?:string}; extra_charge_total?:string;
   electronic_evidence_enabled?: boolean; electronic_hold?: boolean; kitchen_hold?:boolean;
   lines: {item: string; quantity: string; unit_price: string; line_total: string}[];
   methods: {code: string; label: string; enabled: boolean}[];
 }
 
-type CashReceipt = {receipt_number:string; check:string; business_date:string; currency:string; gross:string; net:string; tax:string; tendered:string; change:string; journal_status:string; notice:string; status?:string; reversal_enabled?:boolean; reversal?:Row|null}
+type CashReceipt = {receipt_number:string; check:string; business_date:string; currency:string; gross:string; net:string; tax:string; tendered:string; change:string; journal_status:string; notice:string; status?:string; reversal_enabled?:boolean; reversal?:Row|null; pax?:number|null; footer_note?:string}
 type TillSummary = {session:string; status:string; opening_float:string; cash_sales:string; cash_refunds?:string; cash_deposits?:string; expected_cash:string; counted_cash:string|null; variance:string|null; receipt_count:number; notice:string}
 
 function printCashReceipt(receipt: CashReceipt) {
@@ -189,7 +190,7 @@ function printCashReceipt(receipt: CashReceipt) {
   popup.document.body.append(heading)
   for (const text of [receipt.receipt_number, receipt.business_date,
     'Total: UGX '+receipt.gross, 'Net: UGX '+receipt.net, 'Tax: UGX '+receipt.tax,
-    'Cash received: UGX '+receipt.tendered, 'Change: UGX '+receipt.change, ...(receipt.reversal?.status==='paid'?['REFUNDED — '+val(receipt.reversal.reference)]:[]), receipt.notice]) {
+    'Cash received: UGX '+receipt.tendered, 'Change: UGX '+receipt.change, ...(receipt.reversal?.status==='paid'?['REFUNDED — '+val(receipt.reversal.reference)]:[]), receipt.notice, ...(receipt.pax?['Number of Pax: '+receipt.pax]:[]), ...(receipt.footer_note?[receipt.footer_note]:[])]) {
     const p = popup.document.createElement('p')
     p.textContent = text
     popup.document.body.append(p)
@@ -206,7 +207,7 @@ function printProvisionalBill(bill: ProvisionalBill) {
   const heading = popup.document.createElement('h2')
   heading.textContent = 'PROVISIONAL BILL — NOT A RECEIPT'
   const detail = popup.document.createElement('p')
-  detail.textContent = bill.outlet + ' · ' + bill.table + ' · ' + bill.reference
+  detail.textContent = bill.outlet + ' · ' + bill.table + ' · ' + bill.reference + ' · Pax: ' + (bill.pax??'Not recorded') + ' · Posting date: ' + (bill.posting_date||'—')
   const timestamp = popup.document.createElement('p')
   timestamp.textContent = 'Snapshot: ' + new Date(bill.as_of).toLocaleString('en-UG')
   const table = popup.document.createElement('table')
@@ -226,6 +227,7 @@ function printProvisionalBill(bill: ProvisionalBill) {
   const notice = popup.document.createElement('p')
   notice.textContent = bill.notice
   body.append(heading, detail, timestamp, table, total, notice)
+  if(bill.footer_note){const footer=popup.document.createElement("p");footer.textContent=bill.footer_note;body.append(footer)}
   popup.focus()
   popup.print()
 }
@@ -284,6 +286,10 @@ export function BarPosWorkspace() {
   const [closingNote, setClosingNote] = useState('')
   const [orderQuantity, setOrderQuantity] = useState('1')
   const [orderNote, setOrderNote] = useState('')
+  const [pax,setPax]=useState('')
+  const [adjustPax,setAdjustPax]=useState('')
+  const [documentOptions,setDocumentOptions]=useState<{footer_note:string;kot_notes:string[]}>({footer_note:'',kot_notes:[]})
+  useEffect(()=>{let active=true;setDocumentOptions({footer_note:'',kot_notes:[]});if(outlet)void readBackendPayload('hospitality-pos-checks/document-options?outlet='+encodeURIComponent(outlet)).then(result=>{if(active)setDocumentOptions(result as unknown as {footer_note:string;kot_notes:string[]})}).catch(()=>{if(active)setDocumentOptions({footer_note:'',kot_notes:[]})});return()=>{active=false}},[outlet])
   const [busy, setBusy] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -329,10 +335,10 @@ export function BarPosWorkspace() {
       const check = await createBackendRecord('hospitality-pos-checks', {
         branch: propertyId, outlet, table: selectedTable || null, membership: membership || null,
         pos_reservation: posReservation || null, table_reference: tableRef,
-        reference: reference.trim() || generateRef('POS'), notes,
+        reference: reference.trim() || generateRef('POS'), notes, pax:pax?Number(pax):null,
       })
       setSuccess('Check ' + val(check.reference) + ' opened. No payment or inventory movement has been posted.')
-      setReference(''); setTableRef(''); setSelectedTable(''); setMembership(''); setPosReservation(''); setNotes('')
+      setReference(''); setTableRef(''); setSelectedTable(''); setMembership(''); setPosReservation(''); setNotes('');setPax('')
       await load()
     } catch (e) { setError(errorMessage(e)) }
     finally { setSaving(false) }
@@ -521,6 +527,7 @@ export function BarPosWorkspace() {
         destination_fingerprint:destinationFingerprint||null,
         partial_quantities:adjustAction==='split'?Object.fromEntries(adjustLines.filter(id=>partialQuantities[id]?.trim()).map(id=>[id,partialQuantities[id]])):{},
         discount_amount:adjustAction==='discount'?discountAmount:null,
+        pax:adjustAction==='set_pax'?Number(adjustPax):null,
       })
       setSuccess('Bill operation recorded: '+val(row.action));setBillPreview(null);setPreflight(null)
       setAdjustLines([]);setPartialQuantities({});setDiscountAmount('');setAdjustReason('');setAdjustTarget('')
@@ -703,6 +710,7 @@ export function BarPosWorkspace() {
         <div className="hs-panel-head"><h2>Outlet and new check</h2><span>Assignment required</span></div>
         <form className="hs-panel-body hs-booking-form" onSubmit={e => void submit(e)}>
           <label>Assigned outlet<select value={outlet} disabled={busy || saving || !outlets.length} onChange={e => {setOutlet(e.target.value);setSelectedCheck('');setSelectedTable('');setTableRef('');setPosReservation('');setSelectedRecipe('');setMenuSearch('')}}><option value="">Choose an outlet</option>{outlets.map(r => <option key={val(r.id)} value={val(r.id)}>{val(r.name)}</option>)}</select></label>
+          <label>Number of Pax<input type="number" min="1" max="255" step="1" value={pax} disabled={!canCreate||saving} onChange={e=>setPax(e.target.value)} placeholder="Optional; booking party size used if available"/></label>
           <label>Check reference (optional)<input value={reference} maxLength={60} disabled={!canCreate || saving} onChange={e => setReference(e.target.value)} placeholder="Generated when empty"/></label>
           <label>Table / walk-in reference<input value={tableRef} maxLength={30} disabled={!canCreate || saving} onChange={e => {setTableRef(e.target.value);setSelectedTable('');setPosReservation('')}} placeholder="Select a table above or enter Walk-in"/></label>
           <label>POS member (optional)<select value={membership} disabled={!canCreate || saving} onChange={e => setMembership(e.target.value)}><option value="">Walk-in customer</option>{memberships.filter(row=>row.is_active!==false).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.membership_number)} · {val(row.name)}</option>)}</select></label>
@@ -733,6 +741,7 @@ export function BarPosWorkspace() {
             <label>Quantity<input type="number" step="0.0001" min="0.0001" value={orderQuantity} onChange={e=>setOrderQuantity(e.target.value)} disabled={!canAddLine || !selectedCheck}/></label>
             <button className="hs-button hs-button-primary" disabled={!canAddLine || !selectedCheck || !selectedRecipe || saving || Boolean(roomOrder?.room_service_delivered_at) || Number(orderQuantity)<=0} type="submit">{saving?'Adding…':'Add draft order item'}</button>
           </form>
+          {!!documentOptions.kot_notes.length&&<label>Preset KOT Notes<select value="" disabled={!canAddLine||!selectedCheck||saving} onChange={e=>{if(e.target.value)setOrderNote(e.target.value)}}><option value="">Choose preset note</option>{documentOptions.kot_notes.map(note=><option key={note} value={note}>{note}</option>)}</select></label>}
           <label>Kitchen order note (optional)<input maxLength={250} value={orderNote} disabled={!canAddLine || !selectedCheck || saving} onChange={e=>setOrderNote(e.target.value)} placeholder="e.g. no onions, well done, serve together"/></label>
           <div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Menu item</th><th>Qty</th><th>Kitchen note</th><th>Unit price</th><th>Line total</th><th>Status</th></tr></thead><tbody>{orderLines.map(line=>{const ticket=tickets.find(row=>val(row.id)===val(line.kitchen_ticket));const cancellation=line.cancellation as Row|null|undefined;return <tr key={val(line.id)}><td>{val(line.item_name_snapshot)}</td><td>{val(line.quantity)}</td><td>{val(line.order_note)||'—'}</td><td>{val(line.unit_price_snapshot)}</td><td>{val(line.line_total)}</td><td>{line.voided_at ? <span className="hs-pill">Voided — {val(line.void_reason)}</span> : ticket ? <><span className={`hs-pill hs-kot-${val(ticket.status)}`}>KOT · {val(ticket.status)}</span>{cancellation?.status==='pending'?<small>Awaiting chef review</small>:canAdjustBill&&['new','seen'].includes(val(ticket.status))&&<button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void requestKitchenCancellation(val(line.id))}>Delete Item(s)</button>}</> : canVoidLine ? <button className="hs-button" disabled={saving} type="button" onClick={() => void voidLine(val(line.id))}>Void</button> : <span className="hs-pill">Draft</span>}</td></tr>})}</tbody></table></div>
           <strong className="hs-order-total">Menu subtotal: {orderLines.filter(row=>!row.voided_at).reduce((sum,row)=>sum+Number(row.line_total||0),0).toLocaleString('en-UG',{maximumFractionDigits:2})}</strong>
@@ -744,6 +753,9 @@ export function BarPosWorkspace() {
           <Notice message={billError}/>
           {visibleBill && <div>
             <p>{visibleBill.reference} · {visibleBill.table} · {visibleBill.outlet}</p>
+            <p>Number of Pax: {visibleBill.pax??"Not recorded"} · Posting Date: {visibleBill.posting_date||"—"} {visibleBill.posting_date_locked?"(closed)":""}</p>
+            {visibleBill.footer_note&&<p>Footer Notes: {visibleBill.footer_note}</p>}
+            {visibleBill.posting_date_locked&&<Notice message="This outlet business date is closed. New postings are prohibited." kind="info"/>}
             <div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Item</th><th>Quantity</th><th>Unit price</th><th>Total</th></tr></thead><tbody>{visibleBill.lines.map((line,index)=><tr key={index}><td>{line.item}</td><td>{line.quantity}</td><td>{line.unit_price}</td><td>{line.line_total}</td></tr>)}</tbody></table></div>
             {Number(visibleBill.discount_total||0)>0&&<p>Approved discount: UGX {visibleBill.discount_total}</p>}
             {visibleBill.extra_charge?.label&&<p>Extra Charge: {visibleBill.extra_charge.label} · UGX {visibleBill.extra_charge.amount} (tax included: {visibleBill.extra_charge.tax})</p>}
@@ -757,8 +769,9 @@ export function BarPosWorkspace() {
             {visibleBill.kitchen_hold&&<Notice message="Kitchen cancellation pending. Wait for chef acknowledgement before settling or changing this bill." kind="info"/>}
             {canAdjustBill&&!visibleBill.electronic_hold&&!visibleBill.kitchen_hold&&<div className="hs-order-form">
               <h3>Supervisor bill operations</h3>
-              <label>Operation<select value={adjustAction} disabled={billBusy} onChange={e=>{setAdjustAction(e.target.value);setAdjustTarget('');setAdjustLines([]);setPartialQuantities({});setDiscountAmount('')}}>{['split','merge','transfer_table','transfer_waiter','cancel','discount','extra_charge','remove_charge'].map(k=><option key={k} value={k}>{k.replace(/_/g,' ')}</option>)}</select></label>
+              <label>Operation<select value={adjustAction} disabled={billBusy} onChange={e=>{setAdjustAction(e.target.value);setAdjustTarget('');setAdjustLines([]);setPartialQuantities({});setDiscountAmount('')}}>{['split','merge','transfer_table','transfer_waiter','cancel','discount','extra_charge','remove_charge','set_pax'].map(k=><option key={k} value={k}>{k.replace(/_/g,' ')}</option>)}</select></label>
               {adjustAction==='split'&&<fieldset><legend>Select undispatched items; optional quantity to move</legend>{orderLines.filter(row=>!row.voided_at&&!row.kitchen_ticket).map(row=><div key={val(row.id)}><label><input type="checkbox" checked={adjustLines.includes(val(row.id))} onChange={e=>setAdjustLines(old=>e.target.checked?[...old,val(row.id)]:old.filter(id=>id!==val(row.id)))}/> {val(row.item_name_snapshot)} · {val(row.quantity)}</label>{adjustLines.includes(val(row.id))&&<label>Quantity to move<input type="number" min="0.0001" max={val(row.quantity)} step="0.0001" value={partialQuantities[val(row.id)]||''} placeholder="Whole item" onChange={e=>setPartialQuantities(old=>({...old,[val(row.id)]:e.target.value}))}/></label>}</div>)}</fieldset>}
+              {adjustAction==='set_pax'&&<label>Number of Pax<input type="number" min="1" max="255" step="1" value={adjustPax} onChange={e=>setAdjustPax(e.target.value)} disabled={billBusy}/></label>}
               {adjustAction==='discount'&&<><label>Discount line<select value={adjustTarget} onChange={e=>setAdjustTarget(e.target.value)}><option value="">Select active line</option>{orderLines.filter(row=>!row.voided_at).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.item_name_snapshot)} · UGX {val(row.line_total)}</option>)}</select></label><label>Additional discount (UGX)<input type="number" min="0.01" step="0.01" value={discountAmount} onChange={e=>setDiscountAmount(e.target.value)}/></label></>}
               {adjustAction==='extra_charge'&&<><button type="button" className="hs-button" disabled={billBusy} onClick={()=>void loadAdjustmentOptions()}>Load approved extra charges</button><label>Extra charge<select value={adjustTarget} onChange={e=>setAdjustTarget(e.target.value)}><option value="">Select approved fee</option>{extraCharges.map(row=><option key={val(row.code)} value={val(row.code)}>{val(row.label)} · UGX {val(row.amount)}</option>)}</select></label></>}
               {adjustAction==='remove_charge'&&<Notice message="Remove the existing charge with an audit reason before splitting, merging or cancelling the bill." kind="info"/>}
@@ -766,7 +779,7 @@ export function BarPosWorkspace() {
               {adjustAction==='transfer_table'&&<label>Destination table<select value={adjustTarget} onChange={e=>setAdjustTarget(e.target.value)}><option value="">Select table</option>{tables.filter(row=>val(row.outlet)===outlet&&row.is_active!==false&&!selectedChecks.some(c=>c.status==='open'&&val(c.table)===val(row.id))).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.code)}</option>)}</select></label>}
               {adjustAction==='transfer_waiter'&&<><button className="hs-button" type="button" disabled={billBusy} onClick={()=>void loadAdjustmentOptions()}>Load assigned operators</button><label>New operator<select value={adjustTarget} onChange={e=>setAdjustTarget(e.target.value)}><option value="">Select operator</option>{adjustWaiters.map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.name)}</option>)}</select></label></>}
               <label>Reason<input maxLength={250} value={adjustReason} disabled={billBusy} onChange={e=>setAdjustReason(e.target.value)}/></label>
-              <button className="hs-button hs-button-primary" type="button" disabled={billBusy||saving||adjustReason.trim().length<8||(adjustAction==='split'&&!adjustLines.length)||(['merge','transfer_table','transfer_waiter','discount','extra_charge'].includes(adjustAction)&&!adjustTarget)||(adjustAction==='discount'&&Number(discountAmount)<=0)} onClick={()=>void adjustBill()}>Apply draft adjustment</button>
+              <button className="hs-button hs-button-primary" type="button" disabled={billBusy||saving||adjustReason.trim().length<8||(adjustAction==='split'&&!adjustLines.length)||(['merge','transfer_table','transfer_waiter','discount','extra_charge'].includes(adjustAction)&&!adjustTarget)||(adjustAction==='discount'&&Number(discountAmount)<=0)||(adjustAction==='set_pax'&&(!Number.isInteger(Number(adjustPax))||Number(adjustPax)<1||Number(adjustPax)>255))} onClick={()=>void adjustBill()}>Apply draft adjustment</button>
               <Notice message="Only authorized draft adjustments. Dispatched items and financial records remain protected." kind="info"/>
             </div>}
             {canOpenSession && visibleBill.cashier_session_open && !visibleBill.electronic_hold && <div className="hs-order-form">

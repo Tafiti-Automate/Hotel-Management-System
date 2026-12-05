@@ -103,6 +103,7 @@ def charge_payload(charge):
     return {"reference":charge.reference,"check":str(charge.pos_check_id),
             "method":charge.method,"target":str(charge.authorization_id or charge.folio_id or charge.customer_id),
             "business_date":charge.business_date.isoformat(),"currency":"UGX",
+            "pax":charge.pos_check.pax,"footer_note":charge.pos_check.footer_snapshot,
             "gross":format(charge.gross,".2f"),"net":format(charge.net,".2f"),
             "tax":format(charge.tax,".2f"),"journal_status":charge.journal.status,
             "status":"charged","recognized_revenue":format(Decimal("0") if charge.method in ("house_use","complimentary") else charge.net,".2f"),

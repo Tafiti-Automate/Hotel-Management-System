@@ -21,7 +21,8 @@ from apps.hospitality.electronic_evidence import require_unheld
 from apps.hospitality.settlement_preflight import bill_fingerprint
 from apps.materials_control.models import OutletAssignment
 
-ACTIONS=("split","merge","transfer_table","transfer_waiter","cancel","discount","extra_charge","remove_charge")
+ACTIONS=("split","merge","transfer_table","transfer_waiter","cancel","discount","extra_charge","remove_charge","set_pax")
+from apps.hospitality.pos_documents import valid_pax
 from apps.hospitality.extra_charges import approved_fee, extra_snapshot, extra_amount
 
 
@@ -56,7 +57,7 @@ def total(rows):
 def summary(check,rows):
     return {"id":str(check.pk),"reference":check.reference,"status":check.status,
         "table":str(check.table_id or ""),"table_reference":check.table_reference,
-        "waiter":str(check.assigned_waiter_id or check.opened_by_id),
+        "waiter":str(check.assigned_waiter_id or check.opened_by_id),"pax":check.pax,
         "total":format(total(rows)+extra_amount(check),".2f"),"extra_charge":extra_snapshot(check),"discount":format(sum((row.discount_amount for row in rows),Decimal("0")),".2f"),"lines":[str(row.pk) for row in rows]}
 
 
@@ -165,7 +166,7 @@ def waiter_options(check):
 
 
 @transaction.atomic
-def operate(user,source,*,action,request_id,expected,reason,target=None,lines=None,destination_expected=None, partial_quantities=None, discount_amount=None, charge_code=None):
+def operate(user,source,*,action,request_id,expected,reason,target=None,lines=None,destination_expected=None, partial_quantities=None, discount_amount=None, charge_code=None, pax=None):
     employee=supervisor(user,source)
     request_id=as_uuid(request_id)
     if action not in ACTIONS or not isinstance(reason,str) or not 8<=len(reason.strip())<=250:
@@ -195,8 +196,14 @@ def operate(user,source,*,action,request_id,expected,reason,target=None,lines=No
             raise ValidationError("Select an approved extra charge.")
     elif charge_code is not None:
         raise ValidationError("Charge code only applies to Extra Charge.")
+    if action=="set_pax":
+        pax=valid_pax(pax)
+        if pax is None:
+            raise ValidationError("Enter Number of Pax.")
+    elif pax is not None:
+        raise ValidationError("Pax only applies to the Number of Pax operation.")
     request_hash=sha256(json.dumps([action,str(target_id),ids,expected,destination_expected,reason,charge_code,
-        sorted((key,format(value.normalize(),"f")) for key,value in quantities.items()),str(discount)],separators=(",",":")).encode()).hexdigest()
+        sorted((key,format(value.normalize(),"f")) for key,value in quantities.items()),str(discount)] + ([pax] if action=="set_pax" else []),separators=(",",":")).encode()).hexdigest()
     Branch.objects.select_for_update().get(pk=source.branch_id)
     source=POSCheck.objects.select_for_update().get(pk=source.pk)
     supervisor(user,source)
@@ -232,7 +239,9 @@ def operate(user,source,*,action,request_id,expected,reason,target=None,lines=No
         destination=POSCheck.objects.create(branch_id=source.branch_id,outlet_id=source.outlet_id,
             reference="SPLIT-"+request_id.hex,table_reference=(source.table_reference or "Walk-in")[:24]+" / S",
             membership_id=source.membership_id,opened_by_id=source.opened_by_id,
-            assigned_waiter_id=source.assigned_waiter_id,created_by=user)
+            assigned_waiter_id=source.assigned_waiter_id,footer_snapshot=source.footer_snapshot,created_by=user)
+        # A split is a billing operation, not proof of additional guests.
+        # Child count is deliberately unset; supervisors record it explicitly.
         whole=[row for row in chosen if quantities.get(str(row.pk),row.quantity)==row.quantity]
         partial=[row for row in chosen if row not in whole]
         evidence["line_moves"]=move_lines(whole,destination,user,employee,"split "+str(request_id))
@@ -282,6 +291,9 @@ def operate(user,source,*,action,request_id,expected,reason,target=None,lines=No
             raise ValidationError("Check is already assigned to this operator.")
         source.assigned_waiter_id=target_id
         source.save(update_fields=("assigned_waiter","updated_at"))
+    elif action=="set_pax":
+        source.pax=pax
+        source.save(update_fields=("pax","updated_at"))
     elif action=="discount":
         evidence["discount"]=apply_discount(source,rows,target_id,discount)
     elif action=="extra_charge":

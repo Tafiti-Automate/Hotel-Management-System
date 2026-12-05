@@ -14,6 +14,7 @@ from apps.hospitality.cash_settlement import cashier_for_check, receipt_payload,
 from apps.hospitality.cash_config import cash_config
 from apps.hospitality.extra_charges import approved_options
 from apps.hospitality.room_service import room_options, open_room_service, confirm_delivery
+from apps.hospitality.pos_documents import preferences
 from apps.hospitality.cash_reversal import request_reversal, record_payout, payload as reversal_payload
 from apps.hospitality.deposits import deposit_options, collect, deposit_payload, own_till, booking_remaining
 from apps.hospitality.kot_cancellation import request_cancellation, review_cancellation, cancellation_payload
@@ -618,6 +619,18 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
         check=confirm_delivery(request.user,self.get_object(),request.data.get("note"))
         return Response(self.get_serializer(check).data)
 
+    @action(detail=False, methods=("get",), url_path="document-options")
+    def document_options(self,request):
+        employee=assigned_employee(request.user)
+        outlet=request.query_params.get("outlet","")
+        assignment=OutletAssignment.objects.filter(employee=employee,is_active=True,outlet__is_active=True,
+            outlet__branch_id=employee.branch_id,outlet_id=outlet).first()
+        if not assignment:
+            raise PermissionDenied("Assigned outlet required.")
+        response=Response(preferences(assignment.outlet_id))
+        response["Cache-Control"]="no-store"
+        return response
+
     @action(detail=False, methods=('get',), url_path='menu')
     def menu(self, request):
         employee = assigned_employee(request.user)
@@ -724,7 +737,7 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
             request_id=request.data.get("request_id"),expected=request.data.get("bill_fingerprint"),
             reason=request.data.get("reason"),target=request.data.get("target"),
             lines=request.data.get("lines"),destination_expected=request.data.get("destination_fingerprint"),
-            partial_quantities=request.data.get("partial_quantities"),discount_amount=request.data.get("discount_amount"),charge_code=request.data.get("charge_code"))
+            partial_quantities=request.data.get("partial_quantities"),discount_amount=request.data.get("discount_amount"),charge_code=request.data.get("charge_code"),pax=request.data.get("pax"))
         response=Response(operation_payload(row),status=201 if created else 200)
         response["Cache-Control"]="no-store"
         return response
@@ -880,7 +893,9 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
             reservation = payload.get("pos_reservation")
             if reservation and reservation.status not in (POSReservation.STATUS_RESERVED, POSReservation.STATUS_SEATED):
                 raise ValidationError({"pos_reservation": "Only a reserved or seated restaurant reservation can open a POS check."})
-            check = POSCheck(**payload, opened_by=employee, created_by=self.request.user)
+            if reservation and payload.get("pax") is None:
+                payload["pax"]=reservation.party_size
+            check = POSCheck(**payload, footer_snapshot=preferences(payload["outlet"].pk)["footer_note"], opened_by=employee, created_by=self.request.user)
             try:
                 check.full_clean()
             except DjangoValidationError as error:

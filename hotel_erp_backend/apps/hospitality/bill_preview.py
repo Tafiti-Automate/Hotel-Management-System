@@ -6,6 +6,7 @@ from rest_framework.exceptions import ValidationError
 
 from apps.hospitality.settlement_preflight import bill_fingerprint
 from apps.hospitality.extra_charges import extra_snapshot, extra_amount
+from apps.hospitality.pos_documents import document_info
 
 SETTLEMENT_METHODS = (
     ("cash", "Cash"),
@@ -30,6 +31,7 @@ def build_bill_preview(check, lines, *, cashier_session_open=False):
     active = [line for line in lines if not line["voided_at"]]
     total = sum((line["line_total"] for line in active), Decimal("0.00")) + extra_amount(check)
     return {
+        **document_info(check),
         "check": str(check.pk),
         "reference": check.reference,
         "outlet": check.outlet.name,

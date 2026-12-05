@@ -31,6 +31,8 @@ def bill_fingerprint(check, lines):
     parts=[str(check.pk), str(getattr(check,"table_id",None)), getattr(check,"table_reference",""), str(getattr(check,"assigned_waiter_id",None)), rows]
     if getattr(check,"reservation_id",None):
         parts.append(["room_service",str(check.reservation_id),str(check.room_service_delivered_at or "")])
+    if getattr(check,"pax",None) is not None or getattr(check,"footer_snapshot",""):
+        parts.append(["documents",getattr(check,"pax",None),getattr(check,"footer_snapshot","")])
     fee=extra_snapshot(check)
     if fee:
         parts.append(fee)
