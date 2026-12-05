@@ -20,3 +20,26 @@ The existing hospitality check is a draft order, not a receipt. The preflight en
 - Implement remaining six settlement types, bill split/merge/transfer, checkout, events and profitability reporting before final client parity.
 
 Development is staged in the existing draft PR targeting back$front. No production merge until validation.
+
+
+## Cash posting pilot (backend only)
+A single atomic transaction now records a native cash receipt, operational cashflow,
+ingredient movements, a balanced **draft** journal, and check settlement.
+Retries with the same check, cashier, fingerprint and tender return the same receipt.
+Manual journals cannot use the reserved native-pos-cash source prefix.
+Native/external POS stock posting is mutually exclusive for the outlet/date.
+Fiscal period closing is blocked while native receipt journals remain unposted.
+
+Default configuration is OFF. The cashier UI intentionally does not expose a live
+settlement button yet. Do not enable production until printer, shift reconciliation,
+reversal, tax/fiscal-invoice policy, reports and PostgreSQL concurrency tests pass.
+The pilot refuses tracked or batched ingredients and requires same-day till sessions.
+Finance must approve actual account codes, payment method and tax rate for every recipe.
+
+Example shape (placeholders, no real rates or accounts supplied):
+```json
+{"OUTLET_UUID":{"enabled":false,"native_only":true,"tax_inclusive":true,
+"cash_payment_method":"APPROVED_CASH_METHOD","recipe_tax_rates":{"RECIPE_UUID":"APPROVED_RATE"},
+"accounts":{"cash":"CASH_CODE","revenue":"REVENUE_CODE","tax":"TAX_CODE","inventory":"INVENTORY_CODE","cogs":"COGS_CODE"}}}
+```
+The environment variable is POS_CASH_SETTLEMENT_CONFIG. Leave it unset in production.

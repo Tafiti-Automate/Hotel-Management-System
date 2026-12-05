@@ -194,6 +194,9 @@ REST_FRAMEWORK = {
     },
 }
 
+# Disabled by default; per-outlet, explicitly approved cash pilot JSON.
+POS_CASH_SETTLEMENT_CONFIG = os.environ.get("POS_CASH_SETTLEMENT_CONFIG", "")
+
 # Authentication sessions are intentionally short for shared operational terminals.
 AUTH_TOKEN_MAX_AGE_SECONDS = int(os.environ.get("AUTH_TOKEN_MAX_AGE_SECONDS", "14400"))
 AUTH_TOKEN_IDLE_TIMEOUT_SECONDS = int(os.environ.get("AUTH_TOKEN_IDLE_TIMEOUT_SECONDS", "1800"))

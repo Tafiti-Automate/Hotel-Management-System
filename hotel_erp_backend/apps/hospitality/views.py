@@ -10,10 +10,11 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from apps.hospitality.bill_preview import build_bill_preview
+from apps.hospitality.cash_settlement import cashier_for_check, receipt_payload, settle_cash
 from apps.hospitality.settlement_preflight import preflight_settlement
 from apps.hospitality.models import (
     CashierSession, GuestFolio, KitchenOrderTicket, POSCheck, POSMembership,
-    POSOrderLine, POSReservation, POSTable, PropertyGuest, Reservation, Room, RoomType,
+    POSCashReceipt, POSOrderLine, POSReservation, POSTable, PropertyGuest, Reservation, Room, RoomType,
 )
 from apps.hospitality.serializers import (
     CashierSessionSerializer, GuestFolioSerializer, KitchenOrderTicketSerializer,
@@ -594,6 +595,31 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
             fingerprint=request.data.get("bill_fingerprint"),
         )
         response = Response(result)
+        response["Cache-Control"] = "no-store"
+        return response
+
+    @action(detail=True, methods=("post",), url_path="settle-cash")
+    def settle_cash(self, request, pk=None):
+        try:
+            receipt, created = settle_cash(
+                request.user, self.get_object(), amount=request.data.get("amount"),
+                fingerprint=request.data.get("bill_fingerprint"),
+            )
+        except DjangoValidationError as error:
+            raise ValidationError(error.messages) from error
+        response = Response(receipt_payload(receipt), status=201 if created else 200)
+        response["Cache-Control"] = "no-store"
+        return response
+
+    @action(detail=True, methods=("get",), url_path="cash-receipt")
+    def cash_receipt(self, request, pk=None):
+        check = self.get_object()
+        employee = cashier_for_check(request.user, check)
+        receipt = POSCashReceipt.objects.filter(check=check, session__cashier=employee).select_related("journal").first()
+        if receipt is None:
+            from rest_framework.exceptions import NotFound
+            raise NotFound("Cash receipt not found.")
+        response = Response(receipt_payload(receipt))
         response["Cache-Control"] = "no-store"
         return response
 

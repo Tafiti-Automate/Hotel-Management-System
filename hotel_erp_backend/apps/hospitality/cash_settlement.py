@@ -1,0 +1,197 @@
+"""Atomic cash pilot. No electronic payment, EFRIS invoice, or automatic GL approval."""
+from collections import defaultdict
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
+from django.utils import timezone
+from rest_framework.exceptions import PermissionDenied, ValidationError
+
+from apps.departments.models import Branch
+from apps.finance.ledger_models import LedgerAccount, LedgerJournal, LedgerLine
+from apps.finance.ledger_validation import validate_lines
+from apps.finance.models import CashFlow, PaymentMethod
+from apps.hospitality.cash_config import cash_config
+from apps.hospitality.models import CashierSession, POSCashReceipt, POSCheck
+from apps.hospitality.services import require_outlet, require_property
+from apps.hospitality.settlement_preflight import bill_fingerprint, money_amount, validate_tender
+from apps.inventory.models import InventoryBalance, InventoryBatch, StockLedger
+from apps.materials_control.models import FiscalPeriod, POSImportBatch
+from apps.materials_control.recipe_costing import expand_recipe_demand
+from core.constants.choices import CashFlowType, LedgerReferenceType
+
+CENT = Decimal("0.01")
+QTY = Decimal("0.0001")
+ZERO = Decimal("0.00")
+
+
+def inclusive_tax(gross, rate):
+    try:
+        rate = Decimal(str(rate))
+    except (InvalidOperation, TypeError, ValueError):
+        raise ValidationError("Invalid configured recipe tax rate.")
+    if not rate.is_finite() or rate < 0 or rate > 100:
+        raise ValidationError("Invalid configured recipe tax rate.")
+    return (gross * rate / (100 + rate)).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def cashier_for_check(user, check):
+    employee = require_property(user, check.branch_id)
+    if not user.groups.filter(name="Cashier").exists() or not user.has_perm("hospitality.change_poscheck"):
+        raise PermissionDenied("Only an assigned cashier can settle a check.")
+    require_outlet(employee, check.outlet)
+    return employee
+
+
+def receipt_payload(receipt):
+    return {
+        "receipt_number": receipt.receipt_number, "check": str(receipt.check_id),
+        "business_date": receipt.business_date.isoformat(), "currency": "UGX",
+        "gross": str(receipt.gross), "net": str(receipt.net), "tax": str(receipt.tax),
+        "tendered": str(receipt.tendered), "change": str(receipt.change),
+        "journal_status": receipt.journal.status,
+        "status": "cash_recorded",
+        "notice": "Internal cash receipt, not a fiscal tax invoice.",
+    }
+
+
+@transaction.atomic
+def settle_cash(user, check, *, amount, fingerprint):
+    employee = cashier_for_check(user, check)
+    Branch.objects.select_for_update().get(pk=check.branch_id)
+    check = POSCheck.objects.select_for_update().get(pk=check.pk)
+    cashier_for_check(user, check)
+    tendered = money_amount(amount)
+    prior = POSCashReceipt.objects.filter(check=check).select_related("session", "journal").first()
+    if prior:
+        if prior.session.cashier_id != employee.pk or prior.fingerprint != fingerprint or prior.tendered != tendered:
+            raise ValidationError("Check already settled; do not collect another payment.")
+        return prior, False
+    cfg = cash_config(check.outlet_id)
+    if not cfg:
+        raise ValidationError("Cash settlement is not enabled for this outlet.")
+    if check.status != POSCheck.STATUS_OPEN:
+        raise ValidationError("Only open checks can be settled.")
+    if check.reservation_id:
+        raise ValidationError("Room-charge checks are not supported by this cash pilot.")
+    session = CashierSession.objects.select_for_update().filter(
+        branch_id=check.branch_id, outlet_id=check.outlet_id, cashier=employee,
+        status=CashierSession.STATUS_OPEN,
+    ).first()
+    if not session:
+        raise ValidationError("Open your own till for this outlet first.")
+    lines = list(check.order_lines.select_for_update().order_by("pk"))
+    snapshot = [dict(id=x.pk, quantity=x.quantity, unit_price_snapshot=x.unit_price_snapshot,
+                     line_total=x.line_total, voided_at=x.voided_at) for x in lines]
+    if fingerprint != bill_fingerprint(check, snapshot):
+        raise ValidationError("Bill changed; review it again before settlement.")
+    active = [x for x in lines if not x.voided_at]
+    gross = sum((x.line_total for x in active), ZERO)
+    tendered, change, _ = validate_tender("cash", gross, tendered)
+    today = timezone.localdate()
+    if timezone.localdate(session.opened_at) != today:
+        raise ValidationError("Close the earlier business-date till and open today's till.")
+    if POSImportBatch.objects.filter(outlet_id=check.outlet_id, business_date=today).exists():
+        raise ValidationError("External POS imports exist for this outlet and date; reconcile before settling.")
+    periods = list(FiscalPeriod.objects.select_for_update().filter(
+        branch_id=check.branch_id, start_date__lte=today, end_date__gte=today))
+    if len(periods) != 1 or periods[0].status != FiscalPeriod.STATUS_OPEN:
+        raise ValidationError("Exactly one open fiscal period is required.")
+    if LedgerJournal.objects.filter(branch_id=check.branch_id, is_opening=True,
+        status="posted", business_date__lt=today).count() != 1:
+        raise ValidationError("Verified opening balance required.")
+    if cfg.get("tax_inclusive") is not True or not isinstance(cfg.get("recipe_tax_rates"), dict):
+        raise ValidationError("Finance must explicitly configure tax-inclusive pricing and every recipe tax rate.")
+    rates = cfg["recipe_tax_rates"]
+    tax = ZERO
+    demand = defaultdict(lambda: Decimal("0.0000"))
+    for line in active:
+        if line.recipe.outlet_id != check.outlet_id or line.line_total <= 0:
+            raise ValidationError("Invalid order line.")
+        if str(line.recipe_id) not in rates:
+            raise ValidationError("A menu item has no approved tax rate.")
+        tax += inclusive_tax(line.line_total, rates[str(line.recipe_id)])
+        try:
+            expanded = expand_recipe_demand(line.recipe, line.quantity, require_published=True)
+        except DjangoValidationError as exc:
+            raise ValidationError("A recipe is not eligible for stock posting.") from exc
+        if not expanded:
+            raise ValidationError("A menu item has no stock ingredients.")
+        for item_id, qty in expanded.items():
+            demand[item_id] += qty
+    net = gross - tax
+    demand = {key: qty.quantize(QTY) for key, qty in demand.items()}
+    balances = {row.item_id: row for row in InventoryBalance.objects.select_for_update().filter(
+        store_id=check.outlet_id, item_id__in=demand).order_by("item_id")}
+    # Pilot deliberately rejects tracked/batched goods until a dedicated FEFO
+    # allocation and reversal contract is validated.
+    if InventoryBatch.objects.filter(store_id=check.outlet_id, item_id__in=demand,
+                                    remaining_quantity__gt=0).exists():
+        raise ValidationError("Batch-managed stock requires the FEFO settlement extension.")
+    costs = {}
+    for item_id, qty in demand.items():
+        bal = balances.get(item_id)
+        if not bal or qty <= 0 or qty > bal.available_quantity or bal.weighted_average_cost <= 0:
+            raise ValidationError("Insufficient or unvalued ingredient stock.")
+        if not bal.item.is_active or bal.item.batch_tracking or bal.item.expiry_tracking:
+            raise ValidationError("Inactive or batch-tracked ingredient requires separate review.")
+        costs[item_id] = (qty * bal.weighted_average_cost).quantize(QTY)
+    cogs = sum(costs.values(), ZERO).quantize(CENT, rounding=ROUND_HALF_UP)
+    expected = {"cash": ("asset", True), "revenue": ("revenue", False),
+                "tax": ("liability", False), "inventory": ("asset", False), "cogs": ("expense", False)}
+    account_codes = cfg.get("accounts")
+    if not isinstance(account_codes, dict) or any(not isinstance(account_codes.get(k), str) for k in expected):
+        raise ValidationError("Finance must configure all five ledger accounts.")
+    if len({account_codes[k] for k in expected}) != len(expected):
+        raise ValidationError("Finance ledger accounts must be distinct.")
+    accounts = {}
+    for key, (kind, is_cash) in expected.items():
+        account = LedgerAccount.objects.select_for_update().filter(
+            branch_id=check.branch_id, code=account_codes[key], is_active=True,
+            kind=kind, is_cash=is_cash).first()
+        if not account:
+            raise ValidationError("An approved property ledger account is missing or invalid.")
+        accounts[key] = account
+    # PaymentMethod is global master data. Pilot requires an explicitly chosen
+    # active cash method and does not create or guess payment methods.
+    cash_name = cfg.get("cash_payment_method")
+    if not isinstance(cash_name, str) or not cash_name.strip():
+        raise ValidationError("Configure the cash payment method.")
+    payment_method = PaymentMethod.objects.filter(name=cash_name, is_active=True).first()
+    if not payment_method:
+        raise ValidationError("Configured cash payment method is unavailable.")
+    rows = [(accounts["cash"], gross, ZERO), (accounts["revenue"], ZERO, net)]
+    if tax:
+        rows.append((accounts["tax"], ZERO, tax))
+    if cogs:
+        rows.extend([(accounts["cogs"], cogs, ZERO), (accounts["inventory"], ZERO, cogs)])
+    try:
+        validate_lines([(a.kind, a.is_cash, d, c) for a,d,c in rows], cash_activity="operating")
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+    receipt_number = "POS-CASH-" + check.pk.hex.upper()
+    source_key = "native-pos-cash:" + str(check.pk)
+    if LedgerJournal.objects.filter(branch_id=check.branch_id, source_key=source_key).exists():
+        raise ValidationError("Existing POS journal requires Finance reconciliation.")
+    journal = LedgerJournal.objects.create(branch_id=check.branch_id, period=periods[0],
+        source_key=source_key, business_date=today, evidence="Internal cash receipt " + receipt_number,
+        cash_activity="operating", prepared_by=user)
+    LedgerLine.objects.bulk_create([LedgerLine(journal=journal, account=a, debit=d, credit=c) for a,d,c in rows])
+    flow = CashFlow.objects.create(store_id=check.outlet_id, amount=gross,
+        transaction_type=CashFlowType.INFLOW, reference=receipt_number, payment_method=payment_method,
+        note="Native POS cash receipt; journal awaits independent approval.", created_by=user)
+    receipt = POSCashReceipt.objects.create(check=check, session=session, journal=journal, cashflow=flow,
+        receipt_number=receipt_number, fingerprint=fingerprint, business_date=today,
+        gross=gross, net=net, tax=tax, tendered=tendered, change=change, cogs=cogs)
+    for item_id, qty in demand.items():
+        bal = balances[item_id]
+        bal.quantity_in_stock -= qty
+        bal.save(update_fields=("quantity_in_stock", "updated_at"))
+        StockLedger.objects.create(item_id=item_id, store_id=check.outlet_id, business_date=today,
+            quantity_out=qty, reference_type=LedgerReferenceType.POS_DEPLETION,
+            reference_id=receipt.pk, unit_cost_snapshot=bal.weighted_average_cost,
+            total_cost_snapshot=costs[item_id], wac_before=bal.weighted_average_cost,
+            wac_after=bal.weighted_average_cost, note="Native POS receipt " + receipt_number, created_by=user)
+    check.status = POSCheck.STATUS_SETTLED
+    check.save(update_fields=("status", "updated_at"))
+    return receipt, True

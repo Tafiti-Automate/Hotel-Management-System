@@ -54,6 +54,8 @@ def prepare_journal(*, actor, branch_id, source_key, business_date, evidence, li
     Branch.objects.select_for_update().get(pk=branch_id)
     period = _period(branch_id, business_date)
     source_key, evidence = source_key.strip(), evidence.strip()
+    if source_key.lower().startswith('native-pos-cash:'):
+        raise ValidationError('Reserved native POS source reference.')
     if not source_key or len(source_key) > 150 or not evidence:
         raise ValidationError('Source key and supporting evidence are required.')
     if LedgerJournal.objects.filter(branch_id=branch_id, source_key=source_key).exists():

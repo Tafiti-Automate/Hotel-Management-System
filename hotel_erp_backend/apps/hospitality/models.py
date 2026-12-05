@@ -5,6 +5,7 @@ rather than a second, inconsistent guest master. Operational posting endpoints
 are intentionally deferred until per-property permission and locking controls
 have been implemented.
 """
+import uuid
 from django.core.exceptions import ValidationError
 from django.db import models
 from core.mixins.models import BaseModel
@@ -423,3 +424,37 @@ class CashierSession(BaseModel):
             raise ValidationError({"outlet": "Till outlet belongs to another property."})
         if self.cashier_id and self.branch_id and self.cashier.branch_id != self.branch_id:
             raise ValidationError({"cashier": "Cashier must work at the same property."})
+
+
+class POSCashReceipt(models.Model):
+    """Immutable native POS cash receipt; accounting approval is separate."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    check = models.OneToOneField(POSCheck, on_delete=models.PROTECT, related_name="cash_receipt")
+    session = models.ForeignKey(CashierSession, on_delete=models.PROTECT, related_name="cash_receipts")
+    journal = models.OneToOneField("finance.LedgerJournal", on_delete=models.PROTECT)
+    cashflow = models.OneToOneField("finance.CashFlow", on_delete=models.PROTECT)
+    receipt_number = models.CharField(max_length=50, unique=True)
+    fingerprint = models.CharField(max_length=64)
+    business_date = models.DateField()
+    gross = models.DecimalField(max_digits=15, decimal_places=2)
+    net = models.DecimalField(max_digits=15, decimal_places=2)
+    tax = models.DecimalField(max_digits=15, decimal_places=2)
+    tendered = models.DecimalField(max_digits=15, decimal_places=2)
+    change = models.DecimalField(max_digits=15, decimal_places=2)
+    cogs = models.DecimalField(max_digits=18, decimal_places=2)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(gross__gt=0, net__gte=0, tax__gte=0, cogs__gte=0), name="pos_cash_receipt_positive"),
+            models.CheckConstraint(condition=models.Q(gross=models.F("net") + models.F("tax")), name="pos_cash_receipt_tax_balance"),
+            models.CheckConstraint(condition=models.Q(tendered=models.F("gross") + models.F("change"), change__gte=0), name="pos_cash_receipt_tender_balance"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Posted cash receipts are immutable.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Posted cash receipts cannot be deleted; use an approved reversal.")
