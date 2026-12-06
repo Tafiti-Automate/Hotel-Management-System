@@ -39,6 +39,7 @@ const MarketLists = lazy(() => import('./MarketLists'))
 const StorePurchaseRequests = lazy(() => import('./StorePurchaseRequests'))
 const InventoryCatalogue = lazy(() => import('./InventoryCatalogue'))
 const ArticleManagement = lazy(() => import('./ArticleManagement'))
+const SecurityCentre = lazy(() => import('./SecurityCentre'))
 const AuditLog = lazy(() => import('./AuditLog'))
 const AccessManagement = lazy(() => import('./AccessManagement'))
 const EmployeeAccessRequests = lazy(() => import('./EmployeeAccessRequests'))
@@ -109,6 +110,7 @@ export default function AppShell() {
     <h2>Access restricted</h2><p>Your authenticated role does not permit this workspace.</p>
     <button onClick={() => app.navTo('dashboard','Overview')}>Back to dashboard</button>
   </section>
+  else if (route === 'security-centre') content = <SecurityCentre />
   else if (route === 'dashboard') content = <Dashboard />
   else if (route === 'hr-dashboard') content = <HRDashboard />
   else if (route === 'hr-payroll') content = <PayrollWorkspace />

@@ -1,0 +1,68 @@
+"""Read-only, installation-wide security overview for authorized IT administrators."""
+from datetime import timedelta
+from ipaddress import ip_address
+
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.db.models import Count, Max, Q
+from django.db.models.functions import TruncDate
+from django.utils import timezone
+from rest_framework.authtoken.models import Token
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.accounts.views import IsHotelSystemAdministrator
+from apps.audit_logs.models import AuditLog
+
+
+def masked_address(value):
+    if not value:
+        return "Unavailable"
+    try:
+        addr = ip_address(value)
+        if addr.version == 4:
+            return ".".join(str(addr).split(".")[:2]) + ".*.*"
+        return ":".join(addr.exploded.split(":")[:2]) + ":…"
+    except ValueError:
+        return "Unavailable"
+
+
+class SecurityCentreView(APIView):
+    permission_classes = [IsHotelSystemAdministrator]
+    http_method_names = ["get", "head", "options"]
+
+    def get(self, request):
+        now = timezone.now()
+        tz = timezone.get_current_timezone()
+        today = timezone.localdate(now, tz)
+        start = today - timedelta(days=6)
+        failures = AuditLog.objects.filter(action="login_failed", created_at__date__gte=start)
+        counts = dict(failures.annotate(day=TruncDate("created_at", tzinfo=tz)).values("day").annotate(count=Count("pk")).values_list("day", "count"))
+        trend = [{"date": (start + timedelta(days=i)).isoformat(), "count": counts.get(start + timedelta(days=i), 0)} for i in range(7)]
+        # Only observed recorded failures. An IP signal is not evidence of compromise.
+        signals = AuditLog.objects.filter(action="login_failed", created_at__gte=now-timedelta(hours=24), ip_address__isnull=False).order_by().values("ip_address").annotate(count=Count("pk"), last_seen=Max("created_at")).filter(count__gte=5).order_by("-count", "-last_seen")
+        recent_signals = [{"source": masked_address(row["ip_address"]), "count": row["count"], "last_seen": row["last_seen"], "severity": "high" if row["count"] >= 10 else "medium"} for row in signals[:20]]
+        users = get_user_model().objects
+        restricted = users.filter(Q(is_active=False) | Q(must_change_password=True) | Q(employee_profile__is_active=False) | Q(employee_profile__branch__is_active=False)).distinct()
+        accounts = []
+        for user in restricted.select_related("employee_profile__branch").order_by("username")[:30]:
+            employee = getattr(user, "employee_profile", None)
+            reason = ("Account disabled" if not user.is_active else "Password setup required" if user.must_change_password else "Employment or property inactive")
+            accounts.append({"user": user.get_full_name() or user.username, "reason": reason, "status": "Restricted"})
+        # Do not claim a live browser/device count; idle expiry and Django admin
+        # sessions are not represented in this metric. Never return token keys.
+        credentials = Token.objects.filter(created__gt=now-timedelta(seconds=int(getattr(settings,"AUTH_TOKEN_MAX_AGE_SECONDS",14400))),user__is_active=True,user__must_change_password=False).exclude(user__in=restricted)
+        distribution = list(credentials.order_by().values("user__account_type").annotate(count=Count("pk")).order_by("user__account_type"))
+        security_logs = AuditLog.objects.filter(Q(entity_type__istartswith="accounts.") | Q(action__in=["login_failed","login_succeeded","logout","first_login_password_completed"])).select_related("actor")
+        events = [{"id": str(event.pk), "time": event.created_at, "action": event.action, "actor": event.actor.get_username() if event.actor else "Unauthenticated / system"} for event in security_logs.order_by("-created_at")[:30]]
+        response = Response({
+            "as_of": now, "scope": "Installation-wide", "sessions": sum(row["count"] for row in distribution),
+            "session_distribution": [{"label": row["user__account_type"], "count": row["count"]} for row in distribution],
+            "failed_logins": sum(row["count"] for row in trend), "failed_login_trend": trend,
+            "suspicious_count": signals.count(), "suspicious": recent_signals,
+            "restricted_count": restricted.count(), "restricted": accounts,
+            "audit_count": security_logs.count(), "audit": events,
+            "backup": {"status": "Unverified", "last_backup": None, "restore_test": None, "retention": None, "storage_health": None}
+        })
+        response["Cache-Control"] = "no-store"
+        return response

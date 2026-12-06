@@ -1081,12 +1081,12 @@ export async function readBackendRecords(path: string): Promise<Row[]> {
   return (await readList(path)) as Row[]
 }
 
-export async function readBackendPayload(path: string): Promise<Record<string, Row[]>> {
+export async function readBackendPayload<T = Record<string, Row[]>>(path: string): Promise<T> {
   const response = await fetchWithTimeout(endpointUrl(path), {
     headers: { Accept: 'application/json', ...authHeaders() },
   })
   if (!response.ok) throw new ApiHttpError(explainReadFailure(path, response.status), response.status)
-  return response.json() as Promise<Record<string, Row[]>>
+  return response.json() as Promise<T>
 }
 
 export type OperationalReportId =

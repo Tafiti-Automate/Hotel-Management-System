@@ -178,6 +178,7 @@ const adminNavigation: NavGroup[] = [
     { route:'categories', label:'Item super groups', icon:'category' },
   ] },
   { heading: 'System controls', items: [
+    { route:'security-centre', label:'Security Centre', icon:'shield' },
     { route:'access-management', label:'Users / Roles', icon:'manage_accounts' },
     { route:'employee-access-requests', label:'Employee access requests', icon:'verified_user' },
     { route:'audit-log', label:'Immutable audit', icon:'history' },

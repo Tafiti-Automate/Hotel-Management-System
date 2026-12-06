@@ -28,7 +28,7 @@ test('legacy dark mode receives an equally specific final token override',()=>{
 })
 test('reference palette foreground/background pairs meet normal text contrast',()=>{
   const lum=hex=>{const c=hex.match(/../g).map(x=>parseInt(x,16)/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2]}
-  for(const [fg,bg] of [['23312E','EAF1F1'],['526662','FFFFFF'],['F4FAF8','36514B'],['E8C76B','36514B'],['EFF6F4','233737'],['C6D7D2','2A4140'],['F3D77F','4B6660'],['846315','EAF1F1']]){
+  for(const [fg,bg] of [['23312E','EAF1F1'],['526662','FFFFFF'],['F4FAF8','36514B'],['E8C76B','36514B'],['EFF6F4','233737'],['C6D7D2','2A4140'],['FFE6A0','4B6660'],['846315','EAF1F1']]){
     const a=lum(fg),b=lum(bg);assert.ok((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5,fg+' on '+bg)
   }
 })
