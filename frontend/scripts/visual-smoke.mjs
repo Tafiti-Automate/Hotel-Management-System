@@ -49,6 +49,7 @@ try {
     })
     await color(page,'.neo-workspace','background-color',rgb(mode==='dark'?'172626':'EAF1F1'))
     await screen(page,'dashboard-'+mode+'-'+viewport.label)
+    assert.equal(await page.locator('.neo-nav-item').filter({hasText:'Security Centre'}).count(),0,'Cost Controller must not see Security Centre')
     if(viewport.label==='desktop'){
       const supplier=page.locator('.neo-nav-item').filter({hasText:'Supplier prices'}).first()
       if(await supplier.isVisible()){
@@ -56,6 +57,66 @@ try {
         await page.locator('.quote-v2').waitFor()
         await screen(page,'supplier-quotations-'+mode)
       }
+    }
+   }finally{await ctx.close()}
+  }
+ }
+ // Security Centre: separate browser contexts and synthetic responses only.
+ const administrator={...user,id:'qa-admin',name:'Security QA',role:'System Administrator',is_superuser:true,permissions:[]}
+ const fixture={
+  as_of:'2026-12-05T12:00:00Z',scope:'Installation-wide',sessions:12,
+  session_distribution:[{label:'employee',count:9},{label:'system',count:3}],
+  failed_logins:24,failed_login_trend:[3,1,4,0,5,2,9].map((count,i)=>({date:'2026-11-'+String(24+i),count})),
+  suspicious_count:1,suspicious:[{source:'192.0.*.*',count:9,last_seen:'2026-12-05T11:00:00Z',severity:'medium'}],
+  restricted_count:1,restricted:[{user:'QA restricted account',reason:'Account disabled',status:'Restricted'}],
+  audit_count:24,audit:[{id:'qa-audit',time:'2026-12-05T11:00:00Z',action:'login_failed',actor:'Unauthenticated / system'}],
+  backup:{status:'Unverified',last_backup:null,restore_test:null,retention:null,storage_health:null}
+ }
+ for(const viewport of widths){
+  for(const mode of ['light','dark']){
+   const ctx=await browser.newContext({viewport:{width:viewport.width,height:viewport.height},reducedMotion:'reduce'})
+   try{
+    await ctx.addInitScript(({administrator,mode})=>{
+     localStorage.setItem('hms_user',JSON.stringify(administrator))
+     localStorage.setItem('hms_token','q'.repeat(40))
+     localStorage.setItem('hms_last_activity',String(Date.now()))
+     localStorage.setItem('hms_appearance',JSON.stringify({mode,accentName:'Emerald',density:'Airy'}))
+    },{administrator,mode})
+    const page=await ctx.newPage()
+    let failOverview=false
+    await page.route('**/api/**',async route=>{
+     const path=new URL(route.request().url()).pathname.replace(/\/$/,'')
+     if(path.endsWith('/security-centre')){
+      await route.fulfill({status:failOverview?503:200,contentType:'application/json',body:JSON.stringify(failOverview?{detail:'QA unavailable'}:fixture)})
+      return
+     }
+     const payload=path.endsWith('/auth/me')?administrator:path.endsWith('/api/session')?{authenticated:true}:path.endsWith('/branches')?[{id:'qa-property',name:'Test Property'}]:[]
+     await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(payload)})
+    })
+    await page.goto(base)
+    const launchpad=page.locator('.neo-module-card').filter({hasText:'Hotel Operations'})
+    await launchpad.waitFor()
+    await launchpad.click()
+    await page.locator('.neo-workspace').waitFor()
+    const nav=page.locator('.neo-nav-item').filter({hasText:'Security Centre'})
+    if(viewport.width<=900){
+     const mobile=page.locator('.neo-mobile-menu')
+     if(await mobile.isVisible())await mobile.click()
+     else await page.evaluate(()=>window.dispatchEvent(new Event('tafiti-sidebar-open')))
+    }
+    await nav.click()
+    await page.locator('.security-centre').waitFor()
+    await page.locator('.security-card').filter({hasText:'Active sessions'}).locator('strong').filter({hasText:'12'}).waitFor()
+    assert.equal(await page.locator('.security-card').count(),6)
+    assert.equal(await page.locator('.security-backup-row strong').filter({hasText:'Unverified'}).count(),4)
+    assert.equal(await page.locator('.security-panel').filter({hasText:'Recent suspicious activities'}).getByText('192.0.*.*',{exact:true}).count(),1)
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Security Centre should fit '+viewport.label)
+    await screen(page,'security-centre-'+mode+'-'+viewport.label)
+    if(viewport.label==='desktop'&&mode==='light'){
+     failOverview=true
+     await page.getByRole('button',{name:'Refresh',exact:true}).click()
+     await page.locator('.security-error').waitFor()
+     assert.equal(await page.locator('.security-card').filter({hasText:'Active sessions'}).locator('strong').textContent(),'—')
     }
    }finally{await ctx.close()}
   }
