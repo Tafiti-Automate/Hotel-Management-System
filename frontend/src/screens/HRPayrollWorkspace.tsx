@@ -161,7 +161,7 @@ export function PayrollWorkspace() {
     setBankName(text(p?.bank_name));setAccountName(text(p?.bank_account_name));setAccountNumber(text(p?.bank_account_number))
   }
   return <HRPage eyebrow="Human resources / Payroll" title="Payroll management"
-    description="Kalibu-style employee register, monthly calculations, independent Finance approval and posted payslips."
+    description="Set employee salaries, calculate monthly payroll, submit to Finance and retrieve posted payslips."
     right={<button type="button" className="hr-btn" onClick={()=>void reload()} disabled={busy||loading}>Refresh payroll</button>}>
     <HRAlerts loading={loading} error={error||mutationError} message={message} retry={()=>void reload()}/>
     {!loading&&!error&&<>
@@ -171,6 +171,23 @@ export function PayrollWorkspace() {
         <HRMetric label="Selected gross payroll" value={`UGX ${currency(gross)}`} help="Selected payroll period"/>
         <HRMetric label="Selected net payroll" value={`UGX ${currency(net)}`} help="Selected payroll period"/>
       </section>
+      {hr&&<section className="hr-panel hro-salary-setup" id="employee-salary-profiles">
+        <header><div><h2>Employee salary profiles</h2><p className="hr-muted">Step 1: select an employee, enter their monthly salary and save their confidential payroll details.</p></div><span>HR-only master data</span></header>
+        <div className="hr-inline-form">
+          <label>Employee<select value={profileEmployee} onChange={e=>profileSelected(e.target.value)}><HREmployeeOptions employees={employees}/></select></label>
+          <label>Monthly basic salary (UGX)<input inputMode="decimal" type="number" min="0" step="0.01" value={basic} onChange={e=>setBasic(e.target.value)}/></label>
+          <label>TIN<input value={tin} onChange={e=>setTin(e.target.value)} /></label>
+          <label>NSSF number<input value={nssfNumber} onChange={e=>setNssfNumber(e.target.value)} /></label>
+          <label>Bank name<input value={bankName} onChange={e=>setBankName(e.target.value)} /></label>
+          <label>Bank account name<input value={accountName} onChange={e=>setAccountName(e.target.value)} /></label>
+          <label>Bank account number<input autoComplete="off" value={accountNumber} onChange={e=>setAccountNumber(e.target.value)}/></label>
+          <label className="hr-check"><input type="checkbox" checked={nssf} onChange={e=>setNssf(e.target.checked)}/> NSSF applicable</label>
+          <label className="hr-check"><input type="checkbox" checked={resident} onChange={e=>setResident(e.target.checked)}/> Tax resident</label>
+          <button className="hr-btn primary" type="button" disabled={busy||!profileEmployee||basic===''} onClick={()=>void saveProfile()}>{currentProfile?'Update profile':'Save profile'}</button>
+        </div>
+        <p className="hr-muted">Bank details are confidential. Existing account numbers are not listed in the payroll register.</p>
+      </section>}
+      {hr&&<section className="hro-payroll-guide"><strong>Step 2: verify approved attendance</strong><p>Before calculating, ensure all days in the selected payroll period are recorded and approved.</p><button className="hr-btn" type="button" onClick={()=>app.navTo("hr-attendance","Daily attendance")}>Open daily attendance</button></section>}
       <div className="hr-columns">
         <section className="hr-panel">
           <header><h2>Payroll periods</h2><span>{periods.length} records</span></header>
@@ -224,22 +241,7 @@ export function PayrollWorkspace() {
           else app.showWorkflowAlert('Payslip unavailable','The posted payroll entry is not loaded. Refresh payroll to retrieve it.','warning')
         }}
       />
-      {hr&&<section className="hr-panel">
-        <header><h2>Employee salary profiles</h2><span>HR-only master data</span></header>
-        <div className="hr-inline-form">
-          <label>Employee<select value={profileEmployee} onChange={e=>profileSelected(e.target.value)}><HREmployeeOptions employees={employees}/></select></label>
-          <label>Monthly basic salary (UGX)<input inputMode="decimal" type="number" min="0" step="0.01" value={basic} onChange={e=>setBasic(e.target.value)}/></label>
-          <label>TIN<input value={tin} onChange={e=>setTin(e.target.value)} /></label>
-          <label>NSSF number<input value={nssfNumber} onChange={e=>setNssfNumber(e.target.value)} /></label>
-          <label>Bank name<input value={bankName} onChange={e=>setBankName(e.target.value)} /></label>
-          <label>Bank account name<input value={accountName} onChange={e=>setAccountName(e.target.value)} /></label>
-          <label>Bank account number<input autoComplete="off" value={accountNumber} onChange={e=>setAccountNumber(e.target.value)}/></label>
-          <label className="hr-check"><input type="checkbox" checked={nssf} onChange={e=>setNssf(e.target.checked)}/> NSSF applicable</label>
-          <label className="hr-check"><input type="checkbox" checked={resident} onChange={e=>setResident(e.target.checked)}/> Tax resident</label>
-          <button className="hr-btn primary" type="button" disabled={busy||!profileEmployee||basic===''} onClick={()=>void saveProfile()}>{currentProfile?'Update profile':'Save profile'}</button>
-        </div>
-        <p className="hr-muted">Bank details are confidential. Existing account numbers are not listed in the payroll register.</p>
-      </section>}
+
     </>}
     {selectedPayslip&&period&&<PayrollPayslip entry={selectedPayslip} period={period} onClose={()=>setSelectedPayslip(null)}/>}
   </HRPage>
@@ -278,10 +280,10 @@ export function PayrollAffectorWorkspace() {
     if(saved){setName('');setAmount('');setEmployee('');setDepartment('')}
   }
   const canApprove=app.user.role.toLowerCase()==='hr manager'
-  return <HRPage eyebrow="Human resources / Payroll" title="Payroll affectors" description="Prepare and independently approve earnings, deductions and department-wide payroll adjustments.">
+  return <HRPage eyebrow="Human resources / Payroll" title="Allowances & deductions" description="Prepare and independently approve earnings, deductions and department-wide payroll adjustments.">
     <HRAlerts loading={loading} error={error||mutationError} message={message} retry={()=>void reload()}/>
     {!loading&&!error&&<>
-      <section className="hr-panel"><header><h2>New payroll affector</h2><span>One employee or one department</span></header>
+      <section className="hr-panel"><header><h2>New allowance or deduction</h2><span>One employee or one department</span></header>
         <div className="hr-inline-form">
           <label>Property<select value={branch} onChange={e=>setBranch(e.target.value)}><option value="">Choose property</option>{(data.branches||[]).map(b=><option key={text(b.id)} value={text(b.id)}>{text(b.name)}</option>)}</select></label>
           <label>Target<select value={targetType} onChange={e=>{setTargetType(e.target.value as 'employee'|'department');setEmployee('');setDepartment('')}}><option value="employee">Individual employee</option><option value="department">Whole department</option></select></label>
@@ -298,7 +300,7 @@ export function PayrollAffectorWorkspace() {
           <button className="hr-btn primary" type="button" disabled={busy} onClick={()=>void create()}>Add affector</button>
         </div>
       </section>
-      <section className="hr-panel"><header><h2>Affector approval register</h2><span>{affectors.length} records</span></header>
+      <section className="hr-panel"><header><h2>Allowance and deduction approvals</h2><span>{affectors.length} records</span></header>
         <div className="hr-table-scroll"><table className="hr-table"><thead><tr><th>Name / target</th><th>Category</th><th>Effective</th><th>Calculation</th><th className="num">Amount</th><th>Status</th><th>Approval</th></tr></thead>
           <tbody>{affectors.map(a=><tr key={text(a.id)}><td><strong>{text(a.name)}</strong><small>{text(a.employee_name||a.department_name)}</small></td><td>{text(a.category_label||a.category)}</td><td>{dateLabel(a.effective_from)}{a.effective_to?` – ${dateLabel(a.effective_to)}`:''}</td><td>{text(a.calculation_method)==='percent_basic'?'% of basic':'Fixed'}</td><td className="num">{currency(a.amount)}</td><td>{a.approved_at?<HRStatus value="approved"/>:<HRStatus value="pending"/>}</td><td>{!a.approved_at&&canApprove?<ConfirmTransaction className="hr-btn" title="Approve this payroll adjustment?" description="Verify the category, employee, amount, and effective date. You cannot approve an affector you created yourself." confirmLabel="Approve affector" disabled={busy} busy={busy} onConfirm={()=>run(()=>runBackendAction('payroll-affectors',text(a.id),'approve'),'Affector approved')}>Approve</ConfirmTransaction>:'—'}</td></tr>)}
             {!affectors.length&&<tr><td colSpan={7} className="hr-empty">No payroll affectors recorded.</td></tr>}</tbody></table></div>

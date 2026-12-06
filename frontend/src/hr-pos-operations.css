@@ -1,0 +1,55 @@
+/* Screen-only: guided HR entry and touch-friendly POS. Preserve document print CSS. */
+@media screen {
+.application-root.screen-app .hr-operations{max-width:1380px;margin:0 auto;padding:20px!important;font-family:Inter,system-ui,sans-serif;display:grid;gap:18px;min-width:0}
+.hr-operations .hro-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.hr-operations .hro-heading h1{font-size:28px!important;font-weight:650!important;line-height:1.25;margin:4px 0 6px!important;letter-spacing:-.025em}
+.hr-operations .hro-heading p,.hr-operations .hro-panel header p{font-size:14px!important;line-height:1.5;color:var(--text-muted)!important;margin:0}
+.hr-operations .hro-heading .hro-eyebrow{font-size:12px!important;text-transform:uppercase;letter-spacing:.06em;font-weight:600;color:var(--accent)!important}
+.hr-operations .hro-primary,.hr-operations .hro-secondary{display:inline-flex;align-items:center;gap:8px;justify-content:center;min-height:44px;border:1px solid var(--border);border-radius:8px;padding:10px 15px;font:600 14px Inter,system-ui,sans-serif!important;cursor:pointer}
+.hr-operations .hro-primary{background:#36514B!important;color:white!important;border-color:#36514B!important}
+.hr-operations .hro-secondary{background:var(--surface)!important;color:var(--text)!important}
+.hro-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.hro-metrics article,.hro-panel{background:var(--surface);border:1px solid var(--border);border-radius:12px;min-width:0}
+.hro-metrics article{padding:16px;display:grid;gap:10px}
+.hr-operations .hro-metrics article span{display:flex;gap:8px;align-items:center;font-size:13px!important;color:var(--text-muted)!important}
+.hr-operations .hro-metrics article strong{font-size:28px!important;font-weight:650!important;color:var(--text)!important;line-height:1.15}
+.hro-panel{padding:18px;overflow:hidden}
+.hr-operations .hro-panel header h2{font-size:19px!important;font-weight:650!important;margin:0 0 5px!important;line-height:1.35}
+.hro-panel header{margin-bottom:16px}
+.hro-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.application-root.screen-app .hr-operations .hro-actions button{display:grid!important;grid-template-columns:42px minmax(0,1fr) 18px;align-items:center;gap:10px;text-align:left;min-height:88px;height:auto!important;padding:12px!important;border:1px solid var(--border)!important;border-radius:9px!important;background:var(--surface)!important;color:var(--text)!important;cursor:pointer}
+.hro-actions button:hover{border-color:#8D603C!important}
+.hro-icon{display:grid;place-items:center;width:40px;height:40px;background:var(--accent-soft);color:var(--accent);border-radius:8px}
+.hr-operations .hro-actions strong,.hr-operations .hro-recent strong{display:block;font-size:14px!important;font-weight:600!important;line-height:1.4}
+.hr-operations .hro-actions small,.hr-operations .hro-recent small{display:block;font-size:12px!important;line-height:1.45;color:var(--text-muted)!important;margin-top:3px}
+.hro-actions button:focus-visible,.hro-primary:focus-visible,.hro-secondary:focus-visible{outline:2px solid #8D603C;outline-offset:2px}
+.hro-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.hro-steps div{display:flex;align-items:center;gap:8px;padding:10px;border:1px solid var(--border);border-radius:8px}
+.hro-steps span{display:grid;place-items:center;flex:none;width:27px;height:27px;background:var(--accent-soft);color:var(--accent);border-radius:50%;font-size:13px}
+.hr-operations .hro-steps strong{font-size:13px!important;font-weight:600!important;line-height:1.4}
+.hro-register-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.hro-recent button{display:grid;grid-template-columns:40px minmax(0,1.2fr) minmax(0,1fr) auto;gap:12px;align-items:center;text-align:left;width:100%;border:0;border-top:1px solid var(--border);background:transparent;color:var(--text);padding:12px 0;cursor:pointer}
+.hro-status,.hro-note{font-size:13px!important;color:var(--text-muted)!important;line-height:1.5}
+.hro-payroll-guide{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:16px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+.hro-payroll-guide p{flex:1;min-width:220px;margin:0;font-size:13px!important;color:var(--text-muted)}
+.hro-payroll-guide strong{font-size:14px!important}
+.hro-salary-setup header{flex-wrap:wrap}
+.application-root.screen-app .hs-selling-workspace .hs-selling-actions{display:flex!important;flex-wrap:wrap!important;gap:5px!important;background:var(--surface)!important;padding:8px!important;border:1px solid var(--border)!important;border-radius:10px!important}
+.application-root.screen-app .hs-selling-workspace .hs-selling-actions button{flex:1 1 90px!important;min-height:52px!important;min-width:0!important;height:auto!important;border-radius:7px!important;padding:7px 8px!important;background:var(--surface)!important;color:var(--text)!important;line-height:1.35!important;font-size:14px!important;font-weight:650!important}
+.application-root.screen-app .hs-selling-workspace .hs-selling-actions button span{display:block!important;font-size:11px!important;font-weight:400!important;color:inherit!important;line-height:1.4!important}
+.application-root.screen-app .hs-selling-workspace .hs-selling-actions button[aria-pressed=true]{background:#36514B!important;color:#fff!important;box-shadow:inset 0 -3px #B89B58!important}
+.application-root.screen-app .hs-selling-workspace .hs-selling-actions button:disabled{opacity:.48}
+.application-root.screen-app .hs-selling-workspace .hs-selling-product{min-height:120px!important;height:auto!important;padding:12px!important}
+.application-root.screen-app .hs-selling-workspace .hs-selling-product strong{font-size:15px!important;font-weight:600!important;line-height:1.4!important;overflow-wrap:anywhere}
+.application-root.screen-app .hs-selling-workspace .hs-selling-product .hs-product-price{font-size:14px!important;font-weight:600!important}
+.application-root.screen-app .hs-selling-workspace :is(.hs-button,.hs-category-pills button,.hs-pos-table){min-height:44px!important;height:auto!important;font-size:13px!important;line-height:1.4!important}
+.application-root.screen-app .hs-selling-workspace .hs-current-order .hs-menu-subtotal{background:#36514B!important;color:#fff!important;font-size:22px!important;padding:16px!important;border:1px solid #36514B!important;line-height:1.35!important}
+.application-root.screen-app .hs-selling-workspace .hs-menu-subtotal :is(span,small){font-size:12px!important;color:#fff!important}
+.pos-shift-strip{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:9px 12px;background:var(--surface-2);border-radius:8px;margin:8px;font-size:13px;color:var(--text)}
+.pos-register-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(100px,.6fr);gap:10px;padding:12px}
+.pos-register-filters label{display:grid;gap:5px;font-size:13px;color:var(--text-muted)}
+.pos-register-filters :is(input,select){width:100%;min-width:0;min-height:42px;font-size:14px!important}
+.pos-selected-table{padding:12px;background:var(--accent-soft);color:var(--text);border-radius:8px;font-size:14px}
+@media(max-width:1100px){.hro-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.hro-steps{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:650px){.application-root.screen-app .hr-operations{padding:12px!important}.hro-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.hro-actions,.hro-steps{grid-template-columns:1fr}.hro-panel{padding:12px}.hro-recent button{grid-template-columns:40px minmax(0,1fr) auto}.hro-recent button>span:nth-child(3){display:none}.pos-register-filters{grid-template-columns:1fr}.application-root.screen-app .hs-selling-workspace .hs-selling-actions button{flex-basis:28%!important}}
+}

@@ -189,14 +189,14 @@ const adminNavigation: NavGroup[] = [
 
 const hrNavigation: NavGroup[] = [
   { heading: 'Human resources', items: [
-    { route: 'hr-dashboard', label: 'People overview', icon: 'groups' },
+    { route: 'hr-dashboard', label: 'HR Operations Centre', icon: 'groups' },
     { route: 'employees', label: 'Employee management', icon: 'badge' },
     { route: 'employee-access-requests', label: 'Access requests', icon: 'verified_user' },
     { route: 'departments', label: 'Departments', icon: 'account_tree' },
   ] },
   { heading: 'Payroll', items: [
-    { route: 'hr-payroll', label: 'Payroll management', icon: 'payments' },
-    { route: 'hr-affectors', label: 'Payroll affectors', icon: 'tune' },
+    { route: 'hr-payroll', label: 'Salary setup & payroll', icon: 'payments' },
+    { route: 'hr-affectors', label: 'Allowances & deductions', icon: 'tune' },
     { route: 'hr-advances', label: 'Salary advances', icon: 'account_balance_wallet' },
   ] },
   { heading: 'Attendance & shifts', items: [
