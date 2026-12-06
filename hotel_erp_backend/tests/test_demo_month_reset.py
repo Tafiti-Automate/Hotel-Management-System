@@ -24,6 +24,10 @@ def test_demo_month_reset_preserves_accounts_and_generates_linked_records():
         user=users.create_user(username=f"demo-employee-{i}",employee_code=f"DEMOEMP{i}",password="Demo-test-password-1")
         Employee.objects.create(user=user,branch=branch,department=department,designation="Operations")
         user.groups.add(Group.objects.get_or_create(name=("Cost Controller","Financial Manager","General Manager")[i])[0])
+    for i,role in enumerate(("Procurement Manager","Receiving Clerk","Store Keeper","Department Supervisor","Department Head","Accounts Payable Clerk")):
+        user=users.create_user(username=f"role-demo-{i}",employee_code=f"ROLEDEMO{i}",password="Demo-test-password-1")
+        user.groups.add(Group.objects.get_or_create(name=role)[0])
+        Employee.objects.create(user=user,branch=branch,department=department,designation=role)
     snapshot=dict(users.values_list("pk","password"))
     out=StringIO()
     call_command("reset_demo_month",days=21,stdout=out)
@@ -64,3 +68,20 @@ def test_demo_month_reset_preserves_accounts_and_generates_linked_records():
     count=Sale.objects.count()
     call_command("enrich_demo_month",execute=True,confirm="ENRICH-SYNTHETIC-DEMO",target_hotel="Preserve Hotel",verbosity=0)
     assert Sale.objects.count()==count
+
+    from apps.procurement.models import PurchaseOrder,SupplierReturnRequest
+    from apps.procurement.views import scope_purchase_orders_for_user,scope_grn_evidence_for_user
+    clerk=users.get(username="role-demo-1")
+    old_count=PurchaseOrder.objects.count()
+    journal_count=LedgerJournal.objects.count()
+    call_command("populate_role_demo",verbosity=0)
+    assert PurchaseOrder.objects.count()==old_count
+    call_command("populate_role_demo",execute=True,confirm="POPULATE-SYNTHETIC-ROLES",target_hotel="Preserve Hotel",verbosity=0)
+    assert PurchaseOrder.objects.count()==old_count+19
+    assert scope_purchase_orders_for_user(PurchaseOrder.objects.all(),clerk).exists()
+    assert scope_grn_evidence_for_user(GoodsReceiptNote.objects.all(),clerk,branch_path="purchase_order__requisition__branch",receiving_owner_path="received_by").count()>=15
+    assert SupplierReturnRequest.objects.filter(reported_by=clerk.employee_profile).count()==3
+    assert LedgerJournal.objects.count()==journal_count
+    assert dict(users.values_list("pk","password"))==snapshot
+    call_command("populate_role_demo",execute=True,confirm="POPULATE-SYNTHETIC-ROLES",target_hotel="Preserve Hotel",verbosity=0)
+    assert PurchaseOrder.objects.count()==old_count+19
