@@ -9,18 +9,6 @@ const money = (value: unknown, currency = 'UGX') => {
   return `${currency || 'UGX'} ${amount.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
 }
 
-function SupplierIcon({ active = false }: { active?: boolean }) {
-  const color = active ? 'var(--accent)' : 'var(--text-muted)'
-  return <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" style={{ flex: 'none', display: 'block' }}>
-    <path d="M3.5 8.2h11.8v8.1H3.5V8.2Z" fill={color} opacity=".18" />
-    <path d="M15.3 10.3h3.1l2.1 2.4v3.6h-5.2v-6Z" fill={color} opacity=".28" />
-    <path d="M4.4 8.2h10.9v8.1H4.4c-.5 0-.9-.4-.9-.9V9.1c0-.5.4-.9.9-.9Zm10.9 2.1h3.1l2.1 2.4v2.7c0 .5-.4.9-.9.9h-4.3v-6Z" stroke={color} strokeWidth="1.55" strokeLinejoin="round" />
-    <circle cx="7.2" cy="17.1" r="1.7" fill="var(--surface)" stroke={color} strokeWidth="1.5" />
-    <circle cx="17.7" cy="17.1" r="1.7" fill="var(--surface)" stroke={color} strokeWidth="1.5" />
-  </svg>
-}
-
-
 function DashboardGlyph({ kind, tone = 'neutral', size = 18 }: { kind: 'suppliers' | 'quotations' | 'flag'; tone?: 'neutral' | 'good' | 'warning'; size?: number }) {
   const palette = tone === 'warning'
     ? { stroke: '#c7791a', fill: 'rgba(199, 121, 26, .14)' }
@@ -199,6 +187,12 @@ export default function SupplierManagement() {
     drawerClose.current?.focus()
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setSelectedId('')
+      if (event.key === 'Tab' && drawerRef.current && drawerRef.current.contains(document.activeElement)) {
+        const focusable = Array.from(drawerRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex="0"]')).filter(el => el.getClientRects().length > 0)
+        const first = focusable[0], last = focusable[focusable.length - 1]
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
+      }
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => {
@@ -417,7 +411,5 @@ function Status({ value }: { value: string }) {
   return <span className={`supplier-status ${active ? 'is-active' : 'is-inactive'}`}><span />{value || 'Inactive'}</span>
 }
 
-const control: CSSProperties = { height: 38, border: '1px solid var(--border)', borderRadius: 7, background: 'var(--surface)', color: 'var(--text)', padding: '0 10px', font: 'inherit', fontSize: 12, outline: 'none' }
-const primary: CSSProperties = { minHeight: 38, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, padding: '0 14px', border: 0, borderRadius: 7, background: 'var(--accent)', color: '#fff', font: 'inherit', fontSize: 12, fontWeight: 700, cursor: 'pointer' }
 const primaryCompact: CSSProperties = { minHeight: 34, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '0 10px', border: 0, borderRadius: 7, background: 'var(--accent)', color: '#fff', font: 'inherit', fontSize: 12, fontWeight: 700, cursor: 'pointer' }
 const secondary: CSSProperties = { minHeight: 34, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '0 10px', border: '1px solid var(--border)', borderRadius: 7, background: 'var(--surface)', color: 'var(--text-muted)', font: 'inherit', fontSize: 12, fontWeight: 650, cursor: 'pointer' }
