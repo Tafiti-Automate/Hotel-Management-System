@@ -119,3 +119,16 @@ def test_login_lockout_and_totp():
         assert c.post(login,dict(base,mfa_code=code),format="json").status_code==200
         assert c.post(login,dict(base,mfa_code=code),format="json").status_code==401
     cache.clear()
+
+
+@pytest.mark.django_db
+def test_backup_evidence_is_explicit_and_stale_evidence_is_not_healthy():
+    from django.core.management import call_command
+    from apps.accounts.backup_evidence import backup_status
+    now=timezone.now()
+    assert backup_status()["status"]=="Unverified"
+    args=["--backup-at",(now-timedelta(hours=2)).isoformat(),"--restore-at",(now-timedelta(days=2)).isoformat(),"--backup-result","passed","--restore-result","passed","--retention-days","30","--reference","qa-restore-job"]
+    call_command("record_backup_evidence",*args)
+    assert backup_status()["status"]=="Evidence recorded"
+    assert backup_status(now+timedelta(days=31))["status"]=="Needs review"
+    assert backup_status()["storage_health"] is None

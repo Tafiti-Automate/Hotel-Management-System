@@ -1,0 +1,36 @@
+name: Security dependency audit
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: ['back$front']
+  push:
+    branches: ['feature/pos-bill-preview-20261205']
+    paths:
+      - 'hotel_erp_backend/requirements/**'
+      - 'frontend/package*.json'
+      - '.github/workflows/security-dependency-audit.yml'
+permissions:
+  contents: read
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r hotel_erp_backend/requirements/prod.txt
+      - run: python -m pip install pip-audit
+      - run: python -m pip_audit --strict --desc on
+  javascript:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high

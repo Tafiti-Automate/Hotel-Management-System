@@ -16,6 +16,7 @@ from rest_framework.views import APIView
 from apps.accounts.views import IsHotelSystemAdministrator
 from apps.audit_logs.models import AuditLog
 from apps.audit_logs.services import record_audit
+from apps.accounts.backup_evidence import backup_status
 
 
 def masked_address(value):
@@ -79,7 +80,7 @@ class SecurityCentreView(APIView):
             "suspicious_count": signals.count(), "suspicious": recent_signals,
             "restricted_count": restricted.count(), "restricted": accounts,
             "audit_count": security_logs.count(), "audit": events,
-            "backup": {"status": "Unverified", "last_backup": None, "restore_test": None, "retention": None, "storage_health": None}
+            "backup": backup_status(now)
         })
         response["Cache-Control"] = "no-store"
         return response

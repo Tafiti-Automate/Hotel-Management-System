@@ -35,7 +35,7 @@ export default function SecurityCentre(){
   ['warning','Suspicious activities',data?.suspicious_count,'Repeated-failure IP signals · 24 hours','warning'],
   ['person_off','Account restrictions',data?.restricted_count,'Disabled / setup / employment restrictions','danger'],
   ['description','Security audit logs',data?.audit_count,'Recorded account-related events','neutral'],
-  ['storage','Database backup status',data?.backup.status,'Requires verified backup evidence','warning'],
+  ['storage','Database backup status',data?.backup.status,'External backup evidence · not a live provider check','warning'],
  ] as const
  const max=Math.max(1,...(data?.failed_login_trend.map(x=>x.count)||[]))
  const first=data?.session_distribution[0]
@@ -50,7 +50,7 @@ export default function SecurityCentre(){
   </div>
   <div className="security-bottom">
    <section className="security-panel"><h2>Restricted accounts</h2><div className="security-scroll"><table><thead><tr><th>Account</th><th>Reason</th><th>Status</th></tr></thead><tbody>{data?.restricted.map((row,i)=><tr key={i}><td>{row.user}</td><td>{row.reason}</td><td><span className="security-chip" data-tone="danger">{row.status}</span></td></tr>)}</tbody></table>{data?.restricted.length===0&&<p>No restricted accounts recorded.</p>}{!data&&<p>Data unavailable.</p>}</div></section>
-   <section className="security-panel"><h2>Backup health</h2>{[['Last backup',data?.backup.last_backup],['Restore test',data?.backup.restore_test],['Retention',data?.backup.retention],['Storage health',data?.backup.storage_health]].map(([title,value])=><div className="security-backup-row" key={title}><span>{title}</span><strong>{value??'Unverified'}</strong></div>)}<p className="security-note">Backup monitoring is not connected. Database availability does not establish backup success.</p></section>
+   <section className="security-panel"><h2>Backup health</h2>{[['Last backup',data?.backup.last_backup],['Restore test',data?.backup.restore_test],['Retention',data?.backup.retention],['Storage health',data?.backup.storage_health]].map(([title,value])=><div className="security-backup-row" key={title}><span>{title}</span><strong>{value??'Unverified'}</strong></div>)}<p className="security-note">Backup and restore results require evidence from an authorized external job. Recorded evidence is not independent verification.</p></section>
    <section className="security-panel"><h2>Security audit logs</h2><div className="security-log">{data?.audit.map(row=><div key={row.id}><time>{format(row.time)}</time><span>{label(row.action)}<small>{row.actor}</small></span></div>)}{data?.audit.length===0&&<p>No account-related events recorded.</p>}{!data&&<p>Data unavailable.</p>}</div></section>
   </div>
   <details className="security-panel security-session-controls"><summary>Active API credentials · Session management</summary>
