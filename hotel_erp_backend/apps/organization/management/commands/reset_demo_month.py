@@ -158,7 +158,7 @@ class Command(BaselineCommand):
                             yield_quantity=Decimal(1),target_food_cost_percent=Decimal(62),selling_price=Decimal([6000,2500,1500][i]),note="Synthetic menu item.",created_by=admin)
             RecipeIngredient.objects.create(recipe=recipe,item=item,unit=item.base_unit,quantity=Decimal(1),created_by=admin)
             recipe.publish(admin)
-            POSMenuProfile.objects.create(recipe=recipe,category="Beverages",description="Demo beverage",created_by=admin)
+            POSMenuProfile.objects.create(recipe=recipe,category="Beverages",description="Demo beverage")
             recipes.append(recipe)
         if items:
             transfer=StockTransfer.objects.create(from_store=main,to_store=outlet,requested_by=actor,required_date=end,note="DEMO replenishment for restaurant.",created_by=admin)
