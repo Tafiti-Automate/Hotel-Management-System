@@ -205,6 +205,7 @@ class Command(BaseCommand):
                 expected_hotel_name=hotel_name,
                 seeded=seeded,
             )
+            self._after_verified_baseline(seeded, options)
             if once_key:
                 AuditLog.objects.create(
                     actor=seeded["created_by"],
@@ -227,6 +228,10 @@ class Command(BaseCommand):
                 f"and {len(seeded['catalogue'])} supplier price quotations."
             )
         )
+
+    def _after_verified_baseline(self, seeded, options):
+        """Optional extension executed inside the same reset transaction."""
+        pass
 
     def _write_dry_run_summary(self, accounts, counts, hotel_name, once_key):
         database = connection.settings_dict
