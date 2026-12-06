@@ -53,6 +53,7 @@ import '../src/enterprise-refinement.css'
 /* Premium slate, gold and mist visual system — screen-only final layer. */
 import '../src/hotel-slate-gold.css'
 import '../src/security-centre.css'
+import '../src/supplier-directory-premium.css'
 
 export const metadata: Metadata = {
   title: 'Hotel ERP',

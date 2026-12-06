@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Icon } from '../components/Icon'
 import { useApp } from '../state/AppContext'
 
@@ -83,6 +83,12 @@ function ContactGlyph({ kind, size = 18 }: { kind: 'person' | 'phone' | 'mail' |
 
 type DrawerTab = 'overview' | 'items' | 'contact'
 
+const initials = (name: unknown) => text(name).trim().split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0].toUpperCase()).join('') || 'S'
+const activeQuote = (row: Record<string, any>) => text(row.status).toLowerCase() === 'active' && !isExpired(row.quotationValidUntil)
+const profileIssue = (supplier: Record<string, any>) => !text(supplier.tinNumber).trim() || !text(supplier.contact).trim() || !text(supplier.phone).trim() || paymentTermsInfo(supplier.paymentTerms).invalid || !text(supplier.paymentTerms).trim()
+const csvCell = (value: unknown) => '"' + text(value).replace(/^[\s\uFEFF]*[=+@\-]/, match => "'" + match).replace(/"/g, '""') + '"'
+
+
 function paymentTermsInfo(value: unknown) {
   const raw = text(value).trim()
   if (!raw) return { label: 'Not recorded', invalid: false }
@@ -114,7 +120,14 @@ export default function SupplierManagement() {
   const app = useApp()
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('')
+  const [category, setCategory] = useState('')
+  const [attention, setAttention] = useState(false)
+  const [sort, setSort] = useState('name')
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(25)
+  const drawerClose = useRef<HTMLButtonElement>(null)
+  const returnFocus = useRef<HTMLElement | null>(null)
+  const drawerRef = useRef<HTMLElement>(null)
   const [selectedId, setSelectedId] = useState('')
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('overview')
   const suppliers = app.data.suppliers || []
@@ -140,7 +153,7 @@ export default function SupplierManagement() {
     const map = new Map<string, number>()
     quotesBySupplier.forEach((rows, supplierId) => {
       const itemIds = new Set(rows
-        .filter((row) => text(row.status).toLowerCase() === 'active')
+        .filter(activeQuote)
         .map((row) => text(row.articleId) || text(row.article))
         .filter(Boolean))
       map.set(supplierId, itemIds.size)
@@ -148,38 +161,42 @@ export default function SupplierManagement() {
     return map
   }, [quotesBySupplier])
 
+  const categories = useMemo(() => [...new Set(supplierItems.map(row => text(row.category).trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b)), [supplierItems])
+  const flaggedIds = useMemo(() => new Set(suppliers.filter(supplier => text(supplier.status).toLowerCase() === 'active' && (profileIssue(supplier) || (quotesBySupplier.get(text(supplier.id)) || []).some(row => text(row.status).toLowerCase() === 'active' && isExpired(row.quotationValidUntil)))).map(s => text(s.id))), [suppliers, quotesBySupplier])
   const filtered = useMemo(() => suppliers.filter((supplier) => {
     const supplierId = text(supplier.id)
-    const quoteNames = (quotesBySupplier.get(supplierId) || []).map((row) => `${row.article} ${row.articleSku} ${row.category} ${row.supplierSku} ${row.quotationReference}`).join(' ')
-    const search = `${supplier.name} ${supplier.tinNumber} ${supplier.registrationNumber} ${supplier.contact} ${supplier.phone} ${supplier.email} ${supplier.paymentTerms} ${quoteNames}`.toLowerCase()
-    return (!query || search.includes(query.toLowerCase())) && (!status || text(supplier.status).toLowerCase() === status)
-  }), [query, quotesBySupplier, status, suppliers])
+    const quotes = quotesBySupplier.get(supplierId) || []
+    const quoteNames = quotes.map((row) => [row.article,row.articleSku,row.category,row.supplierSku,row.quotationReference].map(text).join(' ')).join(' ')
+    const search = [supplier.name,supplier.tinNumber,supplier.registrationNumber,supplier.contact,supplier.phone,supplier.email,supplier.paymentTerms,quoteNames].map(text).join(' ').toLowerCase()
+    return (!query.trim() || search.includes(query.trim().toLowerCase())) && (!status || text(supplier.status).toLowerCase() === status) && (!category || quotes.some(q => text(q.category).trim() === category)) && (!attention || flaggedIds.has(supplierId))
+  }).sort((a,b) => sort === 'items' ? (activeItemCountBySupplier.get(text(b.id)) || 0) - (activeItemCountBySupplier.get(text(a.id)) || 0) || text(a.name).localeCompare(text(b.name)) : sort === 'name-desc' ? text(b.name).localeCompare(text(a.name)) : text(a.name).localeCompare(text(b.name))), [query, quotesBySupplier, status, category, attention, sort, suppliers, flaggedIds, activeItemCountBySupplier])
 
-  const pageSize = 25
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
   const visiblePage = Math.min(page, pageCount)
   const pagedSuppliers = filtered.slice((visiblePage - 1) * pageSize, visiblePage * pageSize)
-  useEffect(() => { setPage(1) }, [query, status])
+  useEffect(() => { setPage(1) }, [query, status, category, attention, sort, pageSize])
 
   const selected = suppliers.find((supplier) => text(supplier.id) === selectedId) || null
   const selectedPrices = selected ? (quotesBySupplier.get(text(selected.id)) || []) : []
-  const selectedActiveQuotes = selectedPrices.filter((row) => text(row.status).toLowerCase() === 'active').length
+  const selectedActiveQuotes = selectedPrices.filter(activeQuote).length
   const activeSuppliers = suppliers.filter((supplier) => text(supplier.status).toLowerCase() === 'active').length
-  const pendingQuotations = supplierItems.filter((row) => text(row.status).toLowerCase() !== 'active').length
-  const flaggedActions = useMemo(() => {
-    const supplierFlags = suppliers.filter((supplier) => {
-      if (text(supplier.status).toLowerCase() !== 'active') return false
-      const terms = paymentTermsInfo(supplier.paymentTerms)
-      return !text(supplier.tinNumber).trim() || !text(supplier.contact).trim() || !text(supplier.phone).trim() || terms.invalid
-    }).length
-    const expiredQuotationFlags = supplierItems.filter((row) => text(row.status).toLowerCase() === 'active' && isExpired(row.quotationValidUntil)).length
-    return supplierFlags + expiredQuotationFlags
-  }, [supplierItems, suppliers])
+  const currentQuotations = supplierItems.filter(activeQuote).length
+  const quotedSuppliers = suppliers.filter(supplier => (activeItemCountBySupplier.get(text(supplier.id)) || 0) > 0).length
+  const flaggedActions = flaggedIds.size
+  const clearFilters = () => { setQuery(''); setStatus(''); setCategory(''); setAttention(false); setSort('name') }
+  const exportDirectory = () => {
+    const rows = [['Supplier','TIN','Contact','Phone','Email','Payment terms','Current articles','Status'], ...filtered.map(supplier => [supplier.name,supplier.tinNumber,supplier.contact,supplier.phone,supplier.email,paymentTermsInfo(supplier.paymentTerms).label,activeItemCountBySupplier.get(text(supplier.id)) || 0,supplier.status])]
+    const csv = rows.map(row => row.map(csvCell).join(',')).join('\r\n')
+    const url = URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8;'}))
+    const link = document.createElement('a')
+    link.href = url; link.download = 'supplier-directory.csv'; document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url),1000)
+  }
 
   useEffect(() => {
     if (!selectedId) return undefined
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
+    drawerClose.current?.focus()
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setSelectedId('')
     }
@@ -187,6 +204,7 @@ export default function SupplierManagement() {
     return () => {
       document.body.style.overflow = previousOverflow
       window.removeEventListener('keydown', closeOnEscape)
+      returnFocus.current?.focus()
     }
   }, [selectedId])
 
@@ -195,104 +213,72 @@ export default function SupplierManagement() {
   }, [selectedId, suppliers])
 
   const openSupplier = (supplierId: string) => {
+    returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setSelectedId(supplierId)
     setDrawerTab('overview')
   }
   const closeSupplier = () => setSelectedId('')
   const addQuoteFor = (supplierName: string) => app.openCreate('supplierItems', 'Add supplier quotation', undefined, { supplier: supplierName })
 
-  return <div className="enterprise-workspace supplier-management-screen" style={{ width: '100%', maxWidth: 1500, minHeight: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column' }}>
-    <header className="supplier-management-header" style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 14 }}>
+  return <div className="enterprise-workspace supplier-management-screen supplier-directory-premium">
+    <header className="sd-heading">
       <div>
-        <h1 style={{ margin: '0 0 5px', color: 'var(--text)', fontSize: 29, fontWeight: 750 }}>Supplier Management</h1>
-        <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>Manage supplier profiles, supplied articles and current quotations.</p>
+        <div className="sd-eyebrow">Procurement <span>/</span> Suppliers</div>
+        <h1>Supplier Management</h1>
+        <p>Manage supplier relationships, articles and commercial terms.</p>
       </div>
-      {canAddSupplier && <button type="button" onClick={() => app.openCreate('suppliers', 'Register supplier')} style={primary}><Icon name="add" size={17} />Register supplier</button>}
+      {canAddSupplier && <button className="sd-primary" type="button" onClick={() => app.openCreate('suppliers', 'Register supplier')}><Icon name="add" size={18} />Register supplier</button>}
     </header>
-
-    <section className="supplier-kpi-grid" aria-label="Supplier operational metrics">
-      <MetricCard kind="suppliers" label="Total Active Suppliers" value={activeSuppliers} hint={`${suppliers.length} supplier${suppliers.length === 1 ? '' : 's'} registered`} tone="good" />
-      <MetricCard kind="quotations" label="Pending Quotations" value={pendingQuotations} hint="Inactive quotations requiring review" />
-      <MetricCard kind="flag" label="Flagged Action Items" value={flaggedActions} hint="Missing data or expired quotations" tone={flaggedActions ? 'warning' : 'good'} />
+    <section className="sd-metrics" aria-label="Supplier operational metrics">
+      <MetricCard kind="suppliers" label="Active suppliers" value={activeSuppliers} hint={suppliers.length + ' registered suppliers'} tone="good" onClick={() => {clearFilters();setStatus('active')}} selected={status==='active'&&!attention} />
+      <MetricCard kind="quotations" label="Current quotations" value={currentQuotations} hint="Active and not expired" />
+      <MetricCard kind="suppliers" label="Suppliers with articles" value={quotedSuppliers} hint="Current catalogue coverage" />
+      <MetricCard kind="flag" label="Requires attention" value={flaggedActions} hint="Supplier details or expired prices" tone={flaggedActions ? 'warning' : 'good'} onClick={() => {clearFilters();setAttention(true)}} selected={attention} />
     </section>
-
-    <div className="supplier-filter-toolbar">
-      <label className="supplier-search-field">
-        <Icon name="search" size={18} color="var(--text-faint)" style={{ position: 'absolute', zIndex: 1, left: 12, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
-        <input aria-label="Search suppliers and quotations" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search supplier, TIN, contact or supplied article…"  style={{ ...control, width: '100%', height: 42, paddingLeft: 38, paddingRight: query ? 40 : 12 }} />
-        {query && <button type="button" onClick={() => setQuery('')} aria-label="Clear supplier search" className="supplier-search-clear"><Icon name="close" size={17} /></button>}
-      </label>
-      <select value={status} onChange={(event) => setStatus(event.target.value)} aria-label="Filter suppliers by status" style={{ ...control, height: 42, minWidth: 170 }}>
-        <option value="">All statuses</option>
-        <option value="active">Active</option>
-        <option value="inactive">Inactive</option>
-      </select>
-    </div>
-
-    <section className="supplier-table-shell" aria-label="Suppliers">
-      <div className="supplier-table-scroll">
-        <div className="supplier-data-table" role="table" aria-rowcount={filtered.length + 1}>
-          <div className="supplier-table-head" role="row">
-            <span role="columnheader">Supplier Name</span>
-            <span role="columnheader">TIN</span>
-            <span role="columnheader">Primary Contact Person</span>
-            <span role="columnheader">Payment Terms</span>
-            <span role="columnheader" className="supplier-cell-center">Active Items</span>
-            <span role="columnheader">Status</span>
-          </div>
-
-          {pagedSuppliers.map((supplier) => {
-            const supplierId = text(supplier.id)
-            const activeItems = activeItemCountBySupplier.get(supplierId) || 0
-            const terms = paymentTermsInfo(supplier.paymentTerms)
-            return <div
-              key={supplierId}
-              role="row"
-              tabIndex={0}
-              className={`supplier-table-row${selectedId === supplierId ? ' is-selected' : ''}`}
-              onClick={() => openSupplier(supplierId)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault()
-                  openSupplier(supplierId)
-                }
-              }}
-              aria-label={`Open ${text(supplier.name)} supplier details`}
-            >
-              <span role="cell" className="supplier-name-cell"><span className="supplier-row-icon"><SupplierIcon active={selectedId === supplierId} /></span><span><strong>{text(supplier.name) || 'Unnamed supplier'}</strong><small>{text(supplier.email) || text(supplier.phone) || 'No contact channel recorded'}</small></span></span>
-              <span role="cell" className="supplier-mono-cell">{text(supplier.tinNumber) || '—'}</span>
-              <span role="cell"><strong className="supplier-table-primary">{text(supplier.contact) || 'Not recorded'}</strong><small className="supplier-table-secondary">{text(supplier.phone) || 'No phone'}</small></span>
-              <span role="cell"><span className={terms.invalid ? 'supplier-review-text' : ''}>{terms.label}</span>{terms.invalid && <small className="supplier-table-secondary">Correct payment terms</small>}</span>
-              <span role="cell" className="supplier-cell-center"><strong className="supplier-item-count">{activeItems}</strong></span>
-              <span role="cell"><Status value={text(supplier.status)} /></span>
-            </div>
-          })}
-
-          {!filtered.length && <div className="supplier-empty-state">
-            <Icon name="search_off" size={28} color="var(--text-faint)" />
-            <strong>No suppliers found</strong>
-            <span>Try changing the search text or status filter.</span>
-          </div>}
-        </div>
+    <section className="sd-directory" aria-label="Supplier directory">
+      <div className="sd-directory-head">
+        <div><h2>Supplier directory</h2><p>{filtered.length} of {suppliers.length} suppliers</p></div>
+        <button className="sd-secondary" type="button" disabled={!filtered.length} onClick={exportDirectory}><Icon name="download" size={17}/>Export CSV</button>
       </div>
-      <footer className="supplier-table-footer supplier-pagination-footer">
-        <span>{filtered.length ? (visiblePage - 1) * pageSize + 1 : 0}–{Math.min(visiblePage * pageSize, filtered.length)} of {filtered.length} matching suppliers</span>
-        <span>·</span>
-        <span>{suppliers.length} total</span>
-        {pageCount > 1 && <nav aria-label="Supplier list pages" className="supplier-page-controls">
-          <button type="button" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={visiblePage === 1}>Previous</button>
-          <span>Page {visiblePage} of {pageCount}</span>
-          <button type="button" onClick={() => setPage((current) => Math.min(pageCount, current + 1))} disabled={visiblePage === pageCount}>Next</button>
-        </nav>}
+      <div className="sd-filters">
+        <label className="sd-search"><Icon name="search" size={19}/><input aria-label="Search suppliers and quotations" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search suppliers, TIN or articles…"/>{query && <button type="button" aria-label="Clear supplier search" onClick={() => setQuery('')}><Icon name="close" size={17}/></button>}</label>
+        <select aria-label="Filter suppliers by category" value={category} onChange={e=>setCategory(e.target.value)}><option value="">All categories</option>{categories.map(c=><option key={c}>{c}</option>)}</select>
+        <select aria-label="Filter suppliers by status" value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select>
+        <select aria-label="Sort suppliers" value={sort} onChange={e=>setSort(e.target.value)}><option value="name">Name A–Z</option><option value="name-desc">Name Z–A</option><option value="items">Most articles</option></select>
+        {(query||category||status||attention||sort!=='name') && <button className="sd-clear" type="button" onClick={clearFilters}>Clear filters</button>}
+      </div>
+      {attention && <div className="sd-filter-note">Showing suppliers requiring attention <button onClick={()=>setAttention(false)} type="button" aria-label="Remove attention filter"><Icon name="close" size={16}/></button></div>}
+      <div className="sd-table-scroll">
+        <table className="sd-table">
+          <thead><tr><th>Supplier</th><th>TIN</th><th>Primary contact</th><th>Payment terms</th><th className="sd-center">Articles</th><th>Status</th><th><span className="sd-sr-only">Actions</span></th></tr></thead>
+          <tbody>{pagedSuppliers.map(supplier=>{
+            const id=text(supplier.id), terms=paymentTermsInfo(supplier.paymentTerms), count=activeItemCountBySupplier.get(id)||0
+            return <tr key={id}>
+              <td><button type="button" className="sd-name-button" onClick={()=>openSupplier(id)}><span className="sd-avatar">{initials(supplier.name)}</span><span><strong>{text(supplier.name)||'Unnamed supplier'}</strong><small>{text(supplier.email)||'No email recorded'}</small></span></button></td>
+              <td className="sd-reference">{text(supplier.tinNumber)||'—'}</td>
+              <td><strong>{text(supplier.contact)||'Not recorded'}</strong><small>{text(supplier.phone)||'No phone recorded'}</small></td>
+              <td>{terms.label}{terms.invalid&&<small className="sd-warning">Needs review</small>}</td>
+              <td className="sd-center"><span className="sd-count">{count}</span></td>
+              <td><Status value={text(supplier.status)}/>{flaggedIds.has(id)&&<small className="sd-warning">Review required</small>}</td>
+              <td><button type="button" className="sd-open" title="View supplier" aria-label={'Open '+text(supplier.name)+' supplier details'} onClick={()=>openSupplier(id)}><Icon name="chevron_right" size={19}/></button></td>
+            </tr>
+          })}</tbody>
+        </table>
+        {!filtered.length && <div className="sd-empty"><Icon name="search_off" size={28}/><strong>{suppliers.length?'No matching suppliers':'No suppliers registered'}</strong><p>{suppliers.length?'Change your filters to find a supplier.':'Register a supplier to start building your directory.'}</p>{suppliers.length>0?<button className="sd-secondary" type="button" onClick={clearFilters}>Clear filters</button>:canAddSupplier&&<button className="sd-primary" type="button" onClick={()=>app.openCreate('suppliers','Register supplier')}>Register supplier</button>}</div>}
+      </div>
+      <footer className="sd-pagination">
+        <span>Showing {filtered.length?(visiblePage-1)*pageSize+1:0}–{Math.min(visiblePage*pageSize,filtered.length)} of {filtered.length}</span>
+        <label>Rows <select aria-label="Suppliers per page" value={pageSize} onChange={e=>setPageSize(Number(e.target.value))}>{[10,25,50].map(n=><option key={n}>{n}</option>)}</select></label>
+        <nav aria-label="Supplier list pages"><button type="button" disabled={visiblePage===1} onClick={()=>setPage(p=>Math.max(1,p-1))}>Previous</button><span>{visiblePage} / {pageCount}</span><button type="button" disabled={visiblePage===pageCount} onClick={()=>setPage(p=>Math.min(pageCount,p+1))}>Next</button></nav>
       </footer>
     </section>
 
     {selected && <>
       <div className="supplier-drawer-backdrop" aria-hidden="true" onClick={closeSupplier} />
-      <aside className="supplier-detail-drawer" role="dialog" aria-modal="true" aria-labelledby="supplier-drawer-title">
+      <aside className="supplier-detail-drawer sd-premium-drawer" ref={drawerRef} role="dialog" aria-modal="true" aria-labelledby="supplier-drawer-title">
         <header className="supplier-drawer-header">
           <div className="supplier-drawer-title-wrap">
-            <span className="supplier-drawer-icon"><SupplierIcon active /></span>
+            <span className="supplier-drawer-icon sd-avatar">{initials(selected.name)}</span>
             <div>
               <small>Supplier</small>
               <h2 id="supplier-drawer-title">{text(selected.name) || 'Supplier details'}</h2>
@@ -301,11 +287,11 @@ export default function SupplierManagement() {
           <div className="supplier-drawer-actions">
             <Status value={text(selected.status)} />
             {canEditSupplier && <button type="button" onClick={() => app.openEdit(text(selected.id), 'suppliers')} style={secondary}><Icon name="edit" size={16} />Edit</button>}
-            <button type="button" onClick={closeSupplier} className="supplier-drawer-close" aria-label="Close supplier details"><Icon name="close" size={21} /></button>
+            <button type="button" onClick={closeSupplier} className="supplier-drawer-close" ref={drawerClose} aria-label="Close supplier details"><Icon name="close" size={21} /></button>
           </div>
         </header>
 
-        <nav className="supplier-drawer-tabs" aria-label="Supplier details tabs">
+        <nav className="supplier-drawer-tabs" role="tablist" aria-label="Supplier details tabs">
           <DrawerTabButton active={drawerTab === 'overview'} onClick={() => setDrawerTab('overview')}>Overview</DrawerTabButton>
           <DrawerTabButton active={drawerTab === 'items'} onClick={() => setDrawerTab('items')}>Items &amp; Quotations</DrawerTabButton>
           <DrawerTabButton active={drawerTab === 'contact'} onClick={() => setDrawerTab('contact')}>Contact Details</DrawerTabButton>
@@ -331,11 +317,9 @@ export default function SupplierManagement() {
   </div>
 }
 
-function MetricCard({ kind, label, value, hint, tone = 'neutral' }: { kind: 'suppliers' | 'quotations' | 'flag'; label: string; value: number; hint: string; tone?: 'neutral' | 'good' | 'warning' }) {
-  return <article className={`supplier-kpi-card supplier-kpi-${tone}`}>
-    <span className="supplier-kpi-icon"><DashboardGlyph kind={kind} tone={tone} size={19} /></span>
-    <div className="supplier-kpi-copy"><span>{label}</span><strong>{value.toLocaleString()}</strong><small>{hint}</small></div>
-  </article>
+function MetricCard({ kind, label, value, hint, tone = 'neutral', onClick, selected = false }: { kind: 'suppliers' | 'quotations' | 'flag'; label: string; value: number; hint: string; tone?: 'neutral' | 'good' | 'warning'; onClick?: () => void; selected?: boolean }) {
+  const content = <><div className="sd-metric-top"><span>{label}</span><span className={'sd-metric-icon '+tone}><DashboardGlyph kind={kind} tone={tone} size={19}/></span></div><strong>{value.toLocaleString()}</strong><small>{hint}</small></>
+  return onClick ? <button type="button" className={'sd-metric '+tone+(selected?' is-selected':'')} aria-pressed={selected} onClick={onClick}>{content}</button> : <article className={'sd-metric '+tone}>{content}</article>
 }
 
 function DrawerTabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
