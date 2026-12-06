@@ -1,6 +1,7 @@
 from io import StringIO
 import pytest
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.utils import timezone
@@ -22,6 +23,7 @@ def test_demo_month_reset_preserves_accounts_and_generates_linked_records():
     for i in range(3):
         user=users.create_user(username=f"demo-employee-{i}",employee_code=f"DEMOEMP{i}",password="Demo-test-password-1")
         Employee.objects.create(user=user,branch=branch,department=department,designation="Operations")
+        user.groups.add(Group.objects.get_or_create(name=("Cost Controller","Financial Manager","General Manager")[i])[0])
     snapshot=dict(users.values_list("pk","password"))
     out=StringIO()
     call_command("reset_demo_month",days=21,stdout=out)
@@ -42,4 +44,23 @@ def test_demo_month_reset_preserves_accounts_and_generates_linked_records():
     assert not Supplier.objects.exclude(email__endswith="@example.invalid").exists()
     count=Sale.objects.count()
     call_command("reset_demo_month",**opts)
+    assert Sale.objects.count()==count
+
+    from apps.finance.ledger_models import LedgerJournal
+    from apps.finance.ledger_service import posted_statements
+    from apps.audit_logs.models import AuditLog
+    from datetime import date
+    call_command("enrich_demo_month",verbosity=0)
+    assert not LedgerJournal.objects.exists()
+    call_command("enrich_demo_month",execute=True,confirm="ENRICH-SYNTHETIC-DEMO",target_hotel="Preserve Hotel",verbosity=0)
+    assert Sale.objects.count()==28+21*12
+    assert LedgerJournal.objects.filter(status="posted",is_opening=True).count()==1
+    marker=AuditLog.objects.get(action="demo_month_seeded")
+    actor=users.get(username="demo-employee-0")
+    results=posted_statements(actor=actor,branch_id=Branch.objects.get().pk,start=date.fromisoformat(marker.metadata["start"]),end=date.fromisoformat(marker.metadata["end"]))
+    assert results["balance_sheet"]["difference"]==0
+    assert results["cash_flow_direct"]["difference"]==0
+    assert results["profit_and_loss"]["groups"]
+    count=Sale.objects.count()
+    call_command("enrich_demo_month",execute=True,confirm="ENRICH-SYNTHETIC-DEMO",target_hotel="Preserve Hotel",verbosity=0)
     assert Sale.objects.count()==count
