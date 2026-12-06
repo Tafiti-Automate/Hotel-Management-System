@@ -150,7 +150,7 @@ class Command(BaseCommand):
                 StockLedger.objects.create(item=item, store=store, quantity_in=opening_qty,
                     reference_type=LedgerReferenceType.STOCK_ADJUSTMENT, reference_id=uuid.uuid4(),
                     business_date=start_date, unit_cost_snapshot=acquisition_cost,
-                    total_cost_snapshot=opening_qty*acquisition_cost, wac_before=Decimal("0.0000"),
+                    total_cost_snapshot=(opening_qty*acquisition_cost).quantize(Decimal("0.0001")), wac_before=Decimal("0.0000"),
                     wac_after=acquisition_cost, note="DEMO: simulated opening inventory.", created_by=admin)
             items.append(item)
             prices[item.pk] = Decimal(price)
