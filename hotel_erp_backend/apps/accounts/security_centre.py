@@ -4,15 +4,18 @@ from ipaddress import ip_address
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import Count, Max, Q
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 from rest_framework.authtoken.models import Token
+from rest_framework import serializers, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.views import IsHotelSystemAdministrator
 from apps.audit_logs.models import AuditLog
+from apps.audit_logs.services import record_audit
 
 
 def masked_address(value):
@@ -25,6 +28,13 @@ def masked_address(value):
         return ":".join(addr.exploded.split(":")[:2]) + ":…"
     except ValueError:
         return "Unavailable"
+
+
+def can_revoke(actor, target):
+    if actor.pk == target.pk:
+        return False
+    privileged = target.is_superuser or target.groups.filter(name="System Administrator").exists()
+    return actor.is_superuser or not privileged
 
 
 class SecurityCentreView(APIView):
@@ -53,16 +63,58 @@ class SecurityCentreView(APIView):
         # sessions are not represented in this metric. Never return token keys.
         credentials = Token.objects.filter(created__gt=now-timedelta(seconds=int(getattr(settings,"AUTH_TOKEN_MAX_AGE_SECONDS",14400))),user__is_active=True,user__must_change_password=False).exclude(user__in=restricted)
         distribution = list(credentials.order_by().values("user__account_type").annotate(count=Count("pk")).order_by("user__account_type"))
+        session_records = [
+            {"user_id": str(credential.user_id), "user": credential.user.get_full_name() or credential.user.username,
+             "issued_at": credential.created, "account_type": credential.user.account_type,
+             "can_revoke": can_revoke(request.user, credential.user)}
+            for credential in credentials.select_related("user").order_by("-created")[:30]
+        ]
         security_logs = AuditLog.objects.filter(Q(entity_type__istartswith="accounts.") | Q(action__in=["login_failed","login_succeeded","logout","first_login_password_completed"])).select_related("actor")
         events = [{"id": str(event.pk), "time": event.created_at, "action": event.action, "actor": event.actor.get_username() if event.actor else "Unauthenticated / system"} for event in security_logs.order_by("-created_at")[:30]]
         response = Response({
             "as_of": now, "scope": "Installation-wide", "sessions": sum(row["count"] for row in distribution),
             "session_distribution": [{"label": row["user__account_type"], "count": row["count"]} for row in distribution],
+            "session_records": session_records,
             "failed_logins": sum(row["count"] for row in trend), "failed_login_trend": trend,
             "suspicious_count": signals.count(), "suspicious": recent_signals,
             "restricted_count": restricted.count(), "restricted": accounts,
             "audit_count": security_logs.count(), "audit": events,
             "backup": {"status": "Unverified", "last_backup": None, "restore_test": None, "retention": None, "storage_health": None}
         })
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+
+class RevokeCredentialInput(serializers.Serializer):
+    issued_at = serializers.DateTimeField()
+    reason = serializers.CharField(min_length=10, max_length=300, trim_whitespace=True)
+
+
+class SecurityCredentialRevokeView(APIView):
+    """Terminate one observed API credential, without suspending an account."""
+    permission_classes = [IsHotelSystemAdministrator]
+    http_method_names = ["post", "options"]
+
+    @transaction.atomic
+    def post(self, request, user_id):
+        payload = RevokeCredentialInput(data=request.data)
+        payload.is_valid(raise_exception=True)
+        target = get_user_model().objects.select_for_update().filter(pk=user_id).first()
+        if target is None:
+            return Response({"detail": "Account not found."}, status=404)
+        if not can_revoke(request.user, target):
+            return Response({"detail": "You cannot terminate your own credential or a protected administrator credential."}, status=403)
+        # Compare the issuance timestamp so a stale dashboard cannot revoke a
+        # new credential created by a subsequent login. Login takes the same user lock.
+        token = Token.objects.filter(user=target, created=payload.validated_data["issued_at"]).first()
+        if token is None:
+            return Response({"detail": "This credential has changed or ended. Refresh the dashboard."}, status=409)
+        token.delete()
+        record_audit(actor=request.user, action="security_api_credential_revoked",
+                     entity_type="accounts.User", entity_id=str(target.pk),
+                     metadata={"reason": payload.validated_data["reason"],
+                               "issued_at": payload.validated_data["issued_at"].isoformat()})
+        response = Response({"revoked": True})
         response["Cache-Control"] = "no-store"
         return response

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { readBackendPayload } from '../lib/api'
+import { readBackendPayload, createBackendRecord } from '../lib/api'
 import { Icon } from '../components/Icon'
 
+interface Credential {user_id:string; user:string; issued_at:string; account_type:string; can_revoke:boolean}
 interface Overview {
  as_of: string; scope: string; sessions: number; session_distribution: {label:string; count:number}[];
+ session_records?:Credential[];
  failed_logins:number; failed_login_trend:{date:string;count:number}[];
  suspicious_count:number; suspicious:{source:string; count:number; last_seen:string; severity:string}[];
  restricted_count:number; restricted:{user:string;reason:string;status:string}[];
@@ -14,8 +16,19 @@ const format=(value:string)=>new Date(value).toLocaleString('en-UG',{timeZone:'A
 const label=(s:string)=>s.replace(/_/g,' ')
 export default function SecurityCentre(){
  const [data,setData]=useState<Overview|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true)
+ const [selected,setSelected]=useState<Credential|null>(null),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[actionMessage,setActionMessage]=useState(''),[actionError,setActionError]=useState('')
  const refresh=useCallback(async()=>{setLoading(true);setError('');try{setData(await readBackendPayload<Overview>('security-centre/'))}catch(e){setData(null);setError(e instanceof Error?e.message:'Security data unavailable')}finally{setLoading(false)}},[])
  useEffect(()=>{void refresh()},[refresh])
+ const revoke=async()=>{
+  if(!selected||busy||reason.trim().length<10)return
+  setBusy(true);setActionError('');setActionMessage('')
+  try{
+   await createBackendRecord('security-centre/sessions/'+encodeURIComponent(selected.user_id)+'/revoke',{issued_at:selected.issued_at,reason:reason.trim()})
+   setSelected(null);setReason('');setActionMessage('API credential terminated. The account can sign in again.')
+   await refresh()
+  }catch(e){setActionError(e instanceof Error?e.message:'Could not confirm termination. Refresh before retrying.')}
+  finally{setBusy(false)}
+ }
  const cards=[
   ['monitor','Active sessions',data?.sessions,'Unexpired API credentials; not live devices','neutral'],
   ['lock','Failed login attempts',data?.failed_logins,'Recorded failures · 7 days','danger'],
@@ -39,6 +52,12 @@ export default function SecurityCentre(){
    <section className="security-panel"><h2>Restricted accounts</h2><div className="security-scroll"><table><thead><tr><th>Account</th><th>Reason</th><th>Status</th></tr></thead><tbody>{data?.restricted.map((row,i)=><tr key={i}><td>{row.user}</td><td>{row.reason}</td><td><span className="security-chip" data-tone="danger">{row.status}</span></td></tr>)}</tbody></table>{data?.restricted.length===0&&<p>No restricted accounts recorded.</p>}{!data&&<p>Data unavailable.</p>}</div></section>
    <section className="security-panel"><h2>Backup health</h2>{[['Last backup',data?.backup.last_backup],['Restore test',data?.backup.restore_test],['Retention',data?.backup.retention],['Storage health',data?.backup.storage_health]].map(([title,value])=><div className="security-backup-row" key={title}><span>{title}</span><strong>{value??'Unverified'}</strong></div>)}<p className="security-note">Backup monitoring is not connected. Database availability does not establish backup success.</p></section>
    <section className="security-panel"><h2>Security audit logs</h2><div className="security-log">{data?.audit.map(row=><div key={row.id}><time>{format(row.time)}</time><span>{label(row.action)}<small>{row.actor}</small></span></div>)}{data?.audit.length===0&&<p>No account-related events recorded.</p>}{!data&&<p>Data unavailable.</p>}</div></section>
-  </div><footer>Admin access only · Recorded security events · Backup verification pending · Times in Kampala</footer>
+  </div>
+  <details className="security-panel security-session-controls"><summary>Active API credentials · Session management</summary>
+   <p className="security-note">Up to 30 most recently issued credentials. Terminating an API credential does not disable the account or end a separate Django admin session.</p>
+   {actionMessage&&<p role="status">{actionMessage}</p>}{actionError&&<p className="security-error" role="alert">{actionError}</p>}
+   <div className="security-scroll"><table><thead><tr><th>Account</th><th>Issued</th><th>Type</th><th>Action</th></tr></thead><tbody>{data?.session_records?.map(row=><tr key={row.user_id}><td>{row.user}</td><td>{format(row.issued_at)}</td><td>{row.account_type}</td><td>{row.can_revoke?<button type="button" disabled={busy||loading} className="security-revoke" onClick={()=>{setSelected(row);setReason('');setActionError('');setActionMessage('')}}>End API session</button>:<span>Protected</span>}</td></tr>)}</tbody></table>{data?.session_records?.length===0&&<p>No credentials recorded.</p>}{!data?.session_records&&<p>Session detail unavailable.</p>}</div>
+   {selected&&<form className="security-revoke-form" onSubmit={e=>{e.preventDefault();void revoke()}}><h3>Confirm termination: {selected.user}</h3><p>The observed API credential will be revoked. The account remains enabled.</p><label>Reason (10–300 characters)<textarea value={reason} onChange={e=>setReason(e.target.value)} minLength={10} maxLength={300} required disabled={busy}/></label><div><button type="button" disabled={busy} onClick={()=>{setSelected(null);setReason('')}}>Cancel</button><button type="submit" className="security-revoke" disabled={busy||reason.trim().length<10}>{busy?'Ending…':'Confirm termination'}</button></div></form>}
+  </details><footer>Admin access only · Recorded security events · Backup verification pending · Times in Kampala</footer>
  </section>
 }
