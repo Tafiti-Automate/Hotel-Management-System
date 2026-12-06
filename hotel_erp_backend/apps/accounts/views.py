@@ -28,6 +28,7 @@ from rest_framework.viewsets import GenericViewSet, ModelViewSet, ReadOnlyModelV
 from apps.accounts.serializers import PermissionSerializer, RoleSerializer, UserSerializer, TECHNICAL_ROLE_NAMES
 from apps.audit_logs.services import record_audit
 from apps.accounts.lifecycle import employment_allows_access, password_check, revoke_access
+from apps.accounts.login_protection import resolve_login_account, is_locked, note_failure, clear_failures, accept_totp
 
 
 User = get_user_model()
@@ -92,6 +93,11 @@ class LoginView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        candidate = resolve_login_account(identifier)
+        if candidate is not None:
+            candidate = User.objects.select_for_update().get(pk=candidate.pk)
+            if is_locked(candidate):
+                return Response({"detail":"Invalid credentials or temporarily restricted. Try again later."},status=401)
         user = authenticate(request, username=identifier, password=password)
         if user is None:
             # Allow logging in with the employee code instead of the username.
@@ -108,6 +114,9 @@ class LoginView(APIView):
                 user = authenticate(request, username=candidates[0].username, password=password)
 
         if user is None or not user.is_active:
+            failed_account = resolve_login_account(identifier)
+            if failed_account is not None and failed_account.is_active:
+                note_failure(User.objects.select_for_update().get(pk=failed_account.pk))
             record_audit(
                 action="login_failed",
                 entity_type="accounts.User",
@@ -133,6 +142,19 @@ class LoginView(APIView):
                 {"detail": "This account is not linked to an employee profile."},
                 status=status.HTTP_403_FORBIDDEN,
             )
+
+        if is_locked(user):
+            return Response({"detail":"Invalid credentials or temporarily restricted. Try again later."},status=401)
+        if user.mfa_secret_encrypted:
+            if "mfa_code" not in request.data or not request.data.get("mfa_code"):
+                response=Response({"code":"mfa_required","detail":"Enter the code from your authenticator."},status=409)
+                response["Cache-Control"]="no-store"
+                return response
+            if not accept_totp(user,request.data.get("mfa_code")):
+                note_failure(user)
+                record_audit(actor=user,action="mfa_failed",entity_type="accounts.User",entity_id=str(user.pk))
+                return Response({"detail":"Invalid or expired authenticator code."},status=401)
+        clear_failures(user)
 
         # Temporary credentials never produce a normal API token. Both steps
         # use the same throttled login endpoint and locked user row.

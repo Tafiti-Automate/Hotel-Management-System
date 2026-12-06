@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useApp } from '../state/AppContext'
-import { passwordRecovery, completePasswordSetup, PasswordSetupRequired } from '../lib/api'
+import { passwordRecovery, completePasswordSetup, PasswordSetupRequired, MfaRequired } from '../lib/api'
 
 export default function Login() {
   const {login,authMessage}=useApp()
   const userId=useId(), passId=useId(), emailId=useId(), newId=useId(), confirmId=useId()
   const [mode,setMode]=useState<'login'|'request'|'confirm'|'setup'>('login')
   const [credentials,setCredentials]=useState<{uid:string;token:string}|null>(null)
+  const [mfaRequired,setMfaRequired]=useState(false),[mfaCode,setMfaCode]=useState('')
   const [username,setUsername]=useState(''),[password,setPassword]=useState('')
   const [email,setEmail]=useState(''),[nextPassword,setNextPassword]=useState(''),[confirmation,setConfirmation]=useState('')
   const [remember,setRemember]=useState(false),[showPassword,setShowPassword]=useState(false),[caps,setCaps]=useState(false)
@@ -20,7 +21,7 @@ export default function Login() {
   useEffect(()=>{(mode==='login'?loginInput:resetInput).current?.focus()},[mode])
   const switchMode=(value:'login'|'request'|'confirm'|'setup')=>{
     if(running.current)return
-    setError('');setNotice('');setPassword('');setNextPassword('');setConfirmation('');setShowPassword(false);setCaps(false)
+    setMfaRequired(false);setMfaCode('');setError('');setNotice('');setPassword('');setNextPassword('');setConfirmation('');setShowPassword(false);setCaps(false)
     if(value==='request'&&username.includes('@'))setEmail(username)
     if(value==='login')setCredentials(null)
     setMode(value)
@@ -31,7 +32,7 @@ export default function Login() {
     try{
       if(mode==='login'){
         if(!username.trim()||!password)throw Error('Enter your username or email and password.')
-        await login(username.trim(),password,remember)
+        await login(username.trim(),password,remember,mfaRequired?mfaCode:undefined)
         const destination=new URLSearchParams(window.location.search).get('next')
         if(destination&&destination.startsWith('/')&&!destination.startsWith('//')&&!destination.includes('\\'))window.location.assign(destination)
       }else if(mode==='setup'){
@@ -47,7 +48,7 @@ export default function Login() {
         await passwordRecovery('confirm',{...credentials,password:nextPassword})
         setCredentials(null);setNextPassword('');setConfirmation('');setMode('login');setNotice('Password changed successfully. Sign in with your new password.')
       }
-    }catch(cause){if(cause instanceof PasswordSetupRequired){setMode('setup');setShowPassword(false);setNextPassword('');setConfirmation('');return}const message=cause instanceof Error?cause.message:'Unable to complete the request.';setError(/failed to fetch|networkerror/i.test(message)?'The hotel authentication server is not reachable.':message)}
+    }catch(cause){if(cause instanceof MfaRequired){setMfaRequired(true);setMfaCode('');return}if(cause instanceof PasswordSetupRequired){setMode('setup');setShowPassword(false);setNextPassword('');setConfirmation('');return}const message=cause instanceof Error?cause.message:'Unable to complete the request.';setError(/failed to fetch|networkerror/i.test(message)?'The hotel authentication server is not reachable.':message)}
     finally{running.current=false;setBusy(false)}
   }
   const detectCaps=(event:KeyboardEvent<HTMLInputElement>)=>setCaps(event.getModifierState('CapsLock'))
@@ -72,6 +73,7 @@ export default function Login() {
               <input ref={loginInput} id={userId} name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="Enter your username or email" value={username} onChange={e=>setUsername(e.target.value)} disabled={busy||mode!=='login'} required/>
               <label htmlFor={passId}>Password</label>
               <div className="hotel-auth-password"><input id={passId} name="password" type={showPassword?'text':'password'} autoComplete="current-password" placeholder="Your password" value={password} onChange={e=>setPassword(e.target.value)} onKeyDown={detectCaps} onKeyUp={detectCaps} disabled={busy||mode!=='login'} required/><button type="button" onClick={()=>setShowPassword(v=>!v)} aria-label={showPassword?'Hide password':'Show password'} disabled={busy}>{showPassword?'Hide':'Show'}</button></div>
+              {mfaRequired&&<><label htmlFor="authenticator-code">Authenticator code</label><input id="authenticator-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={mfaCode} onChange={e=>setMfaCode(e.target.value)} disabled={busy}/></>}
               {caps&&<small className="hotel-auth-error">Caps Lock is on</small>}
               <div className="hotel-auth-options"><label><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)} disabled={busy}/> Remember me</label><button type="button" onClick={()=>switchMode('request')} disabled={busy}>Forgot password?</button></div>
               <button className="hotel-auth-submit" type="submit" disabled={busy||mode!=='login'}>{busy&&mode==='login'?'Signing in…':'LOGIN'}</button>

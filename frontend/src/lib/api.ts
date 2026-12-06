@@ -360,11 +360,12 @@ export async function completePasswordSetup(username:string,password:string,newP
   if(!response.ok)throw new Error(typeof body.detail==='string'?body.detail:'Password setup could not be completed.')
   if(body.token)throw new Error('Unexpected login response. Please contact the administrator.')
 }
-export async function login(username: string, password: string, remember = true): Promise<AuthUser> {
+export class MfaRequired extends Error { constructor(){super('Enter your authenticator code.');this.name='MfaRequired'} }
+export async function login(username: string, password: string, remember = true, mfaCode?:string): Promise<AuthUser> {
   const response = await fetch(`${apiRoot()}/auth/login/`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ username, password, ...(mfaCode?{mfa_code:mfaCode}:{}) }),
   })
 
   if (!response.ok) {
@@ -372,9 +373,10 @@ export async function login(username: string, password: string, remember = true)
     try {
       const body = await response.json()
       if (response.status===409 && body?.code==='password_setup_required') throw new PasswordSetupRequired()
+      if (response.status===409 && body?.code==='mfa_required') throw new MfaRequired()
       if (body && typeof body.detail === 'string') detail = body.detail
     } catch (error) {
-      if(error instanceof PasswordSetupRequired)throw error
+      if(error instanceof PasswordSetupRequired||error instanceof MfaRequired)throw error
       /* non-JSON error body */
     }
     throw new Error(detail)

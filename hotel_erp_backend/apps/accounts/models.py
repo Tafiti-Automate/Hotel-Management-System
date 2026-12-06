@@ -18,6 +18,12 @@ class User(AbstractUser):
     must_change_password = models.BooleanField(default=False)
     temporary_password_expires_at = models.DateTimeField(null=True, blank=True)
 
+    login_failure_count = models.PositiveSmallIntegerField(default=0, editable=False)
+    login_failure_since = models.DateTimeField(null=True, blank=True, editable=False)
+    login_locked_until = models.DateTimeField(null=True, blank=True, editable=False)
+    mfa_secret_encrypted = models.TextField(blank=True, default="", editable=False)
+    mfa_last_step = models.BigIntegerField(default=-1, editable=False)
+
     REQUIRED_FIELDS = ["employee_code"]
 
     def __str__(self):

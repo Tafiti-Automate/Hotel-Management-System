@@ -10,3 +10,6 @@ python-dotenv>=1.0,<2.0
 reportlab>=4.2,<5.0
 whitenoise>=6.6,<7.0
 django-cors-headers>=4.4,<5.0
+
+pyotp>=2.9,<3.0
+cryptography>=44,<49

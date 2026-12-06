@@ -53,15 +53,15 @@ class SecurityCentreView(APIView):
         signals = AuditLog.objects.filter(action="login_failed", created_at__gte=now-timedelta(hours=24), ip_address__isnull=False).order_by().values("ip_address").annotate(count=Count("pk"), last_seen=Max("created_at")).filter(count__gte=5).order_by("-count", "-last_seen")
         recent_signals = [{"source": masked_address(row["ip_address"]), "count": row["count"], "last_seen": row["last_seen"], "severity": "high" if row["count"] >= 10 else "medium"} for row in signals[:20]]
         users = get_user_model().objects
-        restricted = users.filter(Q(is_active=False) | Q(must_change_password=True) | Q(employee_profile__is_active=False) | Q(employee_profile__branch__is_active=False)).distinct()
+        restricted = users.filter(Q(login_locked_until__gt=now) | Q(is_active=False) | Q(must_change_password=True) | Q(employee_profile__is_active=False) | Q(employee_profile__branch__is_active=False)).distinct()
         accounts = []
         for user in restricted.select_related("employee_profile__branch").order_by("username")[:30]:
             employee = getattr(user, "employee_profile", None)
-            reason = ("Account disabled" if not user.is_active else "Password setup required" if user.must_change_password else "Employment or property inactive")
+            reason = ("Account disabled" if not user.is_active else "Temporary login lock" if user.login_locked_until and user.login_locked_until>now else "Password setup required" if user.must_change_password else "Employment or property inactive")
             accounts.append({"user": user.get_full_name() or user.username, "reason": reason, "status": "Restricted"})
         # Do not claim a live browser/device count; idle expiry and Django admin
         # sessions are not represented in this metric. Never return token keys.
-        credentials = Token.objects.filter(created__gt=now-timedelta(seconds=int(getattr(settings,"AUTH_TOKEN_MAX_AGE_SECONDS",14400))),user__is_active=True,user__must_change_password=False).exclude(user__in=restricted)
+        credentials = Token.objects.filter(created__gt=now-timedelta(seconds=int(getattr(settings,"AUTH_TOKEN_MAX_AGE_SECONDS",14400))),user__is_active=True,user__must_change_password=False).exclude(Q(user__employee_profile__is_active=False) | Q(user__employee_profile__branch__is_active=False))
         distribution = list(credentials.order_by().values("user__account_type").annotate(count=Count("pk")).order_by("user__account_type"))
         session_records = [
             {"user_id": str(credential.user_id), "user": credential.user.get_full_name() or credential.user.username,

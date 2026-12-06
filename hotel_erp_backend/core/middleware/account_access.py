@@ -9,8 +9,8 @@ class AccountAccessMiddleware:
 
     def __call__(self,request):
         user=request.user
-        if user.is_authenticated and (user.must_change_password or not employment_allows_access(user)):
+        if user.is_authenticated and (user.must_change_password or user.mfa_secret_encrypted or not employment_allows_access(user)):
             logout(request)
             if not request.path.startswith("/api/"):
-                return HttpResponseForbidden("Account access is inactive or password setup is required. Use the Hotel ERP sign-in screen.")
+                return HttpResponseForbidden("Account access requires the Hotel ERP sign-in screen.")
         return self.get_response(request)

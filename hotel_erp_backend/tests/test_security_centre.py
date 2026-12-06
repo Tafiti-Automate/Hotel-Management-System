@@ -84,3 +84,38 @@ def test_remote_credential_revocation_is_audited_and_protected():
     assert event.metadata["reason"]=="Suspected unauthorized access"
     assert post(it,staff).status_code==409
     assert post(root,peer).status_code==200
+
+
+@pytest.mark.django_db
+def test_login_lockout_and_totp():
+    from django.core.cache import cache
+    from django.test import override_settings
+    from cryptography.fernet import Fernet
+    import pyotp
+    cache.clear()
+    users=get_user_model().objects
+    admin=users.create_superuser(username="mfa-test",employee_code="MFA-1",password="Test-password-123")
+    c=APIClient()
+    login="/api/v1/auth/login/"
+    for i in range(8):
+        assert c.post(login,{"username":admin.username,"password":"wrong-password"},format="json").status_code==401
+    admin.refresh_from_db()
+    assert admin.login_locked_until>timezone.now()
+    assert c.post(login,{"username":admin.employee_code,"password":"Test-password-123"},format="json").status_code==401
+    assert not Token.objects.filter(user=admin).exists()
+    assert AuditLog.objects.filter(action="security_login_lockout",entity_id=str(admin.pk)).count()==1
+    admin.login_locked_until=timezone.now()-timedelta(seconds=1)
+    secret=pyotp.random_base32()
+    key=Fernet.generate_key()
+    admin.mfa_secret_encrypted=Fernet(key).encrypt(secret.encode()).decode()
+    admin.save(update_fields=["login_locked_until","mfa_secret_encrypted"])
+    cache.clear()
+    with override_settings(MFA_ENCRYPTION_KEY=key.decode()):
+        base={"username":admin.username,"password":"Test-password-123"}
+        response=c.post(login,base,format="json")
+        assert response.status_code==409 and response.data["code"]=="mfa_required"
+        assert not Token.objects.filter(user=admin).exists()
+        code=pyotp.TOTP(secret).now()
+        assert c.post(login,dict(base,mfa_code=code),format="json").status_code==200
+        assert c.post(login,dict(base,mfa_code=code),format="json").status_code==401
+    cache.clear()

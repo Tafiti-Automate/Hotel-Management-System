@@ -73,7 +73,7 @@ export interface AppContextValue extends AppState {
   consumeProcurementDraft: () => void
   consumeInventoryDraft: () => void
   // auth
-  login: (username: string, password: string, remember?: boolean) => Promise<void>
+  login: (username: string, password: string, remember?: boolean, mfaCode?:string) => Promise<void>
   // navigation
   enterLaunch: () => void
   enterApp: () => void
@@ -668,9 +668,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     user,
     data: scopedData,
     refreshData: () => refreshData(),
-    login: async (username: string, password: string, remember = true) => {
+    login: async (username: string, password: string, remember = true, mfaCode?:string) => {
       if (logoutRequest.current) await logoutRequest.current
-      const authed = await apiLogin(username, password, remember)
+      const authed = await apiLogin(username, password, remember, mfaCode)
       const signedInUser = toUser(authed)
       writeLastActivity(Date.now())
       setUser(signedInUser)

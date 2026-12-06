@@ -68,6 +68,6 @@ class ExpiringTokenAuthentication(TokenAuthentication):
 class EmploymentSessionAuthentication(SessionAuthentication):
     def authenticate(self,request):
         result=super().authenticate(request)
-        if result and (result[0].must_change_password or not employment_allows_access(result[0])):
+        if result and (result[0].must_change_password or result[0].mfa_secret_encrypted or not employment_allows_access(result[0])):
             raise AuthenticationFailed("Access is inactive or password setup is required.")
         return result
