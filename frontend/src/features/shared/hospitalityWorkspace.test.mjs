@@ -40,7 +40,7 @@ test('Phase 1F creates folio containers and cashier sessions without posting mon
 
 test('reference selling screen exposes operational actions with role and loading guards',()=>{
  const screen=read('screens/HospitalityWorkspaces.tsx')
- assert.ok(screen.includes('title="Selling Interface"'))
+ assert.ok(screen.includes('title="Restaurant & Bar POS"'))
  assert.ok(screen.includes('aria-label="POS selling actions"'))
  assert.ok(screen.includes("navigateBill('bill')"))
  assert.ok(screen.includes("navigateBill('settle')"))

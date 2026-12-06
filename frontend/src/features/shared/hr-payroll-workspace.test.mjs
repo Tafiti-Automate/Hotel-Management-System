@@ -17,7 +17,9 @@ test('Kalibu-style HR navigation has the five management sections', () => {
     assert.ok(shell.includes(`route === '${route}'`),route)
   }
   assert.match(sidebar,/Employee management/)
-  assert.match(sidebar,/Payroll management/)
+  assert.match(sidebar,/Salary setup & payroll/)
+  assert.match(sidebar,/Allowances & deductions/)
+  assert.match(sidebar,/HR Operations Centre/)
   assert.match(sidebar,/Leave management/)
   assert.match(sidebar,/Leave calendar/)
   assert.match(sidebar,/Documents/)
