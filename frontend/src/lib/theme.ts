@@ -18,15 +18,15 @@ export const accentMap: Record<AccentName, string> = {
 export const accentOrder: AccentName[] = ['Violet', 'Blue', 'Emerald', 'Brass', 'Rose', 'Slate']
 
 const LIGHT: Record<string, string> = {
-  '--bg': '#F8FAFC',
-  '--surface': '#FFFFFF',
-  '--surface-2': '#F8FAFC',
-  '--surface-3': '#F1F5F9',
-  '--text': '#0F172A',
-  '--text-muted': '#475569',
-  '--text-faint': '#64748B',
-  '--border': '#E2E8F0',
-  '--border-2': '#CBD5E1',
+  '--bg': '#F6F2E9',
+  '--surface': '#FFFCF7',
+  '--surface-2': '#FAF6EF',
+  '--surface-3': '#EEE5D8',
+  '--text': '#23312E',
+  '--text-muted': '#665F56',
+  '--text-faint': '#786D60',
+  '--border': '#E5DCD0',
+  '--border-2': '#CFC0AE',
   '--shadow': '0 1px 3px rgba(15,23,42,.10)',
   '--shadow-sm': '0 1px 2px rgba(15,23,42,.08)',
 }
@@ -111,7 +111,7 @@ export function themeVars({ mode, accentName, density }: ThemeOptions): Record<s
     '--text-body': '14px',
     '--text-lead': '15px',
     '--text-section': '20px',
-    '--text-page': '32px',
+    '--text-page': '28px',
     '--leading-body': '1.55',
   }
 }

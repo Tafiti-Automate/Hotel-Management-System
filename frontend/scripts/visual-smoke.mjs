@@ -21,7 +21,8 @@ try {
   try{
    await page.goto(base)
    await page.locator('.hotel-auth-page').waitFor()
-   await color(page,'.hotel-auth-submit','background-color',rgb('D4A62A'))
+   await color(page,'.hotel-auth-submit','background-color',rgb('8D603C'))
+   await color(page,'.hotel-auth-submit','color',rgb('FFFFFF'))
    const loginFits=await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)
    assert.ok(loginFits,'Login should fit '+viewport.label)
    await screen(page,'login-'+viewport.label)
@@ -43,11 +44,11 @@ try {
     })
     await page.goto(base)
     await page.locator('.neo-workspace').waitFor()
-    await color(page,'.application-root','--bg',mode==='dark'?'#172626':'#EAF1F1').catch(async()=>{
+    await color(page,'.application-root','--bg',mode==='dark'?'#172626':'#F6F2E9').catch(async()=>{
       const value=await page.locator('.application-root').evaluate(el=>getComputedStyle(el).getPropertyValue('--bg').trim().toUpperCase())
-      assert.equal(value,mode==='dark'?'#172626':'#EAF1F1')
+      assert.equal(value,mode==='dark'?'#172626':'#F6F2E9')
     })
-    await color(page,'.neo-workspace','background-color',rgb(mode==='dark'?'172626':'EAF1F1'))
+    await color(page,'.neo-workspace','background-color',rgb(mode==='dark'?'172626':'F6F2E9'))
     await screen(page,'dashboard-'+mode+'-'+viewport.label)
     assert.equal(await page.locator('.neo-nav-item').filter({hasText:'Security Centre'}).count(),0,'Cost Controller must not see Security Centre')
     if(viewport.label==='desktop'){

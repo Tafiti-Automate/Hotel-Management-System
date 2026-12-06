@@ -50,7 +50,7 @@ import '../src/employee-directory.css'
 
 import '../src/hotel-auth-green.css'
 import '../src/enterprise-refinement.css'
-/* Premium slate, gold and mist visual system — screen-only final layer. */
+/* Premium slate green, ivory and bronze visual system — screen-only final layer. */
 import '../src/hotel-slate-gold.css'
 import '../src/security-centre.css'
 

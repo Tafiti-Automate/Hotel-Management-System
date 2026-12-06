@@ -149,10 +149,10 @@
 @media(max-width:780px){.quote-v2-folder-icon{flex-basis:24px;width:24px;height:24px}.quote-v2-folder-icon.is-sub{flex-basis:22px;width:22px;height:22px}}
 
 /* Reference mockup: three-pane hospitality sourcing workspace. Scoped to this page. */
-.quote-v2{max-width:none;--quote-gold:#ad8134;--quote-gold-bg:#faf0dc;--quote-green:#155b43;gap:0}
+.quote-v2{max-width:none;--quote-gold:#8D603C;--quote-gold-bg:#F0E3D5;--quote-green:#155b43;gap:0}
 .quote-v2-pagehead{padding:14px 0 15px;align-items:center;gap:14px;margin-bottom:14px}
 .quote-v2-pagehead>div:first-child{padding-left:13px;border-left:4px solid var(--quote-green);min-width:240px}
-.quote-v2-pagehead h1{font-family:Georgia,serif!important;font-size:clamp(24px,2.1vw,32px)!important;color:var(--accent);font-weight:700!important;letter-spacing:-.035em!important}
+.quote-v2-pagehead h1{font-family:'Inter',ui-sans-serif,system-ui,sans-serif!important;font-size:clamp(24px,2.1vw,32px)!important;color:var(--accent);font-weight:700!important;letter-spacing:-.035em!important}
 .quote-v2-eyebrow{color:var(--accent);font-size:10px;letter-spacing:.12em}
 .quote-v2-filters{gap:8px}.quote-v2-filters select{min-width:0;height:34px;padding:0 9px;font-size:11px!important}
 .quote-v2-segments{display:flex;border:1px solid var(--border);border-radius:8px;padding:3px;gap:2px;background:var(--surface)}
@@ -164,7 +164,7 @@
 .quote-v2-explorer{min-height:480px;max-height:calc(100vh - 180px)}
 .quote-v2-explorer-head{background:var(--surface);border-bottom:0;padding:14px 12px 4px;gap:6px}
 .quote-v2-explorer-head>div{flex:1;flex-direction:row;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap}
-.quote-v2-explorer-head strong,.quote-v2-actions-card header h3,.quote-v2-decision-card header h3{font-family:Georgia,serif!important;font-size:19px!important;line-height:1.2!important;color:var(--text)}
+.quote-v2-explorer-head strong,.quote-v2-actions-card header h3,.quote-v2-decision-card header h3{font-family:'Inter',ui-sans-serif,system-ui,sans-serif!important;font-size:19px!important;line-height:1.2!important;color:var(--text)}
 .quote-v2-explorer-head small{background:var(--surface-3);border-radius:20px;padding:4px 6px;white-space:nowrap;font-size:10px}
 .quote-v2-tree-root,.quote-v2-tree-group-btn{min-height:33px;font-size:12px!important}
 .quote-v2-folder-icon,.quote-v2-tree-root>.quote-v2-folder-icon,.quote-v2-tree-group-btn>.quote-v2-folder-icon{width:18px;min-width:18px;height:18px;flex-basis:18px}

@@ -55,9 +55,9 @@ export default function Login() {
   return <main className="hotel-auth-page">
     <div className="hotel-auth-stage">
       <svg className="hotel-auth-art" viewBox="0 0 1060 600" preserveAspectRatio="none" aria-hidden="true">
-        <defs><linearGradient id="hotelAuthGreen" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#36514B"/><stop offset=".55" stopColor="#4B6660"/><stop offset="1" stopColor="#AFC9C8"/></linearGradient></defs>
+        <defs><linearGradient id="hotelAuthGreen" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#36514B"/><stop offset=".55" stopColor="#4B6660"/><stop offset="1" stopColor="#DDD1BF"/></linearGradient></defs>
         <path fill="url(#hotelAuthGreen)" d="M0 0H423C490 123 460 250 635 337C771 402 936 395 1060 485V600H0Z"/>
-        <g fill="none" stroke="#D4A62A" strokeWidth="1.7" opacity=".32">
+        <g fill="none" stroke="#8D603C" strokeWidth="1.7" opacity=".32">
           <path d="M0 85L90 240 163 205 235 306 202 397 90 283 90 240 0 85 163 205 136 245 235 306 202 397 136 245 90 283M230 410L265 389 322 426 391 445 351 461 288 438 230 410 322 426 351 461M448 452L474 459 456 472ZM485 467L506 458 499 480ZM551 485L568 492 584 508 584 483ZM669 489L706 460 715 481Z"/>
           <path d="M807 299L846 275 887 292 870 330 807 299 840 326 870 330 932 373 1009 301 1060 328M840 326L861 341 932 373 1009 301 1028 359 1060 328M932 373L1002 410 1028 359 1060 475 1002 410 1000 481 1060 475M782 338L816 340 794 359ZM917 279L942 301 932 310Z"/>
         </g>

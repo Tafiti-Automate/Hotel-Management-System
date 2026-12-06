@@ -142,9 +142,9 @@
 /* Tafiti Hotel Premium — Jazzmin presentation only. */
 @media screen {
 :root {
- --hms-accent:#36514B;--hms-gold:#D4A62A;--hms-gold-hover:#C3921C;
- --hms-ink:#23312E;--hms-muted:#526662;--hms-surface:#FFFFFF;
- --hms-surface-soft:#F5F8F8;--hms-border:#D9E2E2;--hms-canvas:#EAF1F1;
+ --hms-accent:#36514B;--hms-gold:#8D603C;--hms-gold-hover:#754C2F;
+ --hms-ink:#23312E;--hms-muted:#665F56;--hms-surface:#FFFCF7;
+ --hms-surface-soft:#FAF6EF;--hms-border:#E5DCD0;--hms-canvas:#F6F2E9;
 }
 [data-bs-theme="dark"] {
  --hms-ink:#EFF6F4;--hms-muted:#C6D7D2;--hms-surface:#233737;
@@ -155,20 +155,20 @@ body,.content-wrapper,[data-bs-theme="dark"] body,[data-bs-theme="dark"] .conten
 }
 .main-sidebar,.app-sidebar,.brand-link {background:#36514B!important}
 .main-sidebar .nav-link,.app-sidebar .nav-link {color:#F4FAF8!important;border-radius:22px}
-.main-sidebar .nav-icon,.app-sidebar .nav-icon {color:#E8C76B!important}
+.main-sidebar .nav-icon,.app-sidebar .nav-icon {color:#DCC1A5!important}
 .main-sidebar .nav-link:hover,.app-sidebar .nav-link:hover {background:#4B6660!important}
 .main-sidebar .nav-link.active,.app-sidebar .nav-link.active {
- background:#EAF1F1!important;color:#23312E!important;box-shadow:none!important;border-radius:22px 4px 4px 22px
+ background:#F6F2E9!important;color:#23312E!important;box-shadow:none!important;border-radius:22px 4px 4px 22px
 }
-.main-sidebar .nav-link.active .nav-icon,.app-sidebar .nav-link.active .nav-icon{color:#846315!important}
+.main-sidebar .nav-link.active .nav-icon,.app-sidebar .nav-link.active .nav-icon{color:#8D603C!important}
 .main-header.navbar,.app-header.navbar,.main-footer {
  background:var(--hms-surface)!important;color:var(--hms-ink)!important;border-color:var(--hms-border)!important
 }
 .content-header h1,[data-bs-theme="dark"] .content-header h1{color:var(--hms-ink)}
 .card {background:var(--hms-surface);border-color:var(--hms-border);border-radius:14px;box-shadow:0 6px 20px rgba(35,49,46,.07)}
 .card-header {background:var(--hms-surface-soft);color:var(--hms-ink)}
-.btn-primary:not(:disabled):not(.disabled) {background:#D4A62A!important;border-color:#D4A62A!important;color:#23312E!important;border-radius:10px}
-.btn-primary:hover:not(:disabled):not(.disabled) {background:#C3921C!important;border-color:#C3921C!important;color:#23312E!important}
+.btn-primary:not(:disabled):not(.disabled) {background:#8D603C!important;border-color:#8D603C!important;color:#FFFFFF!important;border-radius:10px}
+.btn-primary:hover:not(:disabled):not(.disabled) {background:#754C2F!important;border-color:#754C2F!important;color:#FFFFFF!important}
 .table thead th {background:var(--hms-surface-soft);color:var(--hms-muted);border-color:var(--hms-border)}
 .form-control,.form-select,.select2-container--default .select2-selection--single,.select2-container--default .select2-selection--multiple {
  border-radius:10px;border-color:var(--hms-border)
@@ -177,5 +177,5 @@ body,.content-wrapper,[data-bs-theme="dark"] body,[data-bs-theme="dark"] .conten
  background:var(--hms-surface-soft);color:var(--hms-ink);border-color:var(--hms-border)
 }
 [data-bs-theme="dark"] .table a {color:#B4D7CA}
-.btn:focus-visible,.form-control:focus-visible,.form-select:focus-visible,.nav-link:focus-visible {outline:2px solid #A98023;outline-offset:2px}
+.btn:focus-visible,.form-control:focus-visible,.form-select:focus-visible,.nav-link:focus-visible {outline:2px solid #8D603C;outline-offset:2px}
 }

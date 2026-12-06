@@ -8,9 +8,9 @@ test('premium palette loads after the legacy visual overrides and is screen-only
   assert.ok(css.includes('@media screen {'))
   for(const selector of ['.neo-sidebar','.neo-header','.neo-workspace','.screen-launchpad','.hotel-auth-page','.mode-dark','.hs-selling-workspace','.quote-v2'])assert.ok(css.includes(selector))
 })
-test('gold action text has WCAG AA contrast',()=>{
+test('bronze action text has WCAG AA contrast',()=>{
   const lum=hex=>{const a=hex.match(/../g).map(x=>parseInt(x,16)/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4);return .2126*a[0]+.7152*a[1]+.0722*a[2]}
-  for(const bg of ['D4A62A','C3921C'])assert.ok((lum(bg)+.05)/(lum('23312E')+.05)>=4.5)
+  for(const bg of ['8D603C','754C2F'])assert.ok((lum('FFFFFF')+.05)/(lum(bg)+.05)>=4.5)
 })
 
 test('operational refinements preserve screen scope and expose finance load action',()=>{
@@ -28,7 +28,13 @@ test('legacy dark mode receives an equally specific final token override',()=>{
 })
 test('reference palette foreground/background pairs meet normal text contrast',()=>{
   const lum=hex=>{const c=hex.match(/../g).map(x=>parseInt(x,16)/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2]}
-  for(const [fg,bg] of [['23312E','EAF1F1'],['526662','FFFFFF'],['F4FAF8','36514B'],['E8C76B','36514B'],['EFF6F4','233737'],['C6D7D2','2A4140'],['FFE6A0','4B6660'],['846315','EAF1F1']]){
+  for(const [fg,bg] of [['23312E','F6F2E9'],['665F56','FFFCF7'],['786D60','F6F2E9'],['F4FAF8','36514B'],['DCC1A5','36514B'],['EFF6F4','233737'],['C6D7D2','2A4140'],['FFE6D0','4B6660'],['8D603C','F6F2E9'],['E0B58E','233737']]){
     const a=lum(fg),b=lum(bg);assert.ok((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5,fg+' on '+bg)
   }
+})
+
+test('approved warm hospitality tokens and Inter quotation typography are present',()=>{
+ for(const token of ['--hotel-nav:#36514B','--hotel-canvas:#F6F2E9','--hotel-panel:#FFFCF7','--hotel-gold:#8D603C','--hotel-gold-ink:#FFFFFF','--hotel-line:#E5DCD0'])assert.ok(css.includes(token),token)
+ const quotes=readFileSync(new URL('../../quotation-option-one.css',import.meta.url),'utf8')
+ assert.ok(!quotes.includes('font-family:Georgia'))
 })
