@@ -1,5 +1,6 @@
 import os
 import random
+import uuid
 import re
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -18,7 +19,7 @@ from apps.inventory.models import (
     Category, InventoryBalance, Item, ReorderRule, StockAdjustment,
     StockAdjustmentItem, StockCount, StockIssue, StockIssueItem,
     StoreLocation, StoreRequisition, StoreRequisitionItem,
-    StoreReturn, StoreReturnItem, UnitOfMeasure,
+    StoreReturn, StoreReturnItem, UnitOfMeasure, StockLedger,
 )
 from apps.organization.models import Hotel
 from apps.procurement.models import (
@@ -30,7 +31,7 @@ from apps.sales.models import Sale, SaleItem
 from apps.vendors.models import Supplier
 from core.constants.choices import (
     CashFlowType, GoodsInspectionStatus, ItemBusinessType, POStatus, PRStatus,
-    ProcurementSource, RequisitionType, StoreRequisitionStatus,
+    ProcurementSource, RequisitionType, StoreRequisitionStatus, LedgerReferenceType,
 )
 
 
@@ -62,8 +63,8 @@ class Command(BaseCommand):
             self.stdout.write("Historical seed skipped: this is not a Vercel production deployment.")
             return
         days = options["days"]
-        if not 28 <= days <= 366:
-            raise CommandError("--days must be between 28 and 366.")
+        if not 21 <= days <= 366:
+            raise CommandError("--days must be between 21 and 366.")
 
         hotel = self._hotel(options.get("hotel"))
         branch = self._branch(hotel, options.get("branch"))
@@ -138,11 +139,19 @@ class Command(BaseCommand):
                     "business_type": ItemBusinessType.RESALE_REVENUE,
                 },
             )
-            InventoryBalance.objects.get_or_create(
-                item=item,
-                store=store,
-                defaults={"quantity_in_stock": Decimal("5000.00"), "reorder_level": Decimal("50.00")},
+            opening_qty = Decimal("500.00")
+            acquisition_cost = (Decimal(price) * Decimal("0.62")).quantize(Decimal("0.0001"))
+            balance, created = InventoryBalance.objects.get_or_create(
+                item=item, store=store,
+                defaults={"quantity_in_stock": opening_qty, "weighted_average_cost": acquisition_cost,
+                          "reorder_level": Decimal("50.00")},
             )
+            if created:
+                StockLedger.objects.create(item=item, store=store, quantity_in=opening_qty,
+                    reference_type=LedgerReferenceType.STOCK_ADJUSTMENT, reference_id=uuid.uuid4(),
+                    business_date=start_date, unit_cost_snapshot=acquisition_cost,
+                    total_cost_snapshot=(opening_qty*acquisition_cost).quantize(Decimal("0.0001")), wac_before=Decimal("0.0000"),
+                    wac_after=acquisition_cost, note="DEMO: simulated opening inventory.", created_by=admin)
             items.append(item)
             prices[item.pk] = Decimal(price)
 
@@ -299,7 +308,7 @@ class Command(BaseCommand):
             suppliers.append(supplier)
 
         for index in range(15):
-            event_date = start_date + timedelta(days=min(days - 1, 2 + index * max(1, days // 16)))
+            event_date = start_date + timedelta(days=min(days - 4, 2 + index * max(1, days // 16)))
             item = items[index % len(items)]
             supplier = suppliers[index % len(suppliers)]
             quantity = Decimal(20 + (index % 5) * 5)

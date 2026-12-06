@@ -154,22 +154,7 @@ class Command(BaseCommand):
         if options["skip_backup"] and not options["allow_non_production"]:
             raise CommandError("--skip-backup is permitted only for non-production rehearsal/tests.")
 
-        if is_production:
-            if options["backup"] and options["external_backup_confirmed"]:
-                raise CommandError("Choose either --backup or --external-backup-confirmed, not both.")
-            if options["backup"]:
-                self._create_backup(Path(options["backup"]))
-            elif not options["external_backup_confirmed"]:
-                raise CommandError(
-                    "Production reseed requires either --backup PATH or "
-                    "--external-backup-confirmed after creating a provider snapshot."
-                )
-        elif not options["skip_backup"]:
-            if not options["backup"]:
-                raise CommandError(
-                    "Provide --backup PATH, or use --skip-backup with --allow-non-production."
-                )
-            self._create_backup(Path(options["backup"]))
+        self._prepare_backup(is_production, options)
 
         account_snapshot = self._snapshot_accounts(accounts)
         employee_snapshot = self._snapshot_employees()
@@ -205,6 +190,7 @@ class Command(BaseCommand):
                 expected_hotel_name=hotel_name,
                 seeded=seeded,
             )
+            self._after_verified_baseline(seeded, options)
             if once_key:
                 AuditLog.objects.create(
                     actor=seeded["created_by"],
@@ -227,6 +213,29 @@ class Command(BaseCommand):
                 f"and {len(seeded['catalogue'])} supplier price quotations."
             )
         )
+
+    def _prepare_backup(self, is_production, options):
+        if is_production:
+            if options["backup"] and options["external_backup_confirmed"]:
+                raise CommandError("Choose either --backup or --external-backup-confirmed, not both.")
+            if options["backup"]:
+                self._create_backup(Path(options["backup"]))
+            elif not options["external_backup_confirmed"]:
+                raise CommandError(
+                    "Production reseed requires either --backup PATH or "
+                    "--external-backup-confirmed after creating a provider snapshot."
+                )
+        elif not options["skip_backup"]:
+            if not options["backup"]:
+                raise CommandError(
+                    "Provide --backup PATH, or use --skip-backup with --allow-non-production."
+                )
+            self._create_backup(Path(options["backup"]))
+
+
+    def _after_verified_baseline(self, seeded, options):
+        """Optional extension executed inside the same reset transaction."""
+        pass
 
     def _write_dry_run_summary(self, accounts, counts, hotel_name, once_key):
         database = connection.settings_dict
