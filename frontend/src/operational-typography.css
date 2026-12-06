@@ -1,0 +1,449 @@
+/* Readable operational typography, final screen-only layer.
+ * Original print and document geometry remains in the established document CSS.
+ * Keep icons and monospace references separate from normal text.
+ */
+@media screen {
+.application-root.screen-app {
+  --erp-type-caption:12px;
+  --erp-type-label:13px;
+  --erp-type-body:14px;
+  --erp-type-heading:18px;
+  --erp-type-title:26px;
+}
+.screen-app.screen-app :where(.enterprise-workspace, .list-view, .access-page) [style*="text-transform: uppercase"][style*="font-weight: 800"] { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-kpi-copy > small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-table-head > span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-name-cell small,
+.screen-app.screen-app .supplier-table-secondary { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-drawer-title-wrap small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-field-slot > span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-field-warning { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-mini-stat span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-items-head span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .sidebar-brand-subtitle { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .sidebar-nav-heading { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .header-clock small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .header-role-chip,
+.screen-app.screen-app .header-live-state { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .dashboard-week-copy small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .dashboard-week-tags span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .reports-overview-card small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-sidebar .sidebar-brand-subtitle { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-property-label { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-property-value { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-branch-option { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-sidebar .sidebar-nav-heading { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-sidebar .tafiti-sidebar-nav-item { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-module-switch { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-sidebar-user-name { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-sidebar-user-role { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-header-page-context strong { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-header-page-context > span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-header-clock small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-header-clock strong { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-header-actions .header-role-chip,
+.screen-app.screen-app .tafiti-header-actions .header-live-state { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-notification-badge { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-header-user-copy > span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-header-user-copy > small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-notification-title > span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-notification-row-title > span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-notification-message { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-notification-time { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-notification-footer button { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-notification-state strong { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-notification-state p { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-notification-state button { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-dashboard .dashboard-week-copy small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-dashboard .dashboard-week-summary > p { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-dashboard .dashboard-week-tags span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-dashboard .dashboard-task-label { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-dashboard .dashboard-task-hint { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .dashboard-summary-item span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .dashboard-summary-item strong { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-dashboard .dashboard-panel-header h3,
+.screen-app.screen-app .dashboard-rail-heading h3 { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-dashboard .dashboard-panel-header span,
+.screen-app.screen-app .dashboard-rail-heading span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-dashboard .dashboard-link-button,
+.screen-app.screen-app .dashboard-rail-action { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-dashboard .dashboard-activity-copy strong { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-dashboard .dashboard-activity-copy span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-dashboard .dashboard-activity-date { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-dashboard .dashboard-empty strong { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-dashboard .dashboard-empty small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .dashboard-rail-card > p { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .dashboard-performance-ring strong { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .dashboard-performance-item small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-dashboard .dashboard-context-row > span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-dashboard .dashboard-context-row strong { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-app-content,
+.screen-app.screen-app .app-content { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .app-content h3 { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .app-content p,
+.screen-app.screen-app .enterprise-workspace > header p,
+.screen-app.screen-app .role-dashboard-header p,
+.screen-app.screen-app .dashboard-screen > div:first-child p,
+.screen-app.screen-app .list-toolbar p,
+.screen-app.screen-app .access-header p,
+.screen-app.screen-app .workflow-hub-header p { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .app-content :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .workflow-path-header strong { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .workflow-path-header span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .workflow-path-number { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .workflow-path-actor { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .workflow-path-label { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .workflow-path-description { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .finance-workarea-label { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .finance-workbench > div[style*="flex-wrap: wrap"] > button,
+.screen-app.screen-app .procurement-queue-tab,
+.screen-app.screen-app .receiving-view-tabs button,
+.screen-app.screen-app .approval-section-tabs button,
+.screen-app.screen-app .inventory-nav-button { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .inventory-form-field > span,
+.screen-app.screen-app .inventory-filter-field > span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .inventory-form-hint,
+.screen-app.screen-app .inventory-form-rule { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .inventory-info-box { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .finance-table-head,
+.screen-app.screen-app .procurement-table-head,
+.screen-app.screen-app .storekeeper-queue-head,
+.screen-app.screen-app .requester-list-head,
+.screen-app.screen-app .requester-items-head,
+.screen-app.screen-app .storekeeper-items-head,
+.screen-app.screen-app .hod-items-head,
+.screen-app.screen-app .receiving-ready-header,
+.screen-app.screen-app .supplier-items-head { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .finance-table-row,
+.screen-app.screen-app .procurement-record-row,
+.screen-app.screen-app .storekeeper-queue-row,
+.screen-app.screen-app .requester-list-row,
+.screen-app.screen-app .receiving-line-grid,
+.screen-app.screen-app .lpo-prep-row,
+.screen-app.screen-app .supplier-items-row { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .inventory-nav-group-copy strong { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .inventory-nav-group-copy span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .inventory-refresh-button,
+.screen-app.screen-app .inventory-clear-filters { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .requester-section-heading h2,
+.screen-app.screen-app .requester-item-entry-heading h2 { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .requester-section-heading p,
+.screen-app.screen-app .requester-item-entry-heading p { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .requester-editor-actions button { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-kpi-copy > span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-kpi-copy > small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-table-head > span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-table-primary { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-table-secondary,
+.screen-app.screen-app .supplier-mono-cell { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-status { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-table-footer { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-drawer-title-wrap h2 { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-drawer-title-wrap small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-drawer-tabs button { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-field-slot > span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-field-slot > strong { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .list-actions button { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .table-command-bar button { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .data-head button { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .data-cell { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .list-footer { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .reports-overview-card small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .reports-overview-card strong { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .reports-index-header > div { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .report-view-screen button[class*="hover-surface2"] { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .access-primary { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .access-tabs button { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .access-table-head { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .access-person b { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .access-person small,
+.screen-app.screen-app .access-table-row .muted { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .access-role,
+.screen-app.screen-app .access-status { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .access-field span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .route-hotel-profile .hover-edit,
+.screen-app.screen-app .route-hotel-profile .hover-accent,
+.screen-app.screen-app .route-hotel-profile .hover-surface2 { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .workflow-hub-kicker { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .workflow-step-count { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .workflow-step-label { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .workflow-step-description { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .form-helper-card { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .form-footer button { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .record-detail-drawer > header > span:nth-child(2) > span:first-child { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .record-detail-drawer > header > span:nth-child(2) > span:last-child { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .command-section-title { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .command-result { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .command-footer { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .confirm-title { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .confirm-message { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .confirm-actions button { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .feedback-title { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .feedback-message { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .feedback-details > div { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .feedback-action { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .detail-view-screen > button:first-child { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .detail-view-screen .hover-bright,
+.screen-app.screen-app .detail-view-screen .hover-surface2,
+.screen-app.screen-app .detail-view-screen .hover-reject { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .inventory-status-badge { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-settings-pagehead p { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-settings-page-actions select,
+.screen-app.screen-app .company-settings-new { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-settings-nav-title { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-settings-nav > button { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-settings-nav-meta { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-settings-section-heading strong { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-settings-section-heading span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-settings-label { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-settings-hint { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-settings-field input:not([type="checkbox"]):not([type="color"]),
+.screen-app.screen-app .company-settings-field select,
+.screen-app.screen-app .company-settings-page-actions select { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-logo-drop-copy strong { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-logo-drop-copy small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-color-control small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-regenerate-button,
+.screen-app.screen-app .company-settings-savebar button,
+.screen-app.screen-app .company-settings-state button { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-theme-toggle,
+.screen-app.screen-app .company-active-toggle { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-active-toggle strong { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-active-toggle small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-settings-savebar > div { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-settings-error { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-settings-state strong { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-settings-state span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-sidebar .sidebar-nav-heading { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-property-label { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-module-switch { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-sidebar-user-role { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-header-page-context > span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-header-clock small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-header-actions .header-role-chip,
+.screen-app.screen-app .tafiti-header-actions .header-live-state { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-header-user-copy > span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-header-user-copy > small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .workflow-path-header span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .workflow-path-actor { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .workflow-path-description { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .finance-table-head,
+.screen-app.screen-app .procurement-table-head,
+.screen-app.screen-app .storekeeper-queue-head,
+.screen-app.screen-app .requester-list-head,
+.screen-app.screen-app .requester-items-head,
+.screen-app.screen-app .storekeeper-items-head,
+.screen-app.screen-app .hod-items-head,
+.screen-app.screen-app .receiving-ready-header,
+.screen-app.screen-app .supplier-items-head,
+.screen-app.screen-app .supplier-table-head > span,
+.screen-app.screen-app .data-head button,
+.screen-app.screen-app .access-table-head,
+.screen-app.screen-app .reports-index-header > div { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .finance-workarea-label,
+.screen-app.screen-app .inventory-form-field > span,
+.screen-app.screen-app .inventory-filter-field > span,
+.screen-app.screen-app .access-field span,
+.screen-app.screen-app .supplier-field-slot > span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .inventory-form-hint,
+.screen-app.screen-app .inventory-form-rule,
+.screen-app.screen-app .requester-section-heading p,
+.screen-app.screen-app .requester-item-entry-heading p,
+.screen-app.screen-app .workflow-step-description,
+.screen-app.screen-app .supplier-kpi-copy > small,
+.screen-app.screen-app .supplier-drawer-title-wrap small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-kpi-copy > span,
+.screen-app.screen-app .supplier-status,
+.screen-app.screen-app .access-role,
+.screen-app.screen-app .access-status,
+.screen-app.screen-app .list-footer,
+.screen-app.screen-app .supplier-table-footer { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .access-person small,
+.screen-app.screen-app .access-table-row .muted { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .command-section-title,
+.screen-app.screen-app .command-footer,
+.screen-app.screen-app .record-detail-drawer > header > span:nth-child(2) > span:first-child { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-settings-nav-title { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-settings-nav-meta { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-settings-section-heading span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-settings-hint { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-logo-drop-copy small,
+.screen-app.screen-app .company-color-control small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-theme-toggle,
+.screen-app.screen-app .company-active-toggle { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-active-toggle small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .company-settings-savebar > div { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-dashboard .dashboard-week-copy small,
+.screen-app.screen-app .tafiti-dashboard .dashboard-panel-header span,
+.screen-app.screen-app .dashboard-rail-heading span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-dashboard .dashboard-week-summary > p,
+.screen-app.screen-app .dashboard-rail-card > p { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-dashboard .dashboard-task-hint { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .dashboard-summary-item span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-dashboard .dashboard-activity-copy span,
+.screen-app.screen-app .tafiti-dashboard .dashboard-activity-date { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-dashboard .dashboard-context-row > span,
+.screen-app.screen-app .tafiti-dashboard .dashboard-context-row strong { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .dashboard-attention-status strong { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .dashboard-performance-item small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .sidebar-brand-subtitle { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .sidebar-nav-heading { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-school-context-chip { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-header-user-copy small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app thead th { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .dashboard-task-label { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .dashboard-task-hint { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .reference-panel-heading button { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .neo-brand-copy small { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .neo-nav-heading { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .neo-fiscal-chip { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .neo-profile-trigger small { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app[data-ui-version="hotel-inventory-control-v1"] .neo-workspace :is(
+  .mc-section-path,.ds-eyebrow,.neo-dashboard-eyebrow,.workbench-eyebrow,.role-dashboard-eyebrow
+) { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app[data-ui-version="hotel-inventory-control-v1"] .neo-dashboard-live { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app[data-ui-version="hotel-inventory-control-v1"] .neo-metric-copy small { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app[data-ui-version="hotel-inventory-control-v1"] .neo-metric-copy em { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app[data-ui-version="hotel-inventory-control-v1"] .neo-card-head p { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app[data-ui-version="hotel-inventory-control-v1"] .neo-card-head>button { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app[data-ui-version="hotel-inventory-control-v1"] :is(.neo-dashboard-empty small,.neo-activity-copy small,.neo-quick-card small) { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app[data-ui-version="hotel-inventory-control-v1"] .neo-workspace :is(
+  table thead th,.mc-dense-table thead th,.mc-simple-table thead th,.data-head
+) { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app[data-ui-version="hotel-inventory-control-v1"] .neo-workspace :is(
+  .mc-status,.ds-status,.status-chip,.badge,.status-pill
+) { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app[data-ui-version="hotel-inventory-control-v1"] .neo-workspace :is(
+  .mc-table-footer,.table-pagination,.pagination,.enterprise-pagination
+) { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .neo-brand-copy small { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .neo-context-copy small { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .neo-nav-heading { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .neo-sidebar-user-copy small { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .neo-breadcrumb { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .neo-search kbd { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .neo-sync-state,
+.application-root.screen-app.screen-app .neo-property-chip { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .neo-profile-trigger small { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app :is(
+  .neo-dashboard-eyebrow,
+  .soh-eyebrow,
+  .ds-eyebrow,
+  .workbench-hero-label,
+  .supplier-management-header small
+) { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .workbench-metric-copy small { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app :is(.neo-metric-copy em, .soh-kpi small, .supplier-kpi-card p, .access-stat em) { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .neo-card-head > div > span,
+.application-root.screen-app.screen-app .neo-quick-card > header > span { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .neo-activity-copy small,
+.application-root.screen-app.screen-app .neo-activity-meta em,
+.application-root.screen-app.screen-app .neo-activity-meta time { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .neo-welcome-card > span small,
+.application-root.screen-app.screen-app .neo-welcome-card > span em,
+.application-root.screen-app.screen-app .neo-scope-list small { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .neo-quick-card small { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .neo-workspace thead th,
+.application-root.screen-app.screen-app :is(.data-head, .access-table-head) { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .neo-workspace tbody td small { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .access-person small,
+.application-root.screen-app.screen-app .access-table-row .muted,
+.application-root.screen-app.screen-app .access-table-row code { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .access-status { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app :is(.workflow-step-description, .workflow-path-description, .workflow-path-actor) { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .tafiti-report-center-meta { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .tafiti-report-link-copy small,
+.application-root.screen-app.screen-app .tafiti-report-link-open { font-size: 12px !important; line-height: 1.4 !important; }
+.application-root.screen-app.screen-app .command-result small,
+.application-root.screen-app.screen-app .neo-notification-item small,
+.application-root.screen-app.screen-app .neo-notification-item time { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .sidebar-brand-subtitle,
+.screen-app.screen-app .tafiti-property-label,
+.screen-app.screen-app .tafiti-sidebar-user-role { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .sidebar-nav-heading { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .header-live-state,
+.screen-app.screen-app .header-role-chip { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .tafiti-header-user-copy small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .ui-eyebrow,
+.screen-app.screen-app .reports-page-eyebrow,
+.screen-app.screen-app .hod-page-eyebrow { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .dashboard-task-label { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .hod-kpi-card small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .reports-summary-bar span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .reports-area-tabs button { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .reports-area-tabs button span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .reports-result-count { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .report-catalog-area { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .report-catalog-control { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .report-catalog-meta span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .report-catalog-meta strong { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .report-catalog-open { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .sidebar-brand-subtitle { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .sidebar-nav-heading { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .global-search-trigger kbd { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .workbench-hero > div > div:first-child { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .data-head button { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .access-table-head { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .supplier-table-head,
+.screen-app.screen-app .supplier-quote-table-head,
+.screen-app.screen-app .hod-items-head,
+.screen-app.screen-app .storekeeper-items-head,
+.screen-app.screen-app .storekeeper-queue-head,
+.screen-app.screen-app .requester-items-head,
+.screen-app.screen-app .requester-list-head,
+.screen-app.screen-app .receiving-ready-header,
+.screen-app.screen-app .receiving-line-grid:first-child { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .sidebar-nav-heading { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .inventory-nav-group-copy > small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .inventory-status-badge { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .inventory-filter-field > span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .finance-table-title span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .procurement-table-head,
+.screen-app.screen-app .finance-table-head { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .lpo-approval-track-label { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .lpo-approval-copy strong { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .lpo-approval-copy small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .finance-kpi-card small { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .requester-progress > span { font-size: 12px !important; line-height: 1.4 !important; }
+.screen-app.screen-app .requester-progress i { font-size: 12px !important; line-height: 1.4 !important; }
+/* Explicit shared semantic hierarchy wins over the legacy density rules. */
+.application-root.screen-app .neo-workspace :is(.ds-workspace,.enterprise-workspace,.role-workspace-page,.finance-workbench,.reports-page,.article-master-screen,.catalogue-page,.store-inventory-page,.soh-workspace,.access-page,.workflow-hub) {font-family:Inter,system-ui,sans-serif;font-size:var(--erp-type-body);line-height:1.5}
+.application-root.screen-app .neo-workspace :is(.ds-hero h1,.erp-page-heading h1,.hod-page-header h1) {font-size:clamp(23px,2vw,28px)!important;font-weight:650!important;line-height:1.25!important;letter-spacing:-.025em!important}
+.application-root.screen-app .neo-workspace :is(.ds-hero p,.erp-page-heading p,.hod-page-header p,.ds-section-head span,.ds-detail-head p) {font-size:13px!important;line-height:1.5!important;color:var(--text-muted)!important}
+.application-root.screen-app .neo-workspace :is(.ds-eyebrow,.erp-page-eyebrow,.ds-read span,.ds-form-grid label,.hod-field-label) {font-size:12px!important;line-height:1.45!important;font-weight:600!important;letter-spacing:.035em!important}
+.application-root.screen-app .neo-workspace :is(.ds-section-head h2,.ds-detail-head h2,.ds-card h3,.hod-list-heading strong) {font-size:18px!important;line-height:1.35!important;font-weight:650!important}
+.application-root.screen-app .neo-workspace :is(.ds-table td,.ds-table td strong,.ds-read strong,.ds-request-row strong,.ds-form-grid textarea,.ds-form-grid select,.ds-add-line select,.ds-add-line input,.ds-table input) {font-size:14px!important;line-height:1.5!important}
+.application-root.screen-app .neo-workspace :is(.ds-table th,.ds-btn,.ds-tabs button,.ds-sticky-action span,.ds-approval-actions input,.ds-empty,.ds-alert,.ds-request-row span,.ds-request-row small,.ds-status,.ds-read strong,.ds-table td small) {font-size:13px!important;line-height:1.45!important}
+.application-root.screen-app .neo-workspace :is(.ds-table th,.ds-btn,.ds-request-row strong,.ds-read strong) {font-weight:600!important}
+.application-root.screen-app .neo-workspace :is(.ds-form-grid textarea,.ds-form-grid select,.ds-add-line select,.ds-add-line input,.ds-table input,.ds-btn) {min-height:42px!important;box-sizing:border-box}
+.application-root.screen-app .neo-workspace :is(.ds-request-row,.hod-request-row) {min-height:76px!important;height:auto!important;padding:13px 16px!important;align-items:center}
+.application-root.screen-app .neo-workspace .ds-request-row {grid-template-columns:minmax(0,1fr) minmax(76px,auto)!important;gap:12px!important}
+.application-root.screen-app .neo-workspace .ds-request-row > div {min-width:0}
+.application-root.screen-app .neo-workspace :is(.ds-request-row span,.ds-request-row small,.ds-status) {white-space:normal!important;overflow-wrap:anywhere;line-height:1.45!important}
+.application-root.screen-app .neo-workspace .ds-request-row small {max-width:160px;text-align:right}
+.application-root.screen-app .neo-workspace .ds-table :is(th,td) {padding:11px 13px!important}
+.application-root.screen-app .neo-workspace .ds-form-grid {gap:16px!important;padding:20px!important}
+.application-root.screen-app .neo-workspace .ds-read {min-height:68px!important;padding:12px!important}
+.application-root.screen-app .neo-workspace .ds-detail-head {padding:20px!important}
+.application-root.screen-app .neo-workspace .ds-detail > .ds-btn {align-self:flex-start;margin:0 20px 12px!important}
+.application-root.screen-app .neo-workspace .ds-add-line {margin:14px 16px!important;padding:12px!important;gap:10px!important}
+.application-root.screen-app .neo-workspace .ds-sticky-action {padding:14px 16px!important;gap:12px!important;flex-wrap:wrap}
+.application-root.screen-app .neo-workspace .ds-master-detail {grid-template-columns:minmax(270px,.85fr) minmax(0,1.65fr)!important;align-items:start!important;min-width:0}
+.application-root.screen-app .neo-workspace .ds-master-detail > * {min-width:0}
+.application-root.screen-app .neo-workspace .ds-register {overflow-y:auto;min-width:0}
+.application-root.screen-app .neo-workspace .ds-table-scroll {overflow-x:auto;min-width:0;max-width:100%}
+.application-root.screen-app .neo-workspace .ds-request-row.active {border-left-color:#36514b!important}
+.application-root.screen-app .neo-nav-item {font-size:14px!important;line-height:1.45!important;min-height:40px!important}
+.application-root.screen-app .neo-profile-trigger strong {font-size:13px!important;line-height:1.4!important}
+.application-root.screen-app .neo-profile-trigger small {font-size:12px!important;line-height:1.4!important}
+@media(max-width:900px){
+ .application-root.screen-app .neo-workspace .ds-master-detail {grid-template-columns:minmax(0,1fr)!important}
+ .application-root.screen-app .neo-workspace .ds-register {max-height:420px}
+}
+@media(max-width:600px){
+ .application-root.screen-app .neo-workspace .ds-form-grid {grid-template-columns:1fr!important;padding:14px!important}
+ .application-root.screen-app .neo-workspace .ds-add-line {grid-template-columns:1fr!important;margin:12px!important}
+ .application-root.screen-app .neo-workspace :is(.ds-form-grid textarea,.ds-form-grid select,.ds-add-line input,.ds-add-line select,.ds-table input) {font-size:16px!important}
+ .application-root.screen-app .neo-workspace .ds-request-row small {max-width:105px}
+}
+}

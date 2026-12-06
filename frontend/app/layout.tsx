@@ -54,6 +54,8 @@ import '../src/enterprise-refinement.css'
 import '../src/hotel-slate-gold.css'
 import '../src/security-centre.css'
 import '../src/supplier-directory-premium.css'
+/* Final screen-only readability layer; document printing remains separate. */
+import '../src/operational-typography.css'
 
 export const metadata: Metadata = {
   title: 'Hotel ERP',
