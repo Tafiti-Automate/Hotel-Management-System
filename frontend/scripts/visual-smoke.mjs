@@ -94,7 +94,7 @@ try {
      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(payload)})
     })
     await page.goto(base)
-    const launchpad=page.locator('.neo-module-card').filter({hasText:'Hotel Operations'})
+    const launchpad=page.locator('.neo-module-card').filter({hasText:'Business Operations'})
     await launchpad.waitFor()
     await launchpad.click()
     await page.locator('.neo-workspace').waitFor()
