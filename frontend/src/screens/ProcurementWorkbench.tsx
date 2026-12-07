@@ -286,7 +286,7 @@ export default function ProcurementWorkbench() {
     success: string,
     nextForm?: Row | ((result: unknown) => Row),
   ) => {
-    if(operationRunning.current)return
+    if(operationRunning.current)return false
     operationRunning.current=true
     setBusy(true)
     setMessage('')
@@ -642,7 +642,7 @@ function ReceivingClerkWorkspace({ data, names, busy, run, onRefresh }: {
   data: Datasets
   names: Record<string, Map<string, string>>
   busy: boolean
-  run: (operation: () => Promise<unknown>, success: string, nextForm?: Row | ((result: unknown) => Row)) => Promise<void>
+  run: (operation: () => Promise<unknown>, success: string, nextForm?: Row | ((result: unknown) => Row)) => Promise<boolean>
   onRefresh: () => Promise<void>
 }) {
   const app = useApp()

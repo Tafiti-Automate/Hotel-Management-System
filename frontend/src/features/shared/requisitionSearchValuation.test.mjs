@@ -14,7 +14,9 @@ test('outlet request has searchable source and assigned cost center', () => {
 test('Stock on Hand shows cumulative issued and transferred not mislabelled reservations', () => {
   const src = read('../../screens/StockOnHand.tsx')
   assert.match(src, /Issued \/ transferred/)
-  assert.match(src, /Reserved \(pending allocation\)/)
+  assert.match(src, /Reserved for approved requests/)
+  assert.match(src, /Physical stock on hand/)
+  assert.match(src, /Available for new requests/)
   assert.match(src, /received GRN/)
   assert.match(src, /Open GRN posting/)
 })
