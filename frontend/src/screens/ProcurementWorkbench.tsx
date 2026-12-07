@@ -295,6 +295,7 @@ export default function ProcurementWorkbench() {
       await Promise.all([load(), Promise.resolve(app.refreshData())])
       setForm(typeof nextForm === 'function' ? nextForm(result) : nextForm || {})
       app.showToast(success)
+      return true
     } catch (error) {
       const detail = errorMessage(error)
       setMessage(detail)
@@ -304,6 +305,7 @@ export default function ProcurementWorkbench() {
           ? 'Permission required'
           : 'Action could not be completed'
       app.showWorkflowAlert(alertTitle, detail)
+      return false
     } finally {
       operationRunning.current=false
       setBusy(false)
@@ -1150,7 +1152,7 @@ function QuickAllocationReview({ requisition, lines, supplierItems, names, busy,
     <div style={{ padding: 12, display: 'flex', gap: 9, justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
       <span style={{ fontSize: 11, color: valid ? 'var(--text-muted)' : 'var(--warn)' }}>{valid ? `${active.length} article(s) ready for review` : 'Complete supplier offers, quantities and required reduction reasons.'}</span>
       <div style={{ display: 'flex', gap: 8 }}>
-        <Action tone="good" disabled={busy || !valid} onClick={() => run(
+        <Action tone="good" disabled={busy || !valid} onClick={async () => { const saved = await run(
           () => runBackendAction('requisitions', id(requisition.id), 'review-and-allocate', {
             lines: entries.map(({line, choice}) => ({
               line_id: id(line.id), approved_quantity: choice?.approved,
@@ -1161,7 +1163,7 @@ function QuickAllocationReview({ requisition, lines, supplierItems, names, busy,
           }),
           'All article quantities and supplier allocations saved',
           { requisition: id(requisition.id) },
-        )}>Save all decisions</Action>
+        ); if(saved) onContinueToLpo(id(requisition.id)) }}>Save & prepare LPO</Action>
         {allAllocated && !dirty && <Action tone="good" disabled={busy} onClick={() => onContinueToLpo(id(requisition.id))}>Prepare LPO</Action>}
       </div>
     </div>

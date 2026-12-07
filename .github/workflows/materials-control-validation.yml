@@ -6,6 +6,7 @@ on:
       - 'back$front'
       - 'release/demo-month-reset'
       - 'feature/pos-bill-preview-20261205'
+      - 'feature/client-acceptance-20261207'
   workflow_dispatch:
 
 jobs:

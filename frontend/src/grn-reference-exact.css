@@ -93,11 +93,11 @@
   position: absolute;
   right: 1mm;
   bottom: 3.5mm;
-  width: 30%;
+  width: 38%;
   margin: 0;
   border: .26mm solid #222;
   display: grid;
-  grid-template-rows: repeat(5, minmax(4.3mm, auto));
+  grid-auto-rows: minmax(4.3mm, auto);
   font-size: 8.2pt;
   line-height: 1.05;
 }

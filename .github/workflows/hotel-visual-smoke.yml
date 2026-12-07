@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - 'feature/pos-bill-preview-20261205'
+      - 'feature/client-acceptance-20261207'
     paths:
       - 'frontend/**'
       - '.github/workflows/hotel-visual-smoke.yml'
