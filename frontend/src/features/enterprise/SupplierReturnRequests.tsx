@@ -38,7 +38,7 @@ export default function SupplierReturnReporter() {
   const clerk = app.user.role.toLowerCase() === 'receiving clerk'
   const source = clerk ? 'receiving_rejection' : 'stock_on_hand'
   const { data, loading, error, reload } = useBackendRows([
-    'grns', 'grn-items', 'purchase-orders', 'supplier-return-requests',
+    'grns', 'grn-items', 'supplier-return-requests',
   ])
   const { run, busy, failure } = useReturnActions(reload)
   const [grnId, setGrnId] = useState('')
@@ -48,17 +48,16 @@ export default function SupplierReturnReporter() {
   const [evidence, setEvidence] = useState('')
   const grns = (data.grns || []).filter(r => clerk || str(r.status) === 'posted')
   const selectedGrn = grns.find(r => str(r.id) === grnId)
-  const order = (data['purchase-orders'] || []).find(r => str(r.id) === str(selectedGrn?.purchase_order))
   const eligibleLines = (data['grn-items'] || []).filter(r =>
     str(r.goods_receipt) === grnId &&
-    (clerk ? Number(r.rejected_quantity || 0) > 0 : r.inventory_changes_applied === true)
+    Boolean(str(r.store)) && (clerk ? Number(r.rejected_quantity || 0) > 0 : r.inventory_changes_applied === true && Number(r.accepted_quantity)>0)
   )
   const selectedLine = eligibleLines.find(r => str(r.id) === lineId)
   const validQuantity = quantityPattern.test(quantity.trim()) && Number(quantity) > 0
   const report = async () => {
-    if (!selectedGrn || !order?.store || !selectedLine || !validQuantity || !reason.trim()) return
+    if (!selectedGrn || !selectedLine?.store || !validQuantity || !reason.trim()) return
     const saved = await run(() => createBackendRecord('supplier-return-requests', {
-      goods_receipt: grnId, goods_receipt_item: lineId, store: order.store,
+      goods_receipt: grnId, goods_receipt_item: lineId, store: selectedLine.store,
       source, quantity: quantity.trim(), reason: reason.trim(), evidence_note: evidence.trim(),
     }), 'Supplier return report sent to Cost Controller')
     if (saved) { setGrnId(''); setLineId(''); setQuantity(''); setReason(''); setEvidence('') }
@@ -81,7 +80,7 @@ export default function SupplierReturnReporter() {
           </select>
         </label>
         {selectedGrn && <div className="mc-alert mc-muted">
-          Receiving store: {str(order?.store_name) || str(order?.store) || 'Check linked store'}.
+          Receiving store: {selectedLine ? str(selectedLine.receiving_store_name)||str(selectedLine.store) : 'Select the article to identify its receiving store'}.
           The original GRN and its article lines are the evidence reference.
         </div>}
         <label className={inputClass}><span>Article on GRN</span>
@@ -113,7 +112,7 @@ export default function SupplierReturnReporter() {
             ? 'The Cost Controller will be notified. A receiving rejection does not deduct stock.'
             : 'The reported quantity is held from usable stock during review. Only the Cost Controller can approve and dispatch a supplier return.'}
         </div>
-        <button className={buttonClass} disabled={busy || !selectedLine || !validQuantity || !reason.trim() || !order?.store}
+        <button className={buttonClass} disabled={busy || !selectedLine || !validQuantity || !reason.trim() || !selectedLine?.store}
           onClick={() => void report()}>Submit report to Cost Controller</button>
       </section>
       <section className="mc-dense-panel">

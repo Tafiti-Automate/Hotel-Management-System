@@ -1094,9 +1094,12 @@ class SupplierReturnItemSerializer(serializers.ModelSerializer):
             item,
             attrs.get("unit", getattr(self.instance, "unit", None)),
         )
-        if supplier_return and item and not supplier_return.goods_receipt.items.filter(item=item).exists():
+        if supplier_return and item and not supplier_return.goods_receipt.items.filter(
+            item=item, store_id=supplier_return.store_id, inventory_changes_applied=True,
+            inspection_items__quantity_accepted__gt=0,
+        ).exists():
             raise serializers.ValidationError(
-                {"item": "Only Articles from the selected goods receipt can be returned."}
+                {"item": "Only accepted, posted Articles received into this return's source store can be returned."}
             )
         return attrs
 

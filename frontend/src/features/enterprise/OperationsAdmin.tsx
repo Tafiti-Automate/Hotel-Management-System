@@ -9,6 +9,7 @@ import {
 import { useApp } from '../../state/AppContext'
 import { printReturnNote, exportReturnRegister } from './returnDocuments'
 import { SupplierReturnReviewQueue } from './SupplierReturnRequests'
+import { acceptedStoreLines, returnSourceStores, returnArticles } from './supplierReturnSelection'
 import {
   amount, dateStr, dec, DocumentReference, FormField, StateMessage,
   StatusPill, str, useBackendRows, WorkspacePage, OperationalSummary, type ApiRow,
@@ -638,22 +639,35 @@ export function EnterpriseSupplierReturn() {
   const selectedDraft=drafts.find(r=>str(r.id)===draftId)
   const returnLines=(data['supplier-return-items']||[]).filter(r=>str(r.supplier_return)===draftId)
   const postedReturn=(data['supplier-returns']||[]).filter(r=>str(r.status)==='posted'&&!r.supplier_acknowledged_at)
-  const selectedReceiptLines=(data['grn-items']||[]).filter(r=>
-    str(r.goods_receipt)===str(selectedDraft?.goods_receipt) && r.inventory_changes_applied===true
-  )
-  const articleIds=new Set(selectedReceiptLines.map(r=>str(r.item)))
-  const eligibleArticles=(data.items||[]).filter(r=>articleIds.has(str(r.id)))
+  const receiptLines=data['grn-items']||[]
+  const sourceStores=returnSourceStores(receiptLines,grn,data.stores||[])
+  const sourceStore=sourceStores.some(r=>str(r.id)===store)?store:sourceStores.length===1?str(sourceStores[0].id):''
+  const eligibleArticles=returnArticles(receiptLines,str(selectedDraft?.goods_receipt||grn),str(selectedDraft?.store||sourceStore),data.items||[])
+  const articleIds=new Set(eligibleArticles.map(r=>r.id))
+  const sourceLines=acceptedStoreLines(receiptLines,grn,sourceStore||undefined)
+  const selectDraft=(id:string)=>{
+    const draft=drafts.find(r=>str(r.id)===id)
+    setDraftId(id);setArticle('');setQuantity('')
+    if(draft){setGrn(str(draft.goods_receipt));setStore(str(draft.store));setReason(str(draft.reason))}
+  }
   const validQty=/^\\d+(?:\\.\\d{1,4})?$/.test(quantity.trim())&&Number(quantity)>0
   const [ackId,setAckId]=useState('')
   const submit=async()=>{
-    if(!receipt||!store||!reason.trim()||!order?.supplier)return
-    const ok=await execute(()=>createBackendRecord('supplier-returns',{
-      supplier:order.supplier,goods_receipt:grn,store,reason:reason.trim(),
-    }),'Supplier return draft created')
-    if(ok){setGrn('');setStore('');setReason('')}
+    if(!receipt||!sourceStore||!reason.trim()||!order?.supplier)return
+    let createdId=''
+    const ok=await execute(async()=>{
+      const result=await createBackendRecord('supplier-returns',{
+        supplier:order.supplier,goods_receipt:grn,store:sourceStore,reason:reason.trim(),
+      })
+      createdId=str(result.id)
+      // Keep the successful POST response even if a later refresh fails.
+      setDraftId(createdId);setStore(sourceStore);setPrintId(createdId);setArticle('');setQuantity('')
+      return result
+    },'Supplier return draft created — record the articles below')
+    if(ok&&createdId){setDraftId(createdId)}
   }
   const addLine=async()=>{
-    if(!draftId||!articleIds.has(article)||!validQty)return
+    if(!selectedDraft||!articleIds.has(article)||!validQty)return
     const ok=await execute(()=>createBackendRecord('supplier-return-items',{
       supplier_return:draftId,item:article,quantity,reason:reason.trim()||'Supplier return',
     }),'Return article added')
@@ -673,7 +687,7 @@ export function EnterpriseSupplierReturn() {
     {!loading&&!error&&<div className="mc-split mc-admin-split">
       <EnterpriseTable<ApiRow> label="Supplier returns" rows={data['supplier-returns']||[]} columns={[
         {id:'return',label:'Return reference',value:r=>str(r.return_no)},
-        {id:'grn',label:'Linked GRN',value:r=>str(r.goods_receipt)},
+        {id:'grn',label:'Linked GRN',value:r=>str((data.grns||[]).find(g=>str(g.id)===str(r.goods_receipt))?.grn_number||r.goods_receipt)},
         {id:'reason',label:'Reason',value:r=>str(r.reason)},
         {id:'status',label:'Status',value:r=>str(r.status),render:r=><StatusPill status={r.status}/>},
         {id:'credit',label:'Credit note',value:r=>str(r.credit_note_number)},
@@ -689,21 +703,26 @@ export function EnterpriseSupplierReturn() {
           <button type="button" className={btn} onClick={()=>void verifyReturnLedger('supplier',app)}><Icon name="fact_check" size={16}/> Verify stock ledger</button>
         </div>
                 <header className="mc-panel-title">1. Create supplier return</header>
-        <label className="mc-field"><span>Posted GRN</span><select value={grn} onChange={e=>{setGrn(e.target.value);setStore('')}}>
+        <label className="mc-field"><span>Posted GRN</span><select value={grn} disabled={busy} onChange={e=>{setGrn(e.target.value);setStore('');setDraftId('');setArticle('');setQuantity('');setReason('')}}>
           <option value="">Select posted GRN</option>{postedGrns.map(r=><option key={str(r.id)} value={str(r.id)}>{str(r.grn_number)}</option>)}</select></label>
-        <label className="mc-field"><span>Return source store</span><select value={store} onChange={e=>setStore(e.target.value)}>
-          <option value="">Select assigned store</option>{(data.stores||[]).filter(r=>!receipt||str(r.id)===str(order?.store)).map(r=><option key={str(r.id)} value={str(r.id)}>{str(r.name)}</option>)}</select></label>
+        <label className="mc-field"><span>Return source store</span><select value={sourceStore} disabled={busy||!grn} onChange={e=>{setStore(e.target.value);setDraftId('');setArticle('');setQuantity('')}}>
+          <option value="">Select receiving store</option>{sourceStores.map(r=><option key={str(r.id)} value={str(r.id)}>{str(r.name)}</option>)}</select></label>
+        {receipt&&<div className="mc-alert mc-muted">Supplier: {str(receipt.supplier_name)||'Not recorded'} · Invoice: {str(receipt.supplier_invoice_no)||'Not recorded'}. {sourceStores.length===1?'Receiving store selected automatically.':sourceStores.length>1?'Choose the actual receiving store.':'No authorized store with accepted posted articles was found.'}</div>}
+        {sourceLines.length>0&&<div className="mc-detail-lines"><table><thead><tr><th>Accepted GRN article</th><th>Receiving store</th><th>Accepted (receipt unit)</th></tr></thead><tbody>{sourceLines.map(r=><tr key={str(r.id)}><td>{str(r.item_name||r.item_sku||r.item)}</td><td>{str(r.receiving_store_name)||str(sourceStores.find(x=>str(x.id)===str(r.store))?.name)}</td><td>{flatQuantity(r.accepted_quantity)} {str(r.unit_abbreviation||r.unit_name)}</td></tr>)}</tbody></table></div>}
         <label className="mc-field"><span>Reason for return</span><textarea value={reason} onChange={e=>setReason(e.target.value)} rows={2}/></label>
-        <button className={primary} disabled={busy||!receipt||!store||!reason.trim()||!order?.supplier} onClick={()=>void submit()}>Create draft</button>
+        <button className={primary} disabled={busy||Boolean(selectedDraft)||!receipt||!sourceStore||!reason.trim()||!order?.supplier} onClick={()=>void submit()}>Create draft</button>
         <header className="mc-panel-title">2. Record return articles</header>
-        <label className="mc-field"><span>Draft return</span><select value={draftId} onChange={e=>{setDraftId(e.target.value);setArticle('');setQuantity('')}}>
+        <label className="mc-field"><span>Draft return</span><select value={draftId} disabled={busy} onChange={e=>selectDraft(e.target.value)}>
           <option value="">Select draft</option>{drafts.map(r=><option key={str(r.id)} value={str(r.id)}>{str(r.return_no)}</option>)}</select></label>
-        <label className="mc-field"><span>Article received on GRN</span><select value={article} onChange={e=>setArticle(e.target.value)}>
+        <label className="mc-field"><span>Article received on GRN</span><select value={article} disabled={busy||!selectedDraft||!eligibleArticles.length} onChange={e=>setArticle(e.target.value)}>
           <option value="">Select article</option>{eligibleArticles.map(r=><option key={str(r.id)} value={str(r.id)}>{str(r.name)}</option>)}</select></label>
+        {!selectedDraft&&<div className="mc-alert mc-muted">Create a draft above or choose an existing draft to record a return. The GRN's accepted articles are previewed above.</div>}
+        {selectedDraft&&!eligibleArticles.length&&<div className="mc-alert mc-muted">No accepted posted articles match this draft's source store. Check the linked GRN and receiving location.</div>}
         <label className="mc-field"><span>Return quantity (base units)</span><input type="number" min="0" step="0.0001" value={quantity} onChange={e=>setQuantity(e.target.value)}/></label>
+        {returnLines.length>0&&<div className="mc-detail-lines"><table><thead><tr><th>Return article</th><th>Quantity (base units)</th></tr></thead><tbody>{returnLines.map(r=><tr key={str(r.id)}><td>{eligibleArticles.find(a=>a.id===str(r.item))?.name||str(r.item)}</td><td>{flatQuantity(r.base_quantity??r.quantity)}</td></tr>)}</tbody></table></div>}
         <div className="mc-alert mc-muted">{returnLines.length} line(s) on this draft. The server verifies the remaining accepted GRN quantity and physical stock again when posting.</div>
-        <button className={primary} disabled={busy||!draftId||!articleIds.has(article)||!validQty} onClick={()=>void addLine()}>Add return line</button>
-        <ConfirmTransaction title="Dispatch goods back to supplier?" description="Posting reduces store stock once and records an immutable stock movement. Confirm the articles and quantities before dispatch." confirmLabel="Post supplier return" disabled={busy||!draftId||returnLines.length===0} busy={busy} onConfirm={()=>execute(()=>runBackendAction('supplier-returns',draftId,'apply'),'Supplier return posted to stock ledger')}>Post return to supplier</ConfirmTransaction>
+        <button className={primary} disabled={busy||!selectedDraft||!articleIds.has(article)||!validQty} onClick={()=>void addLine()}>Add return line</button>
+        <ConfirmTransaction title="Dispatch goods back to supplier?" description="Posting reduces store stock once and records an immutable stock movement. Confirm the articles and quantities before dispatch." confirmLabel="Post supplier return" disabled={busy||!selectedDraft||returnLines.length===0} busy={busy} onConfirm={()=>execute(()=>runBackendAction('supplier-returns',draftId,'apply'),'Supplier return posted to stock ledger')}>Post return to supplier</ConfirmTransaction>
         <header className="mc-panel-title">3. Supplier acknowledgement</header>
         <label className="mc-field"><span>Dispatched return</span><select value={ackId} onChange={e=>setAckId(e.target.value)}>
           <option value="">Select posted return</option>{postedReturn.map(r=><option key={str(r.id)} value={str(r.id)}>{str(r.return_no)}</option>)}</select></label>
