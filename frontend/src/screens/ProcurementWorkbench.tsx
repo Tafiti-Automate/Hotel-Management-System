@@ -11,6 +11,7 @@ import type { Row } from '../lib/data'
 import { chipStyleFor, money } from '../lib/theme'
 import { useApp } from '../state/AppContext'
 import { returnArticles, returnSourceStores } from '../features/enterprise/supplierReturnSelection'
+import { initialDraftSelection, nextQueueOrder } from '../features/shared/procurementQueueSelection'
 
 type Stage = 'request' | 'quote' | 'lpo' | 'receipt' | 'inspect' | 'return'
 type LpoQueue = 'prepare' | 'purchasing' | 'finance' | 'management' | 'approved' | 'history'
@@ -157,13 +158,14 @@ export default function ProcurementWorkbench() {
   const [message, setMessage] = useState('')
   const [selectedRecord, setSelectedRecord] = useState<Row | null>(null)
   const [lpoQueue, setLpoQueue] = useState<LpoQueue>(() => defaultLpoQueue(role))
-  const knownApprovedOrderIds = useRef<Set<string>>(new Set())
+  const loadGeneration = useRef(0)
   const can = useCallback(
     (permission: string) => app.user.isSuperuser || app.user.permissions.includes(permission),
     [app.user.isSuperuser, app.user.permissions],
   )
 
   const load = useCallback(async () => {
+    const generation=++loadGeneration.current
     setLoading(true)
     setMessage('')
     try {
@@ -202,18 +204,17 @@ export default function ProcurementWorkbench() {
           }
         }
       }
-      setData((current) => ({ ...current, ...payload }))
+      if(generation===loadGeneration.current)setData((current) => ({ ...current, ...payload }))
     } catch (error) {
-      setMessage(errorMessage(error))
+      if(generation===loadGeneration.current)setMessage(errorMessage(error))
     } finally {
-      setLoading(false)
+      if(generation===loadGeneration.current)setLoading(false)
     }
   }, [role, stage])
 
   useEffect(() => { void load() }, [load])
-  useEffect(() => { setForm({}); setMessage(''); setSelectedRecord(null) }, [stage])
   useEffect(() => {
-    setLpoQueue(defaultLpoQueue(role))
+    setLpoQueue(defaultLpoQueue(role));setForm({});setSelectedRecord(null)
     // Procurement's first responsibility after the Store Keeper hand-off is to
     // review the new Store Requisition and allocate suppliers. Keep this as the
     // landing stage when the authenticated operational role changes to Procurement.
@@ -221,7 +222,7 @@ export default function ProcurementWorkbench() {
   }, [role])
   useEffect(() => {
     if (!app.procurementDraftId) return
-    setStage('request')
+    setStage('request');setSelectedRecord(null)
     setForm({ requisition: app.procurementDraftId })
     app.consumeProcurementDraft()
   }, [app.procurementDraftId, app.consumeProcurementDraft])
@@ -271,15 +272,7 @@ export default function ProcurementWorkbench() {
     next.returnItems = data.returnItems.filter((row) => returns.has(id(row.supplier_return)))
     return next
   }, [app.currentBranch, app.data.branches, app.user.branchId, data, role])
-  useEffect(() => {
-    if (stage !== 'lpo' || loading || !['procurement manager', 'procurement officer'].includes(role)) return
-    const approvedOrders = scopedData.orders.filter((row) => id(row.status) === 'approved')
-    const unseenApproved = approvedOrders.filter((row) => !knownApprovedOrderIds.current.has(id(row.id)))
-    knownApprovedOrderIds.current = new Set(approvedOrders.map((row) => id(row.id)))
-    if (!unseenApproved.length) return
-    setLpoQueue('approved')
-    setForm({ order: id(unseenApproved[0].id) })
-  }, [stage, loading, role, scopedData.orders])
+
 
   const operationRunning = useRef(false)
   const run = async (
@@ -447,7 +440,7 @@ export default function ProcurementWorkbench() {
     return: { actor: 'Stores / procurement', description: 'If needed, send rejected or damaged goods back to the supplier.', icon: 'assignment_return' },
   }
   useEffect(() => {
-    if (tabs.length && !tabs.some(([key]) => key === stage)) setStage(tabs[0][0])
+    if (tabs.length && !tabs.some(([key]) => key === stage)) {setForm({});setSelectedRecord(null);setStage(tabs[0][0])}
   }, [stage, tabs])
   const canChangeStage = can(stagePermissions[stage].change)
   const isPurchaseRequestReview = stage === 'quote' && Boolean(form.requisition)
@@ -483,18 +476,15 @@ export default function ProcurementWorkbench() {
   }, [role, scopedData])
 
   useEffect(() => {
-    if (stage !== 'lpo' || loading || form.order || !roleApprovalQueueOrders.length) return
-    if (role === 'procurement manager') {
-      setLpoQueue('purchasing')
-      setForm({ order: id(roleApprovalQueueOrders[0].id) })
-    } else if (role === 'financial manager') {
-      setLpoQueue('finance')
-      setForm({ order: id(roleApprovalQueueOrders[0].id) })
-    } else if (role === 'general manager') {
-      setLpoQueue('management')
-      setForm({ order: id(roleApprovalQueueOrders[0].id) })
-    }
-  }, [stage, loading, role, roleApprovalQueueOrders, form.order])
+    if (stage !== 'lpo' || loading || busy || form.requisition) return
+    const approvalQueue=role==='procurement manager'?'purchasing':role==='financial manager'?'finance':role==='general manager'?'management':''
+    const rows=lpoQueue===approvalQueue?roleApprovalQueueOrders
+      : lpoQueue==='approved'&&isProcurementRole?scopedData.orders.filter(row=>id(row.status)==='approved')
+      : []
+    const next=nextQueueOrder(id(form.order),rows)
+    // Never switch queues or discard a requisition selected by the operator.
+    if(next&&!form.order)setForm({order:next})
+  }, [stage,loading,busy,role,lpoQueue,isProcurementRole,roleApprovalQueueOrders,scopedData.orders,form.order,form.requisition])
 
   const managementHistoryOrders = useMemo(() => {
     if (Array.isArray(scopedData.decisionHistoryOrders)) return scopedData.decisionHistoryOrders
@@ -510,12 +500,12 @@ export default function ProcurementWorkbench() {
       scopedData.orders.filter((row) => id(row.status) !== 'cancelled').map((row) => id(row.requisition)),
     )
     const needsAllocation = storeRequisitions.filter((row) => {
-      const lines = scopedData.requisitionItems.filter((line) => id(line.requisition) === id(row.id))
+      const lines = scopedData.requisitionItems.filter((line) => id(line.requisition) === id(row.id) && num(line.approved_quantity ?? line.quantity)>0 && !id(line.rejection_stage))
       return lines.some((line) => !line.procurement_supplier_price || num(line.procurement_quantity) <= 0 || num(line.procurement_unit_cost) <= 0)
     })
     const readyForLpo = storeRequisitions.filter((row) => {
       if (activeOrderRequisitions.has(id(row.id))) return false
-      const lines = scopedData.requisitionItems.filter((line) => id(line.requisition) === id(row.id))
+      const lines = scopedData.requisitionItems.filter((line) => id(line.requisition) === id(row.id) && num(line.approved_quantity ?? line.quantity)>0 && !id(line.rejection_stage))
       return Boolean(lines.length) && lines.every((line) => Boolean(line.procurement_supplier_price) && num(line.procurement_quantity) > 0 && num(line.procurement_unit_cost) > 0)
     })
     return {
@@ -530,6 +520,8 @@ export default function ProcurementWorkbench() {
   }, [scopedData])
 
   const openProcurementQueue = (key: 'allocation' | LpoQueue) => {
+    if(busy)return
+    if((key==='allocation'&&stage==='quote')||(stage==='lpo'&&key===lpoQueue))return
     setSelectedRecord(null)
     setForm({})
     if (key === 'allocation') {
@@ -570,7 +562,7 @@ export default function ProcurementWorkbench() {
           ['prepare', 'Prepare LPO', procurementQueues.prepare],
           ...(role === 'procurement manager' ? [['purchasing', 'My Approvals', procurementQueues.purchasing] as ['allocation' | LpoQueue, string, number]] : []),
           ['approved', 'Ready to Send', procurementQueues.approved],
-          ['history', 'Tracking & History', procurementQueues.history + procurementQueues.finance + procurementQueues.management],
+          ['history', 'Tracking & History', procurementQueues.history + procurementQueues.finance + procurementQueues.management + (role==='procurement officer'?procurementQueues.purchasing:0)],
         ] as Array<['allocation' | LpoQueue, string, number]>).map(([key, label, count]) => {
           const active = key === 'allocation' ? stage === 'quote' : stage === 'lpo' && lpoQueue === key
           return <button key={key} type="button" className={`procurement-queue-tab${active ? ' is-active' : ''}`} onClick={() => openProcurementQueue(key)} style={{ minWidth: 0, padding: '10px 9px', border: `1px solid ${active ? 'var(--accent)' : 'transparent'}`, borderRadius: 8, background: active ? 'var(--accent-soft)' : 'transparent', color: active ? 'var(--accent)' : 'var(--text-muted)', font: 'inherit', cursor: 'pointer', textAlign: 'left' }}>
@@ -604,7 +596,7 @@ export default function ProcurementWorkbench() {
         title={role === 'receiving clerk' ? 'Receiving workflow' : 'Procurement workflow'}
         summary={role === 'receiving clerk' ? 'Record the delivery and post the GRN.' : 'Allocate suppliers, prepare the LPO and control supplier issue.'}
         activeKey={stage}
-        onSelect={(key) => setStage(key as Stage)}
+        onSelect={(key) => {if(!busy&&key!==stage){setForm({});setSelectedRecord(null);setStage(key as Stage)}}}
         steps={tabs.map(([key, , label]) => ({ key, label, ...stageGuidance[key] }))}
       />}
 
@@ -618,7 +610,7 @@ export default function ProcurementWorkbench() {
             {isPurchaseRequestReview && <button type="button" onClick={() => setForm({})} style={{ ...secondary, marginBottom: 16 }}><Icon name="arrow_back" size={17} />Back to purchase requests</button>}
             {!canChangeStage && stage !== 'lpo' && <ReadOnlyStage />}
             {canChangeStage && stage === 'request' && <RequestPanel {...{ data: scopedData, form, setForm, busy, run, requisitionLabel }} items={app.data.items} stores={app.data.locations} departments={app.data.departments} />}
-            {canChangeStage && stage === 'quote' && <QuotePanel {...{ data: scopedData, form, setForm, busy, run, requisitionLabel, names }} suppliers={app.data.suppliers} supplierItems={(scopedData.supplierItems || app.data.supplierItems || []).map(normalizeSupplierPrice)} items={app.data.items} itemUnits={app.data.itemUnits} onContinueToLpo={(requisitionId: string) => { setStage('lpo'); setLpoQueue('prepare'); setForm({ requisition: requisitionId }) }} />}
+            {canChangeStage && stage === 'quote' && <QuotePanel {...{ data: scopedData, form, setForm, busy, run, requisitionLabel, names }} suppliers={app.data.suppliers} supplierItems={(scopedData.supplierItems || app.data.supplierItems || []).map(normalizeSupplierPrice)} items={app.data.items} itemUnits={app.data.itemUnits} onContinueToLpo={(requisitionId: string) => { setSelectedRecord(null);setStage('lpo'); setLpoQueue('prepare'); setForm({ requisition: requisitionId }) }} />}
             {stage === 'lpo' && <LpoPanel {...{ data: scopedData, form, setForm, busy, run, requisitionLabel, orderLabel, names, lpoQueue, setLpoQueue }} role={role} canManage={canManageLpo} userName={app.user.name} suppliers={app.data.suppliers} items={app.data.items} itemUnits={app.data.itemUnits} />}
             {canChangeStage && stage === 'receipt' && <ReceiptPanel {...{ data: scopedData, form, setForm, busy, run, orderLabel, receiptLabel, names }} employees={app.data.employees} stores={app.data.locations} items={app.data.items} />}
             {canChangeStage && stage === 'inspect' && <InspectionPanel {...{ data: scopedData, form, setForm, busy, run, receiptLabel, names }} employees={app.data.employees} />}
@@ -1334,7 +1326,7 @@ function LpoPanel({ data, form, setForm, busy, run, names, suppliers, items, ite
   const registeredSupplierEmail = id(order?.supplier_email || registeredSupplier?.email).trim()
   const lines = data.orderItems.filter((row: Row) => id(row.purchase_order) === id(form.order))
   const currentApproval = order ? currentApprovalStep(order) : undefined
-  const canDecidePurchasing = ['procurement manager', 'procurement officer', 'system administrator'].includes(role)
+  const canDecidePurchasing = ['procurement manager', 'system administrator'].includes(role)
   const canDecideFinance = role === 'financial manager' || role === 'system administrator'
   const canDecideManagement = role === 'general manager' || role === 'system administrator'
   type ApprovalQuantityStage = 'purchasing' | 'finance' | 'management'
@@ -1462,8 +1454,8 @@ function LpoPanel({ data, form, setForm, busy, run, names, suppliers, items, ite
       </section>
       <Action tone="good" disabled={busy} onClick={() => run(
         () => runBackendAction('requisitions', id(selectedRequisition.id), 'create-allocated-lpos', {}),
-        'LPO draft created',
-        {},
+        'LPO draft created — review the quantities before submission',
+        (result:unknown)=>initialDraftSelection(result),
       )}>Create LPO{supplierCount > 1 ? 's' : ''}</Action>
     </>}
 
@@ -1477,7 +1469,7 @@ function LpoPanel({ data, form, setForm, busy, run, names, suppliers, items, ite
         onQuantityChange={setDraftQuantity}
         totalOverride={draftTotal}
       />
-      <Action tone="good" disabled={busy || !draftQuantitiesValid} onClick={() => run(async () => { const result = await saveDraftQuantitiesAndSubmit(); setLpoQueue('purchasing'); return result }, 'LPO submitted. Awaiting Level 1 Procurement Manager approval', { order: id(order.id) })}>Submit for Level 1 Approval</Action>
+      <Action tone="good" disabled={busy || !draftQuantitiesValid} onClick={() => run(async () => { const result = await saveDraftQuantitiesAndSubmit(); setLpoQueue(role==='procurement officer'?'history':'purchasing'); return result }, 'LPO submitted. Awaiting Level 1 Procurement Manager approval', { order: id(order.id) })}>Submit for Level 1 Approval</Action>
     </>}
 
     {lpoQueue === 'purchasing' && order && <>
@@ -1743,7 +1735,7 @@ function StageTable({ stage, lpoQueue, data, names, role, onSelect }: { stage: S
   if (stage === 'quote') {
     const requisitions = data.requisitions.filter((row) => {
       if (!isProcurementHandoffSource(row.procurement_source) || !['approved','partially_ordered'].includes(id(row.status))) return false
-      const lines = data.requisitionItems.filter((line) => id(line.requisition) === id(row.id))
+      const lines = data.requisitionItems.filter((line) => id(line.requisition) === id(row.id) && num(line.approved_quantity ?? line.quantity)>0 && !id(line.rejection_stage))
       return lines.some((line) => !line.procurement_supplier_price || num(line.procurement_quantity) <= 0 || num(line.procurement_unit_cost) <= 0)
     })
     return <div>
@@ -1767,7 +1759,7 @@ function StageTable({ stage, lpoQueue, data, names, role, onSelect }: { stage: S
     const activeOrderRequisitions = new Set(data.orders.filter((row) => id(row.status) !== 'cancelled').map((row) => id(row.requisition)))
     const readyRequisitions = data.requisitions.filter((row) => {
       if (!['approved','partially_ordered'].includes(id(row.status)) || activeOrderRequisitions.has(id(row.id))) return false
-      const lines = data.requisitionItems.filter((line) => id(line.requisition) === id(row.id))
+      const lines = data.requisitionItems.filter((line) => id(line.requisition) === id(row.id) && num(line.approved_quantity ?? line.quantity)>0 && !id(line.rejection_stage))
       return Boolean(lines.length) && lines.every((line) => Boolean(line.procurement_supplier_price) && num(line.procurement_quantity) > 0 && num(line.procurement_unit_cost) > 0)
     })
     const drafts = data.orders.filter((row) => id(row.status) === 'draft')
@@ -1793,7 +1785,7 @@ function StageTable({ stage, lpoQueue, data, names, role, onSelect }: { stage: S
     if (lpoQueue === 'finance') { rows = Array.isArray(data.approvalQueueOrders) && role === 'financial manager' ? data.approvalQueueOrders : data.orders.filter((row) => id(row.status) === 'pending_approval' && isFinanceApproval(row)); title = 'Level 2 · Financial Manager' }
     if (lpoQueue === 'management') { rows = Array.isArray(data.approvalQueueOrders) ? data.approvalQueueOrders : data.orders.filter((row) => id(row.status) === 'pending_approval' && isManagementApproval(row)); title = 'Level 3 · General Manager' }
     if (lpoQueue === 'approved') { rows = data.orders.filter((row) => id(row.status) === 'approved'); title = 'Approved to Send' }
-    if (lpoQueue === 'history') { rows = role === 'general manager' ? (Array.isArray(data.decisionHistoryOrders) ? data.decisionHistoryOrders : data.orders.filter((row) => hasManagementDecision(row))) : data.orders.filter((row) => ['issued', 'partially_received', 'received', 'rejected', 'cancelled'].includes(id(row.status))); title = role === 'general manager' ? 'Decision History' : 'LPO History' }
+    if (lpoQueue === 'history') { rows = role === 'general manager' ? (Array.isArray(data.decisionHistoryOrders) ? data.decisionHistoryOrders : data.orders.filter((row) => hasManagementDecision(row))) : data.orders.filter((row) => ['issued', 'partially_received', 'received', 'rejected', 'cancelled'].includes(id(row.status)) || (id(row.status)==='pending_approval'&&(role==='procurement officer'||isFinanceApproval(row)||isManagementApproval(row)))); title = role === 'general manager' ? 'Decision History' : 'Tracking & History' }
   }
   if (stage === 'receipt') { rows = data.receipts; title = 'Goods receipt notes' }
   if (stage === 'inspect') { rows = data.inspections; title = 'Inspection records' }
