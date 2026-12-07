@@ -114,3 +114,17 @@ def test_supplier_acknowledgement_is_immutable_and_credit_references_unique(post
     assert second.supplier_acknowledged_at is None
     second.acknowledge(acknowledged_by="Supplier desk", credit_note_number="CN-SUP-102")
     assert second.credit_note_number == "CN-SUP-102"
+
+
+@pytest.mark.django_db
+def test_return_line_serializer_rejects_wrong_receiving_store(posted_receipt):
+    from apps.procurement.serializers import SupplierReturnItemSerializer
+    employee, supplier, item, store, grn = posted_receipt
+    other_store = StoreLocation.objects.create(branch=store.branch, name="Wrong return location")
+    valid = SupplierReturn.objects.create(supplier=supplier,goods_receipt=grn,store=store,returned_by=employee,reason="Correct source")
+    wrong = SupplierReturn.objects.create(supplier=supplier,goods_receipt=grn,store=other_store,returned_by=employee,reason="Wrong source")
+    payload={"item":str(item.pk),"quantity":"1","reason":"Defective"}
+    assert SupplierReturnItemSerializer(data={**payload,"supplier_return":str(valid.pk)}).is_valid()
+    rejected=SupplierReturnItemSerializer(data={**payload,"supplier_return":str(wrong.pk)})
+    assert not rejected.is_valid()
+    assert "item" in rejected.errors

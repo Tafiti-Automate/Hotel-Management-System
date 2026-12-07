@@ -10,6 +10,7 @@ import { createBackendRecord, downloadControlledPurchaseOrder, downloadProcureme
 import type { Row } from '../lib/data'
 import { chipStyleFor, money } from '../lib/theme'
 import { useApp } from '../state/AppContext'
+import { returnArticles, returnSourceStores } from '../features/enterprise/supplierReturnSelection'
 
 type Stage = 'request' | 'quote' | 'lpo' | 'receipt' | 'inspect' | 'return'
 type LpoQueue = 'prepare' | 'purchasing' | 'finance' | 'management' | 'approved' | 'history'
@@ -1703,27 +1704,28 @@ function ReturnPanel({ data, form, setForm, busy, run, receiptLabel, names, stor
   const order = data.orders.find((row: Row) => id(row.id) === id(receipt?.purchase_order))
   const receiptItems = data.receiptItems.filter((row: Row) => id(row.goods_receipt) === id(form.receipt))
   const supplierReturn = data.returns.find((row: Row) => id(row.id) === id(form.return))
-  const returnReceiptItems: Row[] = data.receiptItems.filter((row: Row) => id(row.goods_receipt) === id(supplierReturn?.goods_receipt))
+  const sourceStores=returnSourceStores(data.receiptItems,id(form.receipt),stores)
+  const sourceStore=sourceStores.some(row=>id(row.id)===id(form.store))?id(form.store):sourceStores.length===1?id(sourceStores[0].id):''
   const postedReceipts = data.receipts.filter((row: Row) => id(row.status) === 'posted')
-  const availableArticles: Row[] = [...new Map<string, Row>(returnReceiptItems.map((line: Row) => [id(line.item), { id: line.item, name: names.items.get(id(line.item)) || id(line.item) }])).values()]
+  const availableArticles=returnArticles(data.receiptItems,id(supplierReturn?.goods_receipt),id(supplierReturn?.store),appRows(names.items))
   const selectedItemInReceipt = availableArticles.some((item: Row) => id(item.id) === id(form.item))
   const quantityValid = Number.isFinite(Number(form.quantity)) && num(form.quantity) > 0 && /^\d+(?:\.\d{1,4})?$/.test(id(form.quantity).trim())
   const draftHasLines = data.returnItems.some((line: Row) => id(line.supplier_return) === id(form.return))
   return <Panel title="Supplier return" note="Record supplier returns.">
-    <Field label="Original GRN"><Select value={form.receipt} onChange={(v) => setForm({ ...form, receipt: v, return: '', item: '', quantity: '' })} rows={postedReceipts} label={receiptLabel} /></Field>
-    <Field label="Store"><Select value={form.store} onChange={(v) => setForm({ ...form, store: v })} rows={stores} /></Field>
+    <Field label="Original GRN"><Select value={form.receipt} onChange={(v) => setForm({ ...form, receipt: v, store: '', return: '', item: '', quantity: '' })} rows={postedReceipts} label={receiptLabel} /></Field>
+    <Field label="Store"><Select value={sourceStore} onChange={(v) => setForm({ ...form, store: v, return: '', item: '', quantity: '' })} rows={sourceStores} /></Field>
     <Hint>The signed-in Cost Controller is recorded as the return author. Only posted GRNs are eligible.</Hint>
     <Field label="Reason"><Input value={form.reason} onChange={(v) => setForm({ ...form, reason: v })} /></Field>
-    <Action disabled={busy || id(receipt?.status) !== 'posted' || !form.store || !order?.supplier || !id(form.reason).trim()} onClick={() => run(() => createBackendRecord('supplier-returns', { supplier: order.supplier, goods_receipt: form.receipt, store: form.store, reason: form.reason, return_date: new Date().toISOString().slice(0, 10) }), 'Supplier return created')}>Create return</Action>
-    {!receiptItems.length && form.receipt && <Hint>This GRN has no delivered lines.</Hint>}
+    <Action disabled={busy || id(receipt?.status) !== 'posted' || !sourceStore || !!supplierReturn || !order?.supplier || !id(form.reason).trim()} onClick={() => run(() => createBackendRecord('supplier-returns', { supplier: order.supplier, goods_receipt: form.receipt, store: sourceStore, reason: form.reason, return_date: new Date().toISOString().slice(0, 10) }), 'Supplier return created', (result: unknown)=>({...form,store:sourceStore,return:id((result as Row).id),item:'',quantity:''}))}>Create return</Action>
+    {!sourceStores.length && form.receipt && <Hint>{receiptItems.length?'No authorized receiving store with accepted posted articles was found.':'This GRN has no delivered lines.'}</Hint>}
     <Divider />
-    <Field label="Draft return"><Select value={form.return} onChange={(v) => setForm({ ...form, return: v, item: '', quantity: '' })} rows={data.returns.filter((r: Row) => id(r.status) === 'draft')} label={(row: Row) => id(row.return_no)} /></Field>
+    <Field label="Draft return"><Select value={form.return} onChange={(v) => { const draft=data.returns.find((r:Row)=>id(r.id)===v);setForm({ ...form, return: v, receipt:id(draft?.goods_receipt)||form.receipt,store:id(draft?.store)||form.store,reason:draft?.reason||form.reason,item: '', quantity: '' }) }} rows={data.returns.filter((r: Row) => id(r.status) === 'draft')} label={(row: Row) => id(row.return_no)} /></Field>
     <Field label="Article"><Select value={form.item} onChange={(v) => setForm({ ...form, item: v })} rows={availableArticles} /></Field>
     <Field label="Unit"><Select value={form.unit} onChange={(v) => setForm({ ...form, unit: v })} rows={appRows(names.units)} optional /></Field>
     <Field label="Return quantity"><Input type="number" value={form.quantity} onChange={(v) => setForm({ ...form, quantity: v })} /></Field>
     {!quantityValid && form.quantity !== undefined && form.quantity !== '' && <Hint>Return quantity must be positive with no more than four decimal places.</Hint>}
-    <Action disabled={busy || !form.return || !selectedItemInReceipt || !quantityValid} onClick={() => run(() => createBackendRecord('supplier-return-items', { supplier_return: form.return, item: form.item, unit: form.unit || null, quantity: num(form.quantity), reason: form.reason || 'Supplier return' }), 'Return line added')}>Add return line</Action>
-    <Action tone="good" disabled={busy || !form.return || !draftHasLines} onClick={() => run(() => runBackendAction('supplier-returns', id(form.return), 'apply'), 'Supplier return posted')}>Apply inventory return</Action>
+    <Action disabled={busy || !form.return || !selectedItemInReceipt || !quantityValid} onClick={() => run(() => createBackendRecord('supplier-return-items', { supplier_return: form.return, item: form.item, unit: form.unit || null, quantity: num(form.quantity), reason: form.reason || 'Supplier return' }), 'Return line added', {...form,item:'',quantity:''})}>Add return line</Action>
+    <ConfirmTransaction title="Dispatch goods back to supplier?" description="Posting reduces inventory once. Confirm the recorded articles and quantities." confirmLabel="Post supplier return" disabled={busy || !supplierReturn || !draftHasLines} busy={busy} onConfirm={()=>run(()=>runBackendAction('supplier-returns',id(form.return),'apply'),'Supplier return posted')}>Apply inventory return</ConfirmTransaction>
     <Divider />
     <Field label="Dispatched return"><Select value={form.postedReturn} onChange={(v) => setForm({ postedReturn: v })} rows={data.returns.filter((r: Row) => id(r.status) === 'posted' && !r.supplier_acknowledged_at)} label={(row: Row) => id(row.return_no)} /></Field>
     <Field label="Supplier representative"><Input value={form.acknowledgedBy} onChange={(v) => setForm({ ...form, acknowledgedBy: v })} /></Field>

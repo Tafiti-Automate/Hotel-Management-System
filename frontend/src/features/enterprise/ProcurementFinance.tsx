@@ -210,7 +210,6 @@ export function EnterpriseQuoteMatrix() {
     {id:'item',label:'Article / SKU',value:r=>str(r.item_name||r.item_sku),render:r=><strong>{str(r.item_name||r.item)}</strong>},
     {id:'supplier',label:'Supplier',value:r=>str(r.supplier_name||r.supplier)},
     {id:'base',label:'Price / BU',value:r=>dec(r.base_unit_price),render:r=><span className="mc-num">{amount(r.base_unit_price)}</span>,numeric:true},
-    {id:'qty',label:'Fixed QTY',value:r=>dec(r.minimum_order_quantity),numeric:true},
     {id:'discount',label:'Discount %',value:r=>dec(r.discount_percent),numeric:true},
     {id:'currency',label:'Currency',value:r=>str(r.currency)},
     {id:'from',label:'Valid from',value:r=>dateStr(r.effective_from)},
