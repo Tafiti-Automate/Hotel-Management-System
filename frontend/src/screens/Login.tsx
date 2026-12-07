@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useApp } from '../state/AppContext'
+import { PRODUCT_NAME } from '../lib/productBrand'
 import { passwordRecovery, completePasswordSetup, PasswordSetupRequired } from '../lib/api'
 
 export default function Login() {
@@ -47,7 +48,7 @@ export default function Login() {
         await passwordRecovery('confirm',{...credentials,password:nextPassword})
         setCredentials(null);setNextPassword('');setConfirmation('');setMode('login');setNotice('Password changed successfully. Sign in with your new password.')
       }
-    }catch(cause){if(cause instanceof PasswordSetupRequired){setMode('setup');setShowPassword(false);setNextPassword('');setConfirmation('');return}const message=cause instanceof Error?cause.message:'Unable to complete the request.';setError(/failed to fetch|networkerror/i.test(message)?'The hotel authentication server is not reachable.':message)}
+    }catch(cause){if(cause instanceof PasswordSetupRequired){setMode('setup');setShowPassword(false);setNextPassword('');setConfirmation('');return}const message=cause instanceof Error?cause.message:'Unable to complete the request.';setError(/failed to fetch|networkerror/i.test(message)?'The Tafiti AXIS authentication server is not reachable.':message)}
     finally{running.current=false;setBusy(false)}
   }
   const detectCaps=(event:KeyboardEvent<HTMLInputElement>)=>setCaps(event.getModifierState('CapsLock'))
@@ -61,7 +62,7 @@ export default function Login() {
           <path d="M807 299L846 275 887 292 870 330 807 299 840 326 870 330 932 373 1009 301 1060 328M840 326L861 341 932 373 1009 301 1028 359 1060 328M932 373L1002 410 1028 359 1060 475 1002 410 1000 481 1060 475M782 338L816 340 794 359ZM917 279L942 301 932 310Z"/>
         </g>
       </svg>
-      <div className="hotel-auth-brand"><span aria-hidden="true"/>HOTEL <b>ERP</b></div>
+      <div className="hotel-auth-brand" aria-label={PRODUCT_NAME}><span aria-hidden="true"/>Tafiti <b>AXIS</b></div>
       <div className="hotel-auth-perspective">
         <div className={'hotel-auth-flipper'+(mode!=='login'?' is-flipped':'')}>
           <section className="hotel-auth-card hotel-auth-front" aria-hidden={mode!=='login'} inert={mode!=='login'}>

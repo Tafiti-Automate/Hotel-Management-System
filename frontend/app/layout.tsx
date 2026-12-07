@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { PRODUCT_NAME, PRODUCT_DESCRIPTION } from '../src/lib/productBrand'
 import type { ReactNode } from 'react'
 import '@fontsource/inter/400.css'
 import '@fontsource/inter/500.css'
@@ -58,8 +59,8 @@ import '../src/supplier-directory-premium.css'
 import '../src/operational-typography.css'
 
 export const metadata: Metadata = {
-  title: 'Hotel ERP',
-  description: 'Hotel operations, procurement, inventory, finance and administration workspace.',
+  title: PRODUCT_NAME,
+  description: `${PRODUCT_DESCRIPTION} — procurement, inventory, finance, sales, hospitality and administration.`,
 }
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {

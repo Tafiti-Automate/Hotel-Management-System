@@ -206,7 +206,7 @@ class PasswordResetRequestView(APIView):
             user = candidates[0]
             link = url + "#" + urlencode({"uid": urlsafe_base64_encode(force_bytes(user.pk)), "token": default_token_generator.make_token(user)})
             try:
-                send_mail("Hotel ERP password reset", "A password reset was requested for your Hotel ERP account.\n\nOpen this link to choose a new password:\n" + link + "\n\nIf you did not request this, ignore this email.", settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False)
+                send_mail("Tafiti AXIS password reset", "A password reset was requested for your Tafiti AXIS account.\n\nOpen this link to choose a new password:\n" + link + "\n\nIf you did not request this, ignore this email.", settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False)
             except Exception:
                 logging.getLogger(__name__).warning("Password reset email delivery failed")
         return Response({"detail": "If an eligible account matches, reset instructions will be sent."})

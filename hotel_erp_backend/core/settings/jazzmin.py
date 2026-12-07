@@ -1,13 +1,13 @@
 JAZZMIN_SETTINGS = {
-    "site_title": "Hotel Management System Admin",
-    "site_header": "Hotel Management System",
-    "site_brand": "Hotel Management System",
+    "site_title": "Tafiti AXIS Admin",
+    "site_header": "Tafiti AXIS",
+    "site_brand": "Tafiti AXIS",
     "site_logo": None,
     "login_logo": None,
     "login_logo_dark": None,
     "site_icon": None,
-    "welcome_sign": "Welcome to Hotel Management System",
-    "copyright": "Hotel Management System",
+    "welcome_sign": "Welcome to Tafiti AXIS",
+    "copyright": "Tafiti AXIS",
     "search_model": "inventory.Item",
     "user_avatar": None,
     "topmenu_links": [

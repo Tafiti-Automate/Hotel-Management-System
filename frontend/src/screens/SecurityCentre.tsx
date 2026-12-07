@@ -27,8 +27,8 @@ export default function SecurityCentre(){
  const max=Math.max(1,...(data?.failed_login_trend.map(x=>x.count)||[]))
  const first=data?.session_distribution[0]
  const split=data?.sessions&&first?first.count/data.sessions*100:0
- return <section className="security-centre" aria-label="Tafiti Security Centre">
-  <header className="security-hero"><span className="security-emblem"><Icon name="verified_user" size={32}/></span><div><h1>Tafiti Security Centre</h1><p>Administrative security overview · Installation-wide</p></div><div className="security-refresh"><span>{data?'Updated '+format(data.as_of):'Live data pending'}</span><button type="button" onClick={()=>void refresh()} disabled={loading}>{loading?'Loading…':'Refresh'}</button></div></header>
+ return <section className="security-centre" aria-label="Tafiti AXIS Security Centre">
+  <header className="security-hero"><span className="security-emblem"><Icon name="verified_user" size={32}/></span><div><h1>Tafiti AXIS Security Centre</h1><p>Administrative security overview · Installation-wide</p></div><div className="security-refresh"><span>{data?'Updated '+format(data.as_of):'Live data pending'}</span><button type="button" onClick={()=>void refresh()} disabled={loading}>{loading?'Loading…':'Refresh'}</button></div></header>
   {error&&<p role="alert" className="security-error">{error}</p>}
   <div className="security-kpis">{cards.map(([icon,title,value,detail,tone])=><article className="security-card" key={title}><header><span data-tone={tone}><Icon name={icon} size={20}/></span><h2>{title}</h2></header><strong>{typeof value==='number'?value.toLocaleString('en-UG'):value??'—'}</strong><small>{detail}</small></article>)}</div>
   <div className="security-middle">

@@ -1,6 +1,6 @@
-# Hotel Management System
+# Tafiti AXIS — Integrated Business Management System
 
-Django + DRF backend and a Next.js App Router frontend for a hotel management ERP focused on
+Django + DRF backend and a Next.js App Router frontend for Tafiti AXIS, currently offering a hospitality edition focused on
 procurement, inventory, approvals, vendors, finance, reports, notifications, and audit logs.
 
 The controlled operating model and implementation requirements for the connected procure-to-pay

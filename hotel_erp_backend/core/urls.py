@@ -7,8 +7,8 @@ from django.views.generic import RedirectView
 from core.views import health_check
 
 
-admin.site.site_header = "Hotel Management System"
-admin.site.site_title = "Hotel Management System Admin"
+admin.site.site_header = "Tafiti AXIS"
+admin.site.site_title = "Tafiti AXIS Admin"
 admin.site.index_title = "Operations Dashboard"
 
 api_patterns = [

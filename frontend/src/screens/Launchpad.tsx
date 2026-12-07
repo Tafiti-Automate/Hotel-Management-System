@@ -1,4 +1,5 @@
 import { useApp } from '../state/AppContext'
+import { PRODUCT_NAME } from '../lib/productBrand'
 import { Icon } from '../components/Icon'
 import { Avatar } from '../components/Avatar'
 import { canAccessModule } from '../lib/access'
@@ -8,7 +9,7 @@ export default function Launchpad() {
   const modules = [
     {
       module: 'operations' as const,
-      title: 'Hotel Operations',
+      title: 'Business Operations',
       description: 'Procurement, stores, inventory, suppliers, finance and operational reporting.',
       meta: ['Procurement', 'Stores', 'Finance'],
       icon: 'inventory_2',
@@ -25,11 +26,11 @@ export default function Launchpad() {
   ].filter((module) => canAccessModule(app.user, module.module))
 
   const firstName = app.user.name.split(/\s+/).filter(Boolean)[0] || 'there'
-  const context = app.user.departmentName || app.currentBranch || app.user.branchName || 'Hotel ERP'
+  const context = app.user.departmentName || app.currentBranch || app.user.branchName || PRODUCT_NAME
 
   return <div className="neo-launchpad">
     <header className="neo-launchpad-header">
-      <div className="neo-launchpad-brand"><span><Icon name="hotel" size={21} color="#fff" fill /></span><div><strong>Hotel ERP</strong><small>Business workspace</small></div></div>
+      <div className="neo-launchpad-brand"><span><Icon name="business_center" size={21} color="#fff" fill /></span><div><strong>{PRODUCT_NAME}</strong><small>Business workspace</small></div></div>
       <div className="neo-launchpad-account">
         <span className="neo-launchpad-context"><Icon name="business" size={15} />{context}</span>
         <Avatar src={app.user.photoUrl} name={app.user.name} size={36} radius={10} />
@@ -41,7 +42,7 @@ export default function Launchpad() {
     <main className="neo-launchpad-main">
       <section className="neo-launchpad-hero">
         <div>
-          <span className="neo-launchpad-eyebrow">Hotel ERP</span>
+          <span className="neo-launchpad-eyebrow">{PRODUCT_NAME}</span>
           <h1>Welcome, {firstName}</h1>
           <p>Select a business area.</p>
         </div>
