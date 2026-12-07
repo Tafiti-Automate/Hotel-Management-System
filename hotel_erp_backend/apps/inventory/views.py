@@ -1697,7 +1697,7 @@ class StocktakeAccessPermission(IsAuthenticated):
 
 
 class StockCountViewSet(CreatedByModelMixin, ModelViewSet):
-    queryset = StockCount.objects.select_related("store", "conducted_by", "approved_by")
+    queryset = StockCount.objects.select_related("store", "conducted_by__user", "approved_by", "created_by")
     serializer_class = StockCountSerializer
     filterset_fields = ("store", "conducted_by", "approved_by", "status", "inventory_changes_applied")
     search_fields = ("count_no", "store__name", "note")

@@ -25,6 +25,7 @@ type Cycle = {
 const resource = 'month-end-cycles'
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] || char)
+const flatQuantity=(value:unknown)=>String(value??'').replace(/(\.\d*?[1-9])0+$|\.0+$/,'$1')
 const dateLabel = (value: string) => value.replaceAll('_', ' ')
 
 function printDocument(title: string, property: string, content: string) {
@@ -70,7 +71,7 @@ export default function MonthEndStocktake() {
   const matches = (values: unknown[]) => values.map(value => String(value ?? '')).join(' ').toLowerCase().includes(articleQuery.trim().toLowerCase())
   const departmentReady = cycle?.inventories.every(r => !r.department_cost || (!r.department_cost.missing_valuations && (!r.department_cost.lines.length || Boolean(classifications[String(r.id)]))))
   const completeDraft = (l: Line) => Boolean(counts[l.id]?.trim()) && (l.batches || []).every(b => Boolean(batchCounts[b.id]?.trim()))
-  const changedDraft = (l: Line) => (counts[l.id] ?? '') !== (l.physical_quantity ?? '') || (l.batches || []).some(b => (batchCounts[b.id] ?? '') !== (b.physical_quantity ?? ''))
+  const changedDraft = (l: Line) => (counts[l.id] ?? '') !== flatQuantity(l.physical_quantity) || (l.batches || []).some(b => (batchCounts[b.id] ?? '') !== flatQuantity(b.physical_quantity))
   const draftKey = editable && row?.status === 'counting' && app.user.id ? 'hotel:count-draft:v1:'+JSON.stringify([app.user.id,app.user.role,app.currentBranch || app.user.branchId || app.user.branchName,cycle?.id,row.id]) : ''
   const baseline = JSON.stringify((row?.lines || []).map(l=>[l.id,l.physical_quantity,(l.batches||[]).map(b=>[b.id,b.physical_quantity])]))
   const [draftReady,setDraftReady]=useState('')
@@ -98,9 +99,9 @@ export default function MonthEndStocktake() {
   }, [controller])
   useEffect(() => { void load().catch(e => setError(errorMessage(e))) }, [load])
   useEffect(() => {
-    setCounts(Object.fromEntries((row?.lines || []).map(l => [l.id, l.physical_quantity ?? ''])))
+    setCounts(Object.fromEntries((row?.lines || []).map(l => [l.id, flatQuantity(l.physical_quantity)])))
     setNotes(Object.fromEntries((row?.lines || []).map(l => [l.id, l.note || ''])))
-    setBatchCounts(Object.fromEntries((row?.lines || []).flatMap(l => (l.batches || []).map(b => [b.id, b.physical_quantity ?? '']))))
+    setBatchCounts(Object.fromEntries((row?.lines || []).flatMap(l => (l.batches || []).map(b => [b.id, flatQuantity(b.physical_quantity)]))))
     setDraftReady('')
     setRecoverable(false)
     setStorageFailed(false)
@@ -122,8 +123,8 @@ export default function MonthEndStocktake() {
       const raw=JSON.parse(sessionStorage.getItem(draftKey)||'null')
       if(!raw||raw.baseline!==baseline||!row)throw Error('Draft no longer matches this inventory')
       const safe=(v:unknown)=>typeof v==='string'&&/^\\d*(\\.\\d{0,4})?$/.test(v)?v:undefined
-      setCounts(Object.fromEntries(row.lines.map(l=>[l.id,safe(raw.counts?.[l.id])??l.physical_quantity??''])))
-      setBatchCounts(Object.fromEntries(row.lines.flatMap(l=>(l.batches||[]).map(b=>[b.id,safe(raw.batchCounts?.[b.id])??b.physical_quantity??'']))))
+      setCounts(Object.fromEntries(row.lines.map(l=>[l.id,safe(raw.counts?.[l.id])??flatQuantity(l.physical_quantity)])))
+      setBatchCounts(Object.fromEntries(row.lines.flatMap(l=>(l.batches||[]).map(b=>[b.id,safe(raw.batchCounts?.[b.id])??flatQuantity(b.physical_quantity)]))))
     }catch{setStorageFailed(true)}
     setRecoverable(false);setDraftReady(draftIdentity)
   }

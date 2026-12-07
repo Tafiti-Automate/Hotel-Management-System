@@ -1111,6 +1111,18 @@ class StockCountItemSerializer(serializers.ModelSerializer):
 
 
 class StockCountSerializer(serializers.ModelSerializer):
+    store_name = serializers.CharField(source="store.name", read_only=True)
+    conducted_by_name = serializers.SerializerMethodField()
+    created_by_name = serializers.SerializerMethodField()
+
+    def get_conducted_by_name(self, obj):
+        user = obj.conducted_by.user
+        return user.get_full_name() or user.username
+
+    def get_created_by_name(self, obj):
+        user = obj.created_by
+        return (user.get_full_name() or user.username) if user else None
+
     class Meta:
         model = StockCount
         fields = "__all__"

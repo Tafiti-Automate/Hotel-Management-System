@@ -14,6 +14,7 @@ import {
   StatusPill, str, useBackendRows, WorkspacePage, OperationalSummary, type ApiRow,
 } from './workspaceKit'
 
+const flatQuantity=(value:unknown)=>str(value).replace(/(\.\d*?[1-9])0+$|\.0+$/,'$1')
 const btn='mc-action'
 const primary='mc-action mc-action-primary'
 async function verifyReturnLedger(type:'supplier'|'department',app:ReturnType<typeof useApp>){
@@ -258,7 +259,7 @@ export function EnterpriseStocktakeSheet() {
     if(!count||!items.length)return
     const esc=(v:unknown)=>str(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')
     const rows=items.map((line,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(line.bin_location||'—')+'</td><td>'+esc(articleName(line))+'</td><td>'+
-      esc(articleUnit(line))+'</td><td>'+esc(draft[str(line.id)]??line.physical_quantity??'')+'</td></tr>').join('')
+      esc(articleUnit(line))+'</td><td>'+esc(draft[str(line.id)]??flatQuantity(line.physical_quantity))+'</td></tr>').join('')
     const html='<!doctype html><html><head><meta charset="utf-8"><title>Blind stocktake '+esc(count.count_no)+
       '</title><style>@page{size:A4 portrait;margin:14mm}body{font:12px Arial,sans-serif;color:#1a3428}h1{font-size:21px;border-bottom:3px solid #146940;padding-bottom:14px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #b2c1b7;padding:8px;text-align:left}th{background:#eaf1ed}.sig{margin-top:50px;border-top:1px solid #768c7d;padding-top:8px}</style></head><body><h1>BLIND PHYSICAL STOCKTAKE SHEET</h1><p>Count: '+esc(count.count_no)+' · Store: '+esc(count.store_name||count.store)+' · Date: '+esc(count.count_date)+
       '</p><p>Physical counts only. Theoretical stock and variances are deliberately concealed from counters.</p><table><thead><tr><th>#</th><th>Shelf / Bin</th><th>Article</th><th>Base unit</th><th>Physical count</th></tr></thead><tbody>'+rows+
@@ -289,7 +290,7 @@ export function EnterpriseStocktakeSheet() {
         <tbody>{items.map((line,index)=><tr key={str(line.id)}><td>{str(line.bin_location)||'—'}</td>
           <td><b>{articleName(line)}</b>{articleSku(line)&&<small className="mc-muted">{articleSku(line)}</small>}</td><td>{articleUnit(line)}</td>
           <td><input className="mc-count-input" aria-label={'Physical count for '+articleName(line)} type="number" step="0.0001" min="0"
-            disabled={!editable||busy} value={draft[str(line.id)]??str(line.physical_quantity??'')}
+            disabled={!editable||busy} value={draft[str(line.id)]??flatQuantity(line.physical_quantity)}
             onChange={event=>update(str(line.id),event.target.value)}
             onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();(event.currentTarget.closest('tr')?.nextElementSibling?.querySelector('input') as HTMLInputElement|null)?.focus()}}}/>
             <small className="mc-mono">#{index+1}</small></td></tr>)}</tbody></table></div>
@@ -769,17 +770,32 @@ export function EnterpriseWasteLogger() {
 }
 
 export function EnterpriseStocktakeVariance() {
-  const {data,loading,error,reload}=useBackendRows(['stock-counts','stock-count-items','items','stock-ledger'])
+  const {data,loading,error,reload}=useBackendRows(['stock-counts?status=submitted','stock-counts?status=approved','stock-counts?status=applied'])
   const pathId=typeof window==='undefined'?'':window.location.pathname.split('/').filter(Boolean).at(-2)||''
   const [chosenId,setChosenId]=useState('')
   const id=chosenId||pathId
-  const eligibleCounts=(data['stock-counts']||[]).filter(r=>['submitted','approved','applied'].includes(str(r.status)))
+  const eligibleCounts=['submitted','approved','applied'].flatMap(status=>data['stock-counts?status='+status]||[]).sort((a,b)=>str(b.count_date).localeCompare(str(a.count_date)))
   const count=eligibleCounts.find(r=>str(r.id)===id)
-  const lines=count?(data['stock-count-items']||[]).filter(r=>str(r.stock_count)===id):[]
-  const articlesById=new Map((data.items||[]).map(article=>[str(article.id),article]))
-  const articleName=(line:ApiRow)=>str(line.item_name||articlesById.get(str(line.item))?.name)||'Article name unavailable'
+  const countId=str(count?.id), storeId=str(count?.store)
+  const detailPath=countId?'stock-count-items?stock_count='+encodeURIComponent(countId):''
+  const detail=useBackendRows(detailPath?[detailPath]:[])
+  const lines=detailPath?detail.data[detailPath]||[]:[]
+  const articleName=(line:ApiRow)=>str(line.item_name)||'Article name unavailable'
   const [selectedItem,setSelectedItem]=useState('')
-  const ledger=(data['stock-ledger']||[]).filter(r=>str(r.item)===selectedItem)
+  const [ledgerPage,setLedgerPage]=useState(1)
+  const [ledgerState,setLedgerState]=useState<{key:string;rows:ApiRow[];next:boolean;error:string}>({key:'',rows:[],next:false,error:''})
+  const ledgerKey=JSON.stringify([countId,storeId,selectedItem,ledgerPage])
+  useEffect(()=>{setSelectedItem('');setLedgerPage(1)},[countId])
+  useEffect(()=>{
+    if(!countId||!storeId||!selectedItem)return
+    let active=true
+    const query='stock-ledger?item='+encodeURIComponent(selectedItem)+'&store='+encodeURIComponent(storeId)+'&page='+ledgerPage
+    void readBackendPayload<{results:ApiRow[];next:string|null}|ApiRow[]>(query).then(result=>{
+      if(active)setLedgerState({key:ledgerKey,rows:Array.isArray(result)?result:result.results,next:!Array.isArray(result)&&Boolean(result.next),error:''})
+    }).catch(e=>{if(active)setLedgerState({key:ledgerKey,rows:[],next:false,error:errorMessage(e)})})
+    return ()=>{active=false}
+  },[ledgerKey,countId,storeId,selectedItem,ledgerPage])
+  const ledger=ledgerState.key===ledgerKey?ledgerState.rows:[]
   const cols:EnterpriseColumn<ApiRow>[]=[
     {id:'item',label:'Article',value:r=>articleName(r)},
     {id:'system',label:'Theoretical SOH',value:r=>dec(r.system_quantity),numeric:true},
@@ -791,19 +807,23 @@ export function EnterpriseStocktakeVariance() {
   const countLines=lines.length
   return <WorkspacePage section="F&B Cost Control / Stocktake" title={'Actual vs. theoretical · '+str(count?.count_no||'')}
     subtitle="Audit physical stock counts against the frozen theoretical snapshot and trace ledger movements."
-    actions={<button className={btn} onClick={()=>void reload()}><Icon name="refresh" size={15}/> Refresh</button>}>
+    actions={<button className={btn} onClick={()=>{void reload();void detail.reload()}}><Icon name="refresh" size={15}/> Refresh</button>}>
     <StateMessage loading={loading} error={error}/>
     {!loading&&!error&&<label className="mc-field mc-picker"><span>Stocktake session</span><select value={id} onChange={e=>setChosenId(e.target.value)}>
-      <option value="">Choose count session</option>{eligibleCounts.map(row=><option value={str(row.id)} key={str(row.id)}>{str(row.count_no)} · {str(row.store_name||row.store)} · {str(row.status)}</option>)}
+      <option value="">Choose count session</option>{eligibleCounts.map(row=><option value={str(row.id)} key={str(row.id)}>{str(row.count_no)} · {str(row.store_name||row.store)} · {str(row.created_by_name||row.conducted_by_name||'Author not recorded')} · {str(row.status)}</option>)}
     </select></label>}
-    {!loading&&!error&&(!count?<StateMessage empty>No submitted stocktakes yet. Store Keepers must complete and submit physical counts before variances are available.</StateMessage>:<>
+    {!loading&&!error&&eligibleCounts.length>0&&<EnterpriseTable<ApiRow> label="Stocktake register" rows={eligibleCounts} columns={[{id:'ref',label:'Count reference',value:r=>str(r.count_no)},{id:'store',label:'Store',value:r=>str(r.store_name||r.store)},{id:'date',label:'Count date',value:r=>dateStr(r.count_date)},{id:'author',label:'List author',value:r=>str(r.created_by_name)||'Not recorded'},{id:'counter',label:'Counted by',value:r=>str(r.conducted_by_name)||'Not recorded'},{id:'status',label:'Status',value:r=>str(r.status)}]} onOpen={r=>setChosenId(str(r.id))}/>}
+    {count&&<StateMessage loading={detail.loading} error={detail.error}/>}
+    {!loading&&!error&&(!count?<StateMessage empty>{eligibleCounts.length?'Select a stocktake from the register.':'No submitted stocktakes yet. Complete and submit a physical count first.'}</StateMessage>:detail.loading||detail.error?null:<>
       <div className="mc-compact-metrics"><div><span>Counted Articles</span><strong>{countLines}</strong></div>
         <div><span>Negative variances</span><strong>{lines.filter(r=>dec(r.physical_quantity)<dec(r.system_quantity)).length}</strong></div>
         <div><span>Positive variances</span><strong>{lines.filter(r=>dec(r.physical_quantity)>dec(r.system_quantity)).length}</strong></div></div>
       <EnterpriseTable<ApiRow> label="Stocktake audit matrix" rows={lines} columns={cols}
-        onOpen={row=>setSelectedItem(str(row.item))}/>
+        onOpen={row=>{setSelectedItem(str(row.item));setLedgerPage(1)}}/>
       {selectedItem&&<section className="mc-dense-panel mc-footer-panel">
-        <header className="mc-panel-title">Related immutable stock movements <span>{ledger.length} entries</span></header>
+        <header className="mc-panel-title">Related immutable stock movements <span>Page {ledgerPage}</span></header>
+        <StateMessage loading={ledgerState.key!==ledgerKey} error={ledgerState.key===ledgerKey?ledgerState.error:''}/>
+        <div className="mc-decision-bar"><button className={btn} disabled={ledgerPage===1} onClick={()=>setLedgerPage(p=>p-1)}>Previous</button><button className={btn} disabled={ledgerState.key!==ledgerKey||!ledgerState.next} onClick={()=>setLedgerPage(p=>p+1)}>Next</button></div>
         <div className="mc-detail-lines"><table><thead><tr><th>Movement date</th><th>Reference</th><th>Movement type</th><th className="mc-num">Quantity IN</th><th className="mc-num">Quantity OUT</th></tr></thead>
           <tbody>{ledger.map(row=><tr key={str(row.id)}><td>{dateStr(row.created_at)}</td>
             <td><DocumentReference reference={str(row.reference_id)} record={row}/></td><td>{str(row.reference_type)}</td>

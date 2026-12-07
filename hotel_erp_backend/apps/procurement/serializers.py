@@ -774,7 +774,8 @@ class GoodsReceiptNoteSerializer(serializers.ModelSerializer):
     supplier_tin = serializers.CharField(source="purchase_order.supplier.tin_number", read_only=True)
     branch_id = serializers.UUIDField(source="purchase_order.requisition.branch_id", read_only=True)
     branch_name = serializers.CharField(source="purchase_order.requisition.branch.name", read_only=True)
-    receiving_store_name = serializers.CharField(source="purchase_order.store.name", read_only=True)
+    receiving_store_name = serializers.CharField(source="purchase_order.store.name", read_only=True, allow_null=True)
+    requesting_department_name = serializers.CharField(source="purchase_order.requisition.department.name", read_only=True, allow_null=True)
     received_by_name = serializers.SerializerMethodField()
 
     def get_received_by_name(self, instance):
@@ -797,6 +798,7 @@ class GoodsReceiptNoteSerializer(serializers.ModelSerializer):
             "branch_id",
             "branch_name",
             "receiving_store_name",
+            "requesting_department_name",
             "received_by",
             "received_by_name",
             "received_date",
@@ -862,6 +864,8 @@ class GoodsReceiptNoteSerializer(serializers.ModelSerializer):
 
 
 class GoodsReceiptItemSerializer(serializers.ModelSerializer):
+    receiving_store_name = serializers.CharField(source="store.name", read_only=True, allow_null=True)
+    receiving_department_name = serializers.CharField(source="direct_issue_department.name", read_only=True, allow_null=True)
     item_name = serializers.CharField(source="item.name", read_only=True)
     item_sku = serializers.CharField(source="item.sku", read_only=True)
     unit_name = serializers.CharField(source="purchase_order_item.unit.name", read_only=True)

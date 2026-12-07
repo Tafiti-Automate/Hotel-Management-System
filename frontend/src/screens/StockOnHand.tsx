@@ -310,10 +310,11 @@ export default function StockOnHand() {
     {selected && <><button className="soh-drawer-backdrop" aria-label="Close stock details" onClick={() => setSelected(null)} /><aside className="soh-drawer">
       <div className="soh-drawer-head"><div><span>Stock balance</span><h2>{id(selected.item_name)}</h2><p>{id(selected.item_sku)} · {id(selected.store_name)}</p></div><button onClick={() => setSelected(null)} aria-label="Close"><Icon name="close" size={18} /></button></div>
       <div className="soh-drawer-grid">
-        <Detail label="Reserved (pending allocation)" value={displayQuantity(selected, selected.quantity_reserved)} />
+        <Detail label="Physical stock on hand" value={displayQuantity(selected, selected.quantity_in_stock)} strong />
+        <Detail label="Reserved for approved requests" value={displayQuantity(selected, selected.quantity_reserved)} />
         <Detail label="Quarantined (supplier returns)" value={displayQuantity(selected, selected.quantity_quarantined)} />
         <Detail label="Issued / transferred to date" value={displayQuantity(selected, selected.issued_transferred_quantity)} />
-        <Detail label="Available" value={displayQuantity(selected, selected.available_quantity)} />
+        <Detail label="Available for new requests" value={displayQuantity(selected, selected.available_quantity)} />
         <Detail label="Amount / unit" value={money(num(selected.unit_amount) * (articleUnit(selected) ? num(articleUnit(selected)?.conversionFactor) : 1))} />
         <Detail label="Total stock value" value={money(num(selected.total_value))} strong />
         <Detail label="Available value" value={money(num(selected.available_value))} />
@@ -322,6 +323,7 @@ export default function StockOnHand() {
         <Detail label="Last balance update" value={updatedAt(selected.last_updated)} />
         <Detail label="Cost basis" value="Recorded store weighted-average cost" />
       </div>
+      <section className="soh-drawer-grid" aria-label="Reservation reconciliation"><div style={{gridColumn:"1 / -1"}}><strong>Outstanding approved allocations</strong>{Array.isArray(selected.reserved_allocations) && selected.reserved_allocations.length ? <ul>{(selected.reserved_allocations as Row[]).map((allocation,i)=><li key={i}>{id(allocation.request_number)} · {id(allocation.department)} · {displayQuantity(selected,allocation.outstanding_quantity)}</li>)}</ul> : <p>{Array.isArray(selected.reserved_allocations) ? "No outstanding approved allocations recorded." : "Reservation details unavailable."}</p>}{selected.reservation_variance != null && num(selected.reservation_variance)!==0 && <p role="alert" style={{color:"var(--bad)"}}>Reservation discrepancy: {qty(selected.reservation_variance)} base units. Reconcile the underlying allocations before adjusting stock.</p>}</div></section>
       <div className="soh-drawer-note"><Icon name="info" size={16} /><span>Issued / transferred is cumulative outbound movement, not currently reserved stock. Reserved and quarantined stock remain physically on hand and reduce Available quantity. Cost uses the recorded store weighted-average cost.</span></div>
     </aside></>}
   </div>

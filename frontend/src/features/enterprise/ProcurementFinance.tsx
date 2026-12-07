@@ -256,7 +256,7 @@ export function EnterpriseQuoteMatrix() {
             <option value="">Base unit</option>{(data.units||[]).map(r=><option key={str(r.id)} value={str(r.id)}>{str(r.abbreviation||r.name)}</option>)}</select></label>
           <div className="mc-field-pair">
             <FormField label="Quoted unit price" type="number" value={get('unit_price')} disabled={!editable} onChange={v=>set('unit_price',v)}/>
-            <FormField label="Fixed order QTY" type="number" value={get('fixed_order_quantity','1.00')} disabled={!editable} onChange={v=>set('fixed_order_quantity',v)}/>
+            {/* Minimum order remains a catalogue constraint for existing quotations, not a mandatory entry field. */}
           </div>
           <div className="mc-field-pair">
             <FormField label="Discount %" type="number" value={get('discount_percent','0')} disabled={!editable} onChange={v=>set('discount_percent',v)}/>

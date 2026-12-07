@@ -12,7 +12,7 @@ class Supplier(BaseModel):
     contact_person = models.CharField(max_length=100, blank=True)
     payment_terms = models.CharField(max_length=50, default="Net 30")
     tin_number = models.CharField(max_length=100, unique=True)
-    registration_number = models.CharField(max_length=100, unique=True)
+    registration_number = models.CharField(max_length=100, unique=True, blank=True, null=True)
     is_active = models.BooleanField(default=True)
     notes = models.TextField(blank=True)
 

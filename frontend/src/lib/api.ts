@@ -841,7 +841,7 @@ export function toBackendPayload(entity: EntityKey, values: Row, data: Record<En
       email: text(values.email),
       address: text(values.address),
       tin_number: text(values.tinNumber),
-      registration_number: text(values.registrationNumber),
+      registration_number: text(values.registrationNumber).trim() || null,
       payment_terms: text(values.paymentTerms),
       is_active: text(values.status, 'Active') === 'Active',
     }

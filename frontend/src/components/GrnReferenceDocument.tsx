@@ -134,6 +134,8 @@ export default function GrnReferenceDocument({
   const netTotal = priced ? roundCents(entries.reduce((s, row) => s + (row.netNumber ?? 0), 0)) : null
   const vatTotal = priced ? roundCents(entries.reduce((s, row) => s + (row.vatNumber ?? 0), 0)) : null
   const grandTotal = netTotal === null || vatTotal === null ? null : roundCents(netTotal + vatTotal)
+  const storeNames = [...new Set(lines.map(line => str(line.receiving_store_name)).filter(Boolean))]
+  const departmentNames = [...new Set(lines.map(line => str(line.receiving_department_name)).filter(Boolean))]
   const receiptStatus = str(receipt.status).toLowerCase()
   const posted = receiptStatus === 'posted'
   const propertyLabel = str(hotel?.name) || str(propertyName) ||
@@ -164,7 +166,11 @@ export default function GrnReferenceDocument({
           <div><dt>GRN No.</dt><dd>{str(receipt.grn_number) || '—'}</dd></div>
           <div><dt>LPO No.</dt><dd>{str(receipt.lpo_number) || '—'}</dd></div>
           <div><dt>Delivery Date</dt><dd>{dateOnly(receipt.received_date)}</dd></div>
-          <div><dt>Delivery Note No.</dt><dd>{str(receipt.delivery_note_no) || '—'}</dd></div>
+          <div><dt>Delivery Note No.</dt><dd>{str(receipt.delivery_note_no) || (str(receipt.supplier_invoice_no) ? str(receipt.supplier_invoice_no) + ' (invoice ref.)' : '—')}</dd></div>
+          <div><dt>Supplier Invoice No.</dt><dd>{str(receipt.supplier_invoice_no) || '—'}</dd></div>
+          <div><dt>Receiving Store</dt><dd>{storeNames.join(', ') || str(receipt.receiving_store_name) || '—'}</dd></div>
+          <div><dt>Direct Department</dt><dd>{departmentNames.join(', ') || '—'}</dd></div>
+          <div><dt>Requesting Department</dt><dd>{str(receipt.requesting_department_name) || '—'}</dd></div>
         </dl>
       </header>
 
