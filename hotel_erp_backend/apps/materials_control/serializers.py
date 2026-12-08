@@ -14,6 +14,7 @@ from apps.materials_control.models import (
     POSSaleLine,
     Recipe,
     RecipeIngredient,
+    UsageGroup,
     WasteRecord,
 )
 
@@ -42,6 +43,17 @@ class OutletAssignmentSerializer(CleanModelSerializer):
         read_only_fields = ("id", "created_at", "updated_at", "created_by")
 
 
+class UsageGroupSerializer(CleanModelSerializer):
+    branch_name = serializers.CharField(source="branch.name", read_only=True)
+
+    class Meta:
+        model = UsageGroup
+        fields = "__all__"
+        read_only_fields = (
+            "id", "branch", "branch_name", "created_at", "updated_at", "created_by"
+        )
+
+
 class WasteRecordSerializer(CleanModelSerializer):
     item_name = serializers.CharField(source="item.name", read_only=True)
     item_sku = serializers.CharField(source="item.sku", read_only=True)
@@ -49,7 +61,7 @@ class WasteRecordSerializer(CleanModelSerializer):
     department_name = serializers.CharField(source="department.name", read_only=True)
     reporter_name = serializers.CharField(source="reported_by.__str__", read_only=True)
     reviewer_name = serializers.CharField(source="reviewed_by.__str__", read_only=True)
-    reason_label = serializers.CharField(source="get_reason_code_display", read_only=True)
+    reason_label = serializers.CharField(read_only=True)
 
     class Meta:
         model = WasteRecord
@@ -269,4 +281,3 @@ class IntegrationConfigSerializer(CleanModelSerializer):
         model = IntegrationConfig
         fields = "__all__"
         read_only_fields = ("id", "created_at", "updated_at", "created_by")
-

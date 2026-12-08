@@ -1843,6 +1843,28 @@ export async function downloadHotelProfitability(start: string,end: string): Pro
   window.setTimeout(()=>URL.revokeObjectURL(url),1000)
 }
 
+export async function downloadBackendFile(path: string, fallbackName: string): Promise<void> {
+  const response = await fetch(endpointUrl(path), {
+    headers: { Accept: '*/*', ...authHeaders() },
+    cache: 'no-store',
+  })
+  if (!response.ok) {
+    let body: unknown = null
+    try { body = await response.json() } catch { /* non-JSON response */ }
+    throw new Error(apiErrorDetail(body, `Download failed (${response.status}).`))
+  }
+  const objectUrl = URL.createObjectURL(await response.blob())
+  const disposition = response.headers.get('Content-Disposition') || ''
+  const filename = disposition.match(/filename="([^"]+)"/)?.[1] || fallbackName
+  const link = document.createElement('a')
+  link.href = objectUrl
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1_000)
+}
+
 export async function downloadGLExport(id: string): Promise<void> {
   const response = await fetch(endpointUrl(`gl-exports/${encodeURIComponent(id)}/download`), {
     headers: { Accept: 'text/csv', ...authHeaders() },

@@ -32,6 +32,7 @@ type PickRequest = {
 }
 const ident = (value: unknown) => String(value ?? '')
 const qty = (value: unknown) => Number(value || 0).toLocaleString('en-UG', { maximumFractionDigits: 4 })
+const editableQty = (value: unknown) => ident(value).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1')
 const validQuantity = (raw: string, ceiling: number, physical: number) => {
   if (!raw.trim() || !/^\d+(?:\.\d{1,4})?$/.test(raw.trim())) return false
   const number = Number(raw)
@@ -239,7 +240,7 @@ export function TransferDispatchConsole() {
   ), [requests, search])
   const chosen = requests.filter((record) => selected.includes(record.id))
   const valueFor = (req: PickRequest, line: PickLine) =>
-    quantities[req.id]?.[line.id] ?? ident(line.suggested_issue)
+    quantities[req.id]?.[line.id] ?? editableQty(line.suggested_issue)
   const setLineQuantity = (reqId: string, lineId: string, value: string) => {
     setQuantities((old) => ({
       ...old, [reqId]: { ...(old[reqId] || {}), [lineId]: value },

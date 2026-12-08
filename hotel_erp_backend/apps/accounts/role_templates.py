@@ -64,7 +64,7 @@ ROLE_SPECS = {
             "departments": ["department", "branch"],
             "employees": ["employee"],
             "inventory": ["category", "item", "storelocation", "unitofmeasure"],
-            "materials_control": ["outletassignment", "recipe", "recipeingredient"],
+            "materials_control": ["outletassignment", "recipe", "recipeingredient", "usagegroup"],
         },
     },
     "Department Head": {
@@ -84,7 +84,7 @@ ROLE_SPECS = {
                 "category", "item", "storelocation", "unitofmeasure",
                 "storerequisition", "storerequisitionitem",
             ],
-            "materials_control": ["outletassignment", "costcenterbudget"],
+            "materials_control": ["outletassignment", "costcenterbudget", "usagegroup"],
         },
     },
     "Cost Controller": {
@@ -104,7 +104,7 @@ ROLE_SPECS = {
             "procurement": ["procurementattachment", "supplierreturn", "supplierreturnitem", "supplierreturnrequest"],
             "materials_control": [
                 "wasterecord", "recipe", "recipeingredient", "posplumapping",
-                "posimportbatch", "possaleline",
+                "posimportbatch", "possaleline", "usagegroup",
             ],
         },
         "view": {

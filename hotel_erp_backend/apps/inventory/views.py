@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Q
+from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -17,6 +18,7 @@ from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
 
 from apps.employees.models import Employee
 from apps.inventory.stores_fulfillment import complete_transit_pickup, fulfill_requisition
+from apps.inventory.stocktake_exports import build_stocktake_pdf, build_stocktake_xlsx
 from apps.inventory.models import (
     Category,
     DepartmentConsumption,
@@ -1697,7 +1699,9 @@ class StocktakeAccessPermission(IsAuthenticated):
 
 
 class StockCountViewSet(CreatedByModelMixin, ModelViewSet):
-    queryset = StockCount.objects.select_related("store", "conducted_by__user", "approved_by", "created_by")
+    queryset = StockCount.objects.select_related(
+        "store", "conducted_by__user", "approved_by", "created_by", "correction_of"
+    )
     serializer_class = StockCountSerializer
     filterset_fields = ("store", "conducted_by", "approved_by", "status", "inventory_changes_applied")
     search_fields = ("count_no", "store__name", "note")
@@ -1784,6 +1788,113 @@ class StockCountViewSet(CreatedByModelMixin, ModelViewSet):
 
     @action(detail=True, methods=["post"])
     @transaction.atomic
+    def reopen(self, request, pk=None):
+        stock_count = self.get_object()
+        require_stocktake_store(request.user, stock_count.store_id)
+        reason = str(request.data.get("reason") or "").strip()
+        if len(reason) < 8:
+            raise ValidationError("Enter a clear correction reason of at least 8 characters.")
+        stock_count = StockCount.objects.select_for_update().get(pk=stock_count.pk)
+        if stock_count.inventory_changes_applied or stock_count.status == StockCountStatus.APPLIED:
+            raise ValidationError(
+                "Applied stocktakes cannot be reopened. Create a correction count instead."
+            )
+        if stock_count.status not in (StockCountStatus.SUBMITTED, StockCountStatus.APPROVED):
+            raise ValidationError("Only a submitted or approved stocktake can be reopened.")
+        previous_status = stock_count.status
+        stock_count.status = StockCountStatus.IN_PROGRESS
+        stock_count.approved_by = None
+        stock_count.note = (
+            f"{stock_count.note}\nReopened for correction: {reason}".strip()
+        )
+        stock_count.save(update_fields=("status", "approved_by", "note", "updated_at"))
+        from apps.audit_logs.models import AuditLog
+        AuditLog.objects.create(
+            actor=request.user,
+            action="stock_count_reopened",
+            entity_type="inventory.StockCount",
+            entity_id=stock_count.pk,
+            metadata={
+                "count_no": stock_count.count_no,
+                "previous_status": previous_status,
+                "reason": reason,
+            },
+            created_by=request.user,
+        )
+        return Response(self.get_serializer(stock_count).data)
+
+    @action(detail=True, methods=["post"], url_path="create-correction")
+    @transaction.atomic
+    def create_correction(self, request, pk=None):
+        source = self.get_object()
+        employee = require_stocktake_store(request.user, source.store_id)
+        reason = str(request.data.get("reason") or "").strip()
+        if len(reason) < 8:
+            raise ValidationError("Enter a clear correction reason of at least 8 characters.")
+        source = StockCount.objects.select_for_update().get(pk=source.pk)
+        if source.status != StockCountStatus.APPLIED or not source.inventory_changes_applied:
+            raise ValidationError(
+                "Use reopen for an unposted stocktake. Correction counts are for applied stocktakes."
+            )
+        open_correction = source.correction_counts.exclude(
+            status__in=(StockCountStatus.CANCELLED, StockCountStatus.APPLIED)
+        ).first()
+        if open_correction:
+            raise ValidationError(
+                f"Correction count {open_correction.count_no} is already open for this stocktake."
+            )
+        correction = StockCount.objects.create(
+            store=source.store,
+            conducted_by=employee,
+            count_date=timezone.localdate(),
+            correction_of=source,
+            correction_reason=reason,
+            note=f"Correction of {source.count_no}: {reason}",
+            created_by=request.user,
+        )
+        correction.populate_from_system_balances()
+        from apps.audit_logs.models import AuditLog
+        AuditLog.objects.create(
+            actor=request.user,
+            action="stock_count_correction_created",
+            entity_type="inventory.StockCount",
+            entity_id=correction.pk,
+            metadata={
+                "count_no": correction.count_no,
+                "correction_of": str(source.pk),
+                "source_count_no": source.count_no,
+                "reason": reason,
+            },
+            created_by=request.user,
+        )
+        return Response(self.get_serializer(correction).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["get"], url_path="variance-export")
+    def variance_export(self, request, pk=None):
+        stock_count = self.get_object()
+        output_format = str(request.query_params.get("format") or "xlsx").lower()
+        group_by = str(request.query_params.get("group_by") or "detail").lower()
+        try:
+            if output_format == "xlsx":
+                output = build_stocktake_xlsx(stock_count, group_by)
+                content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                extension = "xlsx"
+            elif output_format == "pdf":
+                output = build_stocktake_pdf(stock_count, group_by)
+                content_type = "application/pdf"
+                extension = "pdf"
+            else:
+                raise ValidationError("Export format must be xlsx or pdf.")
+        except ValueError as error:
+            raise ValidationError(str(error)) from error
+        response = HttpResponse(output.getvalue(), content_type=content_type)
+        response["Content-Disposition"] = (
+            f'attachment; filename="stocktake-{stock_count.count_no}-{group_by}.{extension}"'
+        )
+        return response
+
+    @action(detail=True, methods=["post"])
+    @transaction.atomic
     def apply(self, request, pk=None):
         stock_count = self.get_object()
         require_stocktake_store(request.user, stock_count.store_id)
@@ -1834,7 +1945,15 @@ class StockCountItemViewSet(CreatedByModelMixin, ModelViewSet):
         if StockCountItem.objects.filter(stock_count=count,item=item).exists():
             raise ValidationError("This article is already on the count sheet.")
         balance = InventoryBalance.objects.filter(store_id=count.store_id,item=item).first()
-        serializer.save(created_by=self.request.user, system_quantity=balance.quantity_in_stock if balance else Decimal("0.0000"))
+        serializer.save(
+            created_by=self.request.user,
+            system_quantity=balance.quantity_in_stock if balance else Decimal("0.0000"),
+            unit_cost_snapshot=(
+                balance.weighted_average_cost
+                if balance and balance.weighted_average_cost > Decimal("0")
+                else None
+            ),
+        )
 
     def perform_update(self, serializer):
         self._require_editable_count(serializer.instance.stock_count)

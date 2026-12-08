@@ -1083,11 +1083,31 @@ class StockCountItemSerializer(serializers.ModelSerializer):
     item_name = serializers.CharField(source="item.name", read_only=True)
     item_sku = serializers.CharField(source="item.sku", read_only=True)
     unit_name = serializers.SerializerMethodField()
+    item_group_name = serializers.SerializerMethodField()
+    major_group_name = serializers.SerializerMethodField()
     variance = serializers.DecimalField(max_digits=14, decimal_places=4, read_only=True)
+    unit_cost = serializers.DecimalField(
+        source="unit_cost_snapshot", max_digits=15, decimal_places=4, read_only=True
+    )
+    theoretical_value = serializers.DecimalField(max_digits=29, decimal_places=4, read_only=True)
+    actual_value = serializers.DecimalField(max_digits=29, decimal_places=4, read_only=True)
+    variance_value = serializers.DecimalField(max_digits=29, decimal_places=4, read_only=True)
+    valuation_status = serializers.SerializerMethodField()
 
     def get_unit_name(self, instance):
         unit = instance.item.base_unit
         return (unit.abbreviation or unit.name) if unit else instance.item.unit
+
+    def get_item_group_name(self, instance):
+        category = instance.item.category
+        return category.name if category.parent_id else "Unassigned item group"
+
+    def get_major_group_name(self, instance):
+        category = instance.item.category
+        return category.parent.name if category.parent_id else category.name
+
+    def get_valuation_status(self, instance):
+        return "valued" if instance.unit_cost_snapshot is not None else "cost_unavailable"
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -1099,7 +1119,8 @@ class StockCountItemSerializer(serializers.ModelSerializer):
         ):
             for field in (
                 "system_quantity", "variance", "variance_value",
-                "unit_cost", "cost", "theoretical_value",
+                "unit_cost", "cost", "theoretical_value", "actual_value",
+                "valuation_status", "unit_cost_snapshot",
             ):
                 data.pop(field, None)
         return data
@@ -1107,7 +1128,10 @@ class StockCountItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = StockCountItem
         fields = "__all__"
-        read_only_fields = ("id", "variance", "system_quantity", "created_at", "updated_at", "created_by")
+        read_only_fields = (
+            "id", "variance", "system_quantity", "unit_cost_snapshot",
+            "created_at", "updated_at", "created_by",
+        )
 
 
 class StockCountSerializer(serializers.ModelSerializer):
@@ -1129,15 +1153,21 @@ class StockCountSerializer(serializers.ModelSerializer):
         read_only_fields = (
             "id",
             "count_no",
-            "count_date",
             "conducted_by",
             "approved_by",
             "status",
             "inventory_changes_applied",
+            "correction_of",
+            "correction_reason",
             "created_at",
             "updated_at",
             "created_by",
         )
+
+    def validate_count_date(self, value):
+        if value > timezone.localdate():
+            raise serializers.ValidationError("A physical count date cannot be in the future.")
+        return value
 
 
 class SupplierPriceQuoteProposalSerializer(serializers.ModelSerializer):

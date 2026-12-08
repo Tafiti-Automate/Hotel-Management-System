@@ -54,6 +54,39 @@ class OutletAssignment(BaseModel):
         return f"{self.employee} -> {self.outlet}"
 
 
+class UsageGroup(BaseModel):
+    """Cost-Control-managed reason master for auditable stock usage postings."""
+
+    branch = models.ForeignKey(
+        "departments.Branch", on_delete=models.PROTECT, related_name="usage_groups"
+    )
+    name = models.CharField(max_length=100)
+    description = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta(BaseModel.Meta):
+        ordering = ("name",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=("branch", "name"), name="unique_usage_group_name_per_branch"
+            )
+        ]
+
+    def clean(self):
+        super().clean()
+        self.name = self.name.strip()
+        if not self.name:
+            raise ValidationError({"name": "Enter a usage group name."})
+
+    def save(self, *args, **kwargs):
+        self.name = self.name.strip()
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+
 class WasteRecord(BaseModel):
     STATUS_DRAFT = "draft"
     STATUS_SUBMITTED = "submitted"
@@ -72,6 +105,7 @@ class WasteRecord(BaseModel):
         ("vip_complimentary", "VIP complimentary"),
         ("staff_meal", "Staff meal"),
         ("quality_rejection", "Quality rejection"),
+        ("usage_group", "Configured usage group"),
         ("other", "Other"),
     )
 
@@ -105,6 +139,13 @@ class WasteRecord(BaseModel):
         validators=[validate_non_negative_decimal],
     )
     reason_code = models.CharField(max_length=40, choices=REASON_CHOICES)
+    usage_group = models.ForeignKey(
+        UsageGroup,
+        on_delete=models.PROTECT,
+        related_name="waste_records",
+        null=True,
+        blank=True,
+    )
     note = models.TextField(blank=True)
     evidence = models.FileField(upload_to="waste_evidence/", null=True, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_DRAFT)
@@ -138,6 +179,21 @@ class WasteRecord(BaseModel):
             ).quantize(Decimal("0.0001"))
         if self.reason_code == "other" and not self.note.strip():
             raise ValidationError({"note": "Describe the reason when Other is selected."})
+        if self.reason_code == "usage_group":
+            if not self.usage_group_id:
+                raise ValidationError({"usage_group": "Select a configured usage group."})
+            if self.outlet_id and self.usage_group.branch_id != self.outlet.branch_id:
+                raise ValidationError(
+                    {"usage_group": "The usage group must belong to the selected property."}
+                )
+            if not self.usage_group.is_active:
+                raise ValidationError({"usage_group": "Select an active usage group."})
+
+    @property
+    def reason_label(self):
+        if self.reason_code == "usage_group" and self.usage_group_id:
+            return self.usage_group.name
+        return self.get_reason_code_display()
 
     def save(self, *args, **kwargs):
         if self.item_id:
@@ -185,7 +241,7 @@ class WasteRecord(BaseModel):
                 ).quantize(Decimal("0.0001")) if valued else None,
                 wac_before=unit_cost if valued else None,
                 wac_after=unit_cost if valued else None,
-                note=f"{waste.get_reason_code_display()}: {waste.note}".strip(": "),
+                note=f"{waste.reason_label}: {waste.note}".strip(": "),
                 created_by=actor,
             )
             waste.status = self.STATUS_SUBMITTED

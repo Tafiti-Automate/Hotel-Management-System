@@ -14,6 +14,7 @@ from apps.materials_control.models import (
     POSSaleLine,
     Recipe,
     RecipeIngredient,
+    UsageGroup,
     WasteRecord,
 )
 
@@ -21,6 +22,7 @@ from apps.materials_control.models import (
 admin.site.register(
     (
         WasteRecord,
+        UsageGroup,
         Recipe,
         RecipeIngredient,
         POSPLUMapping,

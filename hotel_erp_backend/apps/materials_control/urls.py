@@ -17,12 +17,14 @@ from apps.materials_control.views import (
     POSSaleLineViewSet,
     RecipeIngredientViewSet,
     RecipeViewSet,
+    UsageGroupViewSet,
     WasteRecordViewSet,
 )
 
 
 router = DefaultRouter()
 router.register("outlet-assignments", OutletAssignmentViewSet, basename="outlet-assignment")
+router.register("usage-groups", UsageGroupViewSet, basename="usage-group")
 router.register("waste-records", WasteRecordViewSet, basename="waste-record")
 router.register("recipes", RecipeViewSet, basename="recipe")
 router.register("recipe-ingredients", RecipeIngredientViewSet, basename="recipe-ingredient")
@@ -41,4 +43,3 @@ urlpatterns = [
     path("global-command-search/", GlobalCommandSearchView.as_view(), name="global-command-search"),
     path("document-audit/<str:kind>/<uuid:document_id>/", DocumentAuditTimelineView.as_view(), name="materials-document-audit"),
 ] + router.urls
-

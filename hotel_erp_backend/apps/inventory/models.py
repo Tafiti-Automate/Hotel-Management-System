@@ -2671,10 +2671,18 @@ class StockCount(BaseModel):
     store = models.ForeignKey(StoreLocation, on_delete=models.PROTECT, related_name="stock_counts")
     conducted_by = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="stock_counts")
     approved_by = models.ForeignKey("employees.Employee", on_delete=models.SET_NULL, null=True, blank=True, related_name="approved_stock_counts")
-    count_date = models.DateField(auto_now_add=True)
+    count_date = models.DateField(default=timezone.localdate)
     status = models.CharField(max_length=20, choices=StockCountStatus.choices, default=StockCountStatus.DRAFT)
     note = models.TextField(blank=True)
     inventory_changes_applied = models.BooleanField(default=False)
+    correction_of = models.ForeignKey(
+        "self",
+        on_delete=models.PROTECT,
+        related_name="correction_counts",
+        null=True,
+        blank=True,
+    )
+    correction_reason = models.TextField(blank=True)
 
     class Meta(BaseModel.Meta):
         ordering = ("-count_date", "-created_at")
@@ -2698,7 +2706,15 @@ class StockCount(BaseModel):
             StockCountItem.objects.get_or_create(
                 stock_count=self,
                 item=balance.item,
-                defaults={"system_quantity": balance.quantity_in_stock, "physical_quantity": None},
+                defaults={
+                    "system_quantity": balance.quantity_in_stock,
+                    "physical_quantity": None,
+                    "unit_cost_snapshot": (
+                        balance.weighted_average_cost
+                        if balance.weighted_average_cost > Decimal("0")
+                        else None
+                    ),
+                },
             )
 
     def submit(self):
@@ -2800,6 +2816,13 @@ class StockCountItem(BaseModel):
     item = models.ForeignKey(Item, on_delete=models.PROTECT, related_name="stock_count_items")
     system_quantity = models.DecimalField(max_digits=14, decimal_places=4, default=Decimal("0.00"), validators=[validate_non_negative_decimal])
     physical_quantity = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True, default=None, validators=[validate_non_negative_decimal])
+    unit_cost_snapshot = models.DecimalField(
+        max_digits=15,
+        decimal_places=4,
+        null=True,
+        blank=True,
+        validators=[validate_non_negative_decimal],
+    )
     note = models.TextField(blank=True)
 
     class Meta(BaseModel.Meta):
@@ -2811,6 +2834,24 @@ class StockCountItem(BaseModel):
     @property
     def variance(self):
         return None if self.physical_quantity is None else self.physical_quantity - self.system_quantity
+
+    @property
+    def theoretical_value(self):
+        if self.unit_cost_snapshot is None:
+            return None
+        return (self.system_quantity * self.unit_cost_snapshot).quantize(Decimal("0.0001"))
+
+    @property
+    def actual_value(self):
+        if self.unit_cost_snapshot is None or self.physical_quantity is None:
+            return None
+        return (self.physical_quantity * self.unit_cost_snapshot).quantize(Decimal("0.0001"))
+
+    @property
+    def variance_value(self):
+        if self.unit_cost_snapshot is None or self.variance is None:
+            return None
+        return (self.variance * self.unit_cost_snapshot).quantize(Decimal("0.0001"))
 
     def __str__(self):
         return f"{self.stock_count} - {self.item}"

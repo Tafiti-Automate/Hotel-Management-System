@@ -30,6 +30,7 @@ from apps.materials_control.models import (
     POSSaleLine,
     Recipe,
     RecipeIngredient,
+    UsageGroup,
     WasteRecord,
 )
 from apps.materials_control.serializers import (
@@ -45,6 +46,7 @@ from apps.materials_control.serializers import (
     POSSaleLineSerializer,
     RecipeIngredientSerializer,
     RecipeSerializer,
+    UsageGroupSerializer,
     WasteRecordSerializer,
 )
 from core.mixins.viewsets import CreatedByModelMixin
@@ -389,9 +391,52 @@ class OutletAssignmentViewSet(CreatedByModelMixin, ModelViewSet):
         instance.delete()
 
 
+class UsageGroupViewSet(CreatedByModelMixin, ModelViewSet):
+    queryset = UsageGroup.objects.select_related("branch", "created_by")
+    serializer_class = UsageGroupSerializer
+    permission_classes = (IsAuthenticated,)
+    filterset_fields = ("branch", "is_active")
+    search_fields = ("name", "description")
+    ordering_fields = ("name", "created_at", "is_active")
+
+    def get_queryset(self):
+        employee = employee_for(self.request.user)
+        if not employee or not employee.is_active or not employee.branch_id:
+            return self.queryset.none()
+        queryset = super().get_queryset().filter(branch_id=employee.branch_id)
+        if has_role(self.request.user, "cost"):
+            return queryset
+        if has_role(self.request.user, "outlet", "department"):
+            return queryset.filter(is_active=True)
+        return queryset.none()
+
+    def _require_cost_controller(self):
+        employee = employee_for(self.request.user)
+        if not employee or not employee.is_active or not employee.branch_id or not has_role(
+            self.request.user, "cost"
+        ):
+            raise PermissionDenied("Only the Cost Controller can maintain usage groups.")
+        return employee
+
+    def perform_create(self, serializer):
+        employee = self._require_cost_controller()
+        serializer.save(branch=employee.branch, created_by=self.request.user)
+
+    def perform_update(self, serializer):
+        employee = self._require_cost_controller()
+        if serializer.instance.branch_id != employee.branch_id:
+            raise PermissionDenied("This usage group belongs to another property.")
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self._require_cost_controller()
+        raise ValidationError("Usage groups are retained for audit history. Deactivate the group instead.")
+
+
 class WasteRecordViewSet(CreatedByModelMixin, ModelViewSet):
     queryset = WasteRecord.objects.select_related(
-        "outlet__branch__hotel", "department", "item", "unit", "reported_by__user", "reviewed_by__user"
+        "outlet__branch__hotel", "department", "item", "unit", "usage_group__branch",
+        "reported_by__user", "reviewed_by__user"
     )
     serializer_class = WasteRecordSerializer
     filterset_fields = ("outlet", "department", "item", "reason_code", "status")
@@ -952,4 +997,3 @@ class IntegrationConfigViewSet(CreatedByModelMixin, ModelViewSet):
     def perform_destroy(self, instance):
         self._require_admin()
         instance.delete()
-

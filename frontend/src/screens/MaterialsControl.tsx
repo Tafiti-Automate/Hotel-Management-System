@@ -7,12 +7,13 @@ import {
   errorMessage,
   readBackendRecords,
   runBackendAction,
+  updateBackendRecord,
 } from '../lib/api'
 import type { Row } from '../lib/data'
 import { money } from '../lib/theme'
 import { useApp } from '../state/AppContext'
 
-export type MaterialsSection = 'waste' | 'recipes' | 'pos' | 'governance' | 'integrations'
+export type MaterialsSection = 'waste' | 'usageGroups' | 'recipes' | 'pos' | 'governance' | 'integrations'
 
 const id = (value: unknown) => String(value ?? '')
 const today = () => new Date().toISOString().slice(0, 10)
@@ -21,6 +22,7 @@ const titleCase = (value: unknown) => id(value).replace(/_/g, ' ').replace(/\b\w
 
 const sectionMeta: Record<MaterialsSection, { eyebrow: string; title: string; description: string; icon: string }> = {
   waste: { eyebrow: 'Outlet control', title: 'Waste & variance control', description: 'Record operational waste at source, reduce stock once, and route exceptions for independent review.', icon: 'delete_sweep' },
+  usageGroups: { eyebrow: 'Cost Control / Master data', title: 'Usage groups', description: 'Maintain approved usage classifications such as wastage, expiry, and spoilage for stock-reducing postings.', icon: 'category' },
   recipes: { eyebrow: 'Production control', title: 'Recipe costing', description: 'Maintain recipe yields, ingredient conversions, trim factors, and current food-cost targets.', icon: 'menu_book' },
   pos: { eyebrow: 'Cost control', title: 'POS depletion control', description: 'Map sales PLUs to published recipes and post ingredient usage without duplicate inventory movements.', icon: 'point_of_sale' },
   governance: { eyebrow: 'Finance control', title: 'Budgets & period close', description: 'Control cost-center commitments, decide overrides, close fiscal periods, and produce traceable GL exports.', icon: 'account_balance' },
@@ -37,6 +39,7 @@ export default function MaterialsControl({ section }: { section: MaterialsSectio
       <button type="button" className="mc-secondary" onClick={() => void app.refreshData()}><Icon name="sync" size={16} /> Refresh master data</button>
     </header>
     {section === 'waste' && <WasteControl />}
+    {section === 'usageGroups' && <UsageGroupControl />}
     {section === 'recipes' && <RecipeControl />}
     {section === 'pos' && <PosControl />}
     {section === 'governance' && <GovernanceControl />}
@@ -99,23 +102,28 @@ function WasteControl() {
   const role = id(app.user.role).toLowerCase()
   const canReport = ['department supervisor', 'outlet supervisor', 'supervisor'].includes(role)
   const canReview = ['department head', 'cost controller'].includes(role)
-  const paths = useMemo(() => ['waste-records'], [])
+  const paths = useMemo(() => ['waste-records', 'usage-groups'], [])
   const { records, loading, busy, error, act } = useRecords(paths)
   const waste = records['waste-records'] || []
-  const [form, setForm] = useState({ outlet: '', item: '', unit: '', quantity: '', reason_code: 'prep_spoilage', note: '' })
+  const [form, setForm] = useState({ outlet: '', item: '', unit: '', quantity: '', usage_group: '', reason_code: 'prep_spoilage', note: '' })
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({})
   const locations = app.data.locations as Row[]
   const items = app.data.items as Row[]
   const units = app.data.uoms as Row[]
+  const usageGroups = (records['usage-groups'] || []).filter((row) => row.is_active !== false)
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     const created = await act(() => createBackendRecord('waste-records', {
-      ...form, unit: form.unit || null, quantity: Number(form.quantity),
+      ...form,
+      unit: form.unit || null,
+      usage_group: form.usage_group || null,
+      reason_code: form.usage_group ? 'usage_group' : form.reason_code,
+      quantity: Number(form.quantity),
     }), 'Waste draft created') as Row | undefined
     if (!created?.id) return
     const posted = await act(() => runBackendAction('waste-records', id(created.id), 'submit'), 'Waste submitted and inventory adjusted')
-    if (posted) setForm({ outlet: '', item: '', unit: '', quantity: '', reason_code: 'prep_spoilage', note: '' })
+    if (posted) setForm({ outlet: '', item: '', unit: '', quantity: '', usage_group: '', reason_code: 'prep_spoilage', note: '' })
   }
 
   return <>
@@ -128,8 +136,9 @@ function WasteControl() {
           <label>Article *<select required value={form.item} onChange={(event) => { const item = items.find((row) => id(row.id) === event.target.value); setForm({ ...form, item: event.target.value, unit: id(item?.baseUnitId) }) }}><option value="">Select article</option>{items.map((row) => <option key={id(row.id)} value={id(row.id)}>{id(row.name)} · {id(row.sku)}</option>)}</select></label>
           <label>Quantity *<input required min="0.0001" step="0.0001" type="number" value={form.quantity} onChange={(event) => setForm({ ...form, quantity: event.target.value })} /></label>
           <label>Unit<select value={form.unit} onChange={(event) => setForm({ ...form, unit: event.target.value })}><option value="">Base unit</option>{units.map((row) => <option key={id(row.id)} value={id(row.id)}>{id(row.name)} ({id(row.abbr)})</option>)}</select></label>
-          <label>Reason *<select value={form.reason_code} onChange={(event) => setForm({ ...form, reason_code: event.target.value })}><option value="prep_spoilage">Kitchen prep spoilage</option><option value="broken_service">Broken in service</option><option value="expired">Expired</option><option value="vip_complimentary">VIP complimentary</option><option value="staff_meal">Staff meal</option><option value="quality_rejection">Quality rejection</option><option value="other">Other</option></select></label>
-          <label className="wide">Operational note {form.reason_code === 'other' ? '*' : ''}<textarea required={form.reason_code === 'other'} value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} placeholder="What happened, where, and who verified it?" /></label>
+          <label>Usage group<select value={form.usage_group} onChange={(event) => setForm({ ...form, usage_group: event.target.value })}><option value="">Use a standard reason</option>{usageGroups.map((row) => <option key={id(row.id)} value={id(row.id)}>{id(row.name)}</option>)}</select></label>
+          <label>Reason *<select disabled={Boolean(form.usage_group)} value={form.usage_group ? 'usage_group' : form.reason_code} onChange={(event) => setForm({ ...form, reason_code: event.target.value })}>{form.usage_group && <option value="usage_group">Configured usage group</option>}<option value="prep_spoilage">Kitchen prep spoilage</option><option value="broken_service">Broken in service</option><option value="expired">Expired</option><option value="vip_complimentary">VIP complimentary</option><option value="staff_meal">Staff meal</option><option value="quality_rejection">Quality rejection</option><option value="other">Other</option></select></label>
+          <label className="wide">Operational note {!form.usage_group && form.reason_code === 'other' ? '*' : ''}<textarea required={!form.usage_group && form.reason_code === 'other'} value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} placeholder="What happened, where, and who verified it?" /></label>
         </div>
         <button className="mc-primary" disabled={busy}><Icon name="send" size={16} /> Save, submit & adjust stock</button>
       </form>}
@@ -143,6 +152,41 @@ function WasteControl() {
             <button disabled={busy} className="mc-secondary" onClick={() => void act(() => runBackendAction('waste-records', id(row.id), 'review', { note: reviewNotes[id(row.id)] || '', flagged: false }), 'Waste reviewed')}>Accept</button>
             <button disabled={busy || !(reviewNotes[id(row.id)] || '').trim()} className="mc-danger" onClick={() => void act(() => runBackendAction('waste-records', id(row.id), 'review', { note: reviewNotes[id(row.id)], flagged: true }), 'Waste flagged for investigation')}>Flag</button>
           </div>}
+        </article>)}</div>}
+      </section>
+    </div>
+  </>
+}
+
+function UsageGroupControl() {
+  const paths = useMemo(() => ['usage-groups'], [])
+  const { records, loading, busy, error, act } = useRecords(paths)
+  const groups = records['usage-groups'] || []
+  const [name, setName] = useState('')
+  const [description, setDescription] = useState('')
+  const create = async (event: FormEvent) => {
+    event.preventDefault()
+    const saved = await act(() => createBackendRecord('usage-groups', {
+      name: name.trim(), description: description.trim(), is_active: true,
+    }), 'Usage group created')
+    if (saved) { setName(''); setDescription('') }
+  }
+  return <>
+    {error && <div className="mc-alert">{error}</div>}
+    <div className="mc-grid">
+      <form className="mc-card mc-form" onSubmit={create}>
+        <div className="mc-card-head"><div><h2>Create usage group</h2><p>Only Cost Control can maintain this master list.</p></div><Icon name="add_circle" size={20} /></div>
+        <div className="mc-fields">
+          <label>Group name *<input required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Wastage, Expired, Spoilage" /></label>
+          <label>Description<textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="When should operational teams use this classification?" /></label>
+        </div>
+        <button className="mc-primary" disabled={busy || !name.trim()}><Icon name="save" size={16} /> Save usage group</button>
+      </form>
+      <section className="mc-card">
+        <div className="mc-card-head"><div><h2>Configured groups</h2><p>Inactive groups remain on historical stock records but cannot be selected for new postings.</p></div><span className="mc-count">{groups.length}</span></div>
+        {!groups.length ? <Empty loading={loading}>No usage groups are configured for this property.</Empty> : <div className="mc-list">{groups.map((row) => <article className="mc-list-row" key={id(row.id)}>
+          <div className="mc-row-main"><strong>{id(row.name)}</strong><small>{id(row.description) || 'No description'}</small></div>
+          <div className="mc-row-side"><Status value={row.is_active === false ? 'inactive' : 'active'} /><button type="button" className="mc-secondary" disabled={busy} onClick={() => void act(() => updateBackendRecord('usage-groups', id(row.id), { is_active: row.is_active === false }), row.is_active === false ? 'Usage group activated' : 'Usage group deactivated')}>{row.is_active === false ? 'Activate' : 'Deactivate'}</button></div>
         </article>)}</div>}
       </section>
     </div>
