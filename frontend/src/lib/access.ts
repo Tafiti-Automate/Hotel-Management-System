@@ -232,6 +232,7 @@ export function canAccessRoute(user: AccessUser, route: string): boolean {
   if (route === 'security-centre') return Boolean(user.isSuperuser || role === 'system administrator')
   if (route === 'employee-access-requests') return user.isSuperuser||['system administrator','hr manager'].includes(role)
   if (route === 'pos-menu-management') return !user.isSuperuser && role==='cost controller' && user.permissions.includes('materials_control.view_recipe')
+  if (route === 'usage-groups') return !user.isSuperuser && role === 'cost controller'
   if (route === 'financial-reports') return !user.isSuperuser && ['cost controller', 'financial manager', 'general manager'].includes(role)
   // IT may configure and inspect master data, never operate financial or stock transactions.
   if (user.isSuperuser || role === 'system administrator') return adminAllowedRoutes.has(route)

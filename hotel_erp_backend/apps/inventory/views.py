@@ -1872,7 +1872,10 @@ class StockCountViewSet(CreatedByModelMixin, ModelViewSet):
     @action(detail=True, methods=["get"], url_path="variance-export")
     def variance_export(self, request, pk=None):
         stock_count = self.get_object()
-        output_format = str(request.query_params.get("format") or "xlsx").lower()
+        if stock_count.status not in (StockCountStatus.SUBMITTED, StockCountStatus.APPROVED, StockCountStatus.APPLIED):
+            raise ValidationError("Submit the physical count before exporting theoretical quantities and variances.")
+        # DRF reserves the 'format' query parameter for renderer negotiation.
+        output_format = str(request.query_params.get("output_format") or request.query_params.get("format") or "xlsx").lower()
         group_by = str(request.query_params.get("group_by") or "detail").lower()
         try:
             if output_format == "xlsx":

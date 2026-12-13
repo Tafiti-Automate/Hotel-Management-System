@@ -283,6 +283,53 @@ class FinancialAssets(FinancialBase):
         return Response({'id': str(asset.pk), 'tag': asset.tag}, status=201)
 
 
+class FinancialAssetReceipts(FinancialBase):
+    """Read-only posted procurement evidence, not a capitalisation transaction."""
+    def get(self, request):
+        scope = self.scope(request)
+        data = DateInput(data=request.query_params)
+        data.is_valid(raise_exception=True)
+        start, end = data.validated_data['start'], data.validated_data['end']
+        if start > end:
+            raise ValidationError('Start date must not exceed end date.')
+        from django.db.models import Q
+        from apps.procurement.models import GoodsReceiptItem
+        from core.constants.choices import ItemBusinessType, GoodsReceiptStatus
+        groups = Q()
+        for name in ('asset', 'assets', 'fixed asset', 'fixed assets'):
+            groups |= Q(item__category__name__iexact=name) | Q(item__category__parent__name__iexact=name)
+        receipts = GoodsReceiptItem.objects.filter(
+            Q(item__business_type=ItemBusinessType.FIXED_ASSET) | groups,
+            goods_receipt__purchase_order__requisition__branch_id=scope['branch_id'],
+            goods_receipt__status=GoodsReceiptStatus.POSTED,
+            goods_receipt__received_date__range=(start, end),
+            inventory_changes_applied=True,
+        ).select_related('goods_receipt__purchase_order__supplier', 'purchase_order_item', 'item__category__parent',
+                         'store', 'direct_issue_department').order_by('-goods_receipt__received_date', 'item__name', 'pk')
+        rows = []
+        for receipt in receipts.iterator(chunk_size=250):
+            try:
+                quantity = receipt.inventory_post_quantity(require_accepted=True)
+            except DjangoValidationError:
+                rows.append({'id': str(receipt.pk), 'grn': receipt.goods_receipt.grn_number,
+                             'date': receipt.goods_receipt.received_date.isoformat(), 'article': receipt.item.name,
+                             'sku': receipt.item.sku, 'accepted_quantity': None, 'receipt_value_ugx': None,
+                             'classification': receipt.item.get_business_type_display(),
+                             'destination': str(receipt.store or receipt.direct_issue_department or ''),
+                             'review_status': 'Inspection evidence incomplete — investigate'})
+                continue
+            if quantity <= 0:
+                continue
+            rows.append({'id': str(receipt.pk), 'grn': receipt.goods_receipt.grn_number,
+                         'date': receipt.goods_receipt.received_date.isoformat(), 'article': receipt.item.name,
+                         'sku': receipt.item.sku, 'accepted_quantity': str(quantity),
+                         'receipt_value_ugx': str((quantity * receipt.base_unit_cost).quantize(Decimal('0.01'))),
+                         'classification': receipt.item.get_business_type_display(),
+                         'destination': str(receipt.store or receipt.direct_issue_department or ''),
+                         'review_status': 'Compare against asset register and GL'})
+        return Response(rows)
+
+
 class DepreciationInput(serializers.Serializer):
     period_end = serializers.DateField()
 

@@ -4,7 +4,7 @@ import EnterpriseTable, { type EnterpriseColumn } from '../../components/Enterpr
 import ConfirmTransaction from '../../components/ConfirmTransaction'
 import WorkflowPrerequisite from '../../components/WorkflowPrerequisite'
 import {
-  createBackendRecord, errorMessage, runBackendAction, updateBackendRecord, fetchOperationalReport, readBackendPayload,
+  createBackendRecord, errorMessage, runBackendAction, updateBackendRecord, fetchOperationalReport, readBackendPayload, downloadBackendFile,
 } from '../../lib/api'
 import { useApp } from '../../state/AppContext'
 import { printReturnNote, exportReturnRegister } from './returnDocuments'
@@ -229,6 +229,7 @@ export function EnterpriseStocktakeSheet() {
   const [unsynced,setUnsynced]=useState(false)
   useEffect(()=>{
     if(typeof window==='undefined'||!id)return
+    setDraft({});setUnsynced(false)
     try{const saved=window.localStorage.getItem(storageKey);if(saved){setDraft(JSON.parse(saved) as Record<string,string>);setUnsynced(true)}}catch{setDraft({})}
   },[id,storageKey])
   const createSheet=async()=>{
@@ -248,7 +249,7 @@ export function EnterpriseStocktakeSheet() {
   const sync=async()=>{
     if(!navigator.onLine){return}
     const pairs=Object.entries(draft).filter(([_,value])=>/^(\d+)(\.\d{1,4})?$/.test(value))
-    if(!pairs.length)return
+    if(!pairs.length||pairs.length!==Object.keys(draft).length){app.showWorkflowAlert('Invalid count','Correct all unsynced quantities before synchronising.','warning');return}
     const ok=await execute(async()=>{
       for(const [lineId,value] of pairs)await updateBackendRecord('stock-count-items',lineId,{physical_quantity:value})
     },'Physical counts synced to Django')
@@ -256,6 +257,16 @@ export function EnterpriseStocktakeSheet() {
   }
   const submit=async()=>execute(()=>runBackendAction('stock-counts',id,'submit'),'Count sheet submitted for independent Finance review')
   const app=useApp()
+  const correctCount=async()=>{
+    if(!count||busy||unsynced)return
+    const posted=str(count.status)==='applied'
+    const reason=window.prompt(posted?'Reason for a new correction count (at least 8 characters)':'Reason for reopening the count (at least 8 characters)')
+    if(!reason||reason.trim().length<8)return
+    await execute(async()=>{
+      const result=await runBackendAction('stock-counts',id,posted?'create-correction':'reopen',{reason:reason.trim()})
+      setChosenId(str(result.id)||id)
+    },posted?'Linked correction count created; recount and submit for Finance review':'Count reopened; amend quantities and resubmit for Finance review')
+  }
   const printBlindCount=()=>{
     if(!count||!items.length)return
     const esc=(v:unknown)=>str(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')
@@ -285,6 +296,7 @@ export function EnterpriseStocktakeSheet() {
         <div><strong>{str(count.count_no)}</strong><small>{str(count.store_name||count.store)} · {dateStr(count.count_date)}</small></div><StatusPill status={count.status}/>
         <div className={unsynced?'mc-state mc-state-warn':'mc-state'}>{unsynced?'Local changes not synced':'Count sheet synced'}</div>
       </section>
+      {['submitted','approved','applied'].includes(str(count.status))&&<div className="mc-decision-bar"><button type="button" className={btn} disabled={busy||unsynced} onClick={()=>void correctCount()}>{str(count.status)==='applied'?'Create linked correction count':'Reopen for correction'}</button><small>Correction requires a reason and a new independent Finance review. Posted movements remain unchanged.</small></div>}
       <section className="mc-dense-panel mc-count-grid"><header className="mc-panel-title">Physical shelf count <small>{completed} / {rawItems.length} recorded</small></header><label className="mc-field"><span>Search article by name, code or bin</span><input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search this store’s articles…"/></label>
         {editable && <div className="mc-count-setup"><label className="mc-field"><span>Add physically found article (search above)</span><select value={foundArticle} onChange={e=>setFoundArticle(e.target.value)}><option value="">Select article not yet counted</option>{(data.items||[]).filter(article=>article.is_active!==false&&!rawItems.some(line=>str(line.item)===str(article.id))&&[str(article.name),str(article.sku)].join(' ').toLowerCase().includes(search.trim().toLowerCase())).map(article=><option key={str(article.id)} value={str(article.id)}>{str(article.name)} · {str(article.sku)}</option>)}</select></label><label className="mc-field"><span>Actual quantity</span><input type="number" min="0" step="0.0001" value={foundQuantity} onChange={e=>setFoundQuantity(e.target.value)}/></label><button className={primary} disabled={busy||unsynced||!foundArticle||!/^\d+(\.\d{1,4})?$/.test(foundQuantity)} onClick={()=>void execute(async()=>{await createBackendRecord('stock-count-items',{stock_count:id,item:foundArticle,physical_quantity:foundQuantity});setFoundArticle('');setFoundQuantity('')},'Additional article counted')}>Add article to count</button></div>}
         <div className="mc-table-scroll"><table className="mc-simple-table"><thead><tr><th>Shelf / Bin</th><th>Article</th><th>Base unit</th><th>Physical count</th></tr></thead>
@@ -295,7 +307,7 @@ export function EnterpriseStocktakeSheet() {
             onChange={event=>update(str(line.id),event.target.value)}
             onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();(event.currentTarget.closest('tr')?.nextElementSibling?.querySelector('input') as HTMLInputElement|null)?.focus()}}}/>
             <small className="mc-mono">#{index+1}</small></td></tr>)}</tbody></table></div>
-        <div className="mc-decision-bar"><button className={btn} disabled={!unsynced||busy||!navigator.onLine} onClick={()=>void sync()}>
+        <div className="mc-decision-bar"><button className={btn} disabled={!editable||!unsynced||busy||(typeof navigator!=='undefined'&&!navigator.onLine)} onClick={()=>void sync()}>
             <Icon name="sync" size={16}/> Sync saved counts</button>
           <ConfirmTransaction title="Submit blind count?" description="Confirm all shelf and bottle quantities have synced. Django will lock this count sheet for review."
             confirmLabel="Submit count sheet" className={primary} disabled={busy||!editable||unsynced||completed!==rawItems.length||!rawItems.length} busy={busy} onConfirm={submit}>
@@ -815,15 +827,35 @@ export function EnterpriseStocktakeVariance() {
     return ()=>{active=false}
   },[ledgerKey,countId,storeId,selectedItem,ledgerPage])
   const ledger=ledgerState.key===ledgerKey?ledgerState.rows:[]
+  const numeric=(v:unknown)=>v==null||v===''||!Number.isFinite(Number(v))?null:Number(v)
+  const formatQuantity=(v:unknown)=>numeric(v)==null?'—':Number(v).toLocaleString('en-UG',{minimumFractionDigits:2,maximumFractionDigits:4})
   const cols:EnterpriseColumn<ApiRow>[]=[
     {id:'item',label:'Article',value:r=>articleName(r)},
-    {id:'system',label:'Theoretical SOH',value:r=>dec(r.system_quantity),numeric:true},
-    {id:'physical',label:'Actual count',value:r=>dec(r.physical_quantity),numeric:true},
-    {id:'variance',label:'Variance Qty',value:r=>dec(r.physical_quantity)-dec(r.system_quantity),numeric:true,
-      render:r=><span className={dec(r.physical_quantity)-dec(r.system_quantity)<0?'mc-cost-over':'mc-cost-ok'}>{amount(dec(r.physical_quantity)-dec(r.system_quantity))}</span>},
-    {id:'valued',label:'Variance Value',value:r=>dec(r.variance_value),numeric:true},
+    {id:'unit',label:'Unit',value:r=>str(r.unit_name)||'—'},
+    {id:'system',label:'Theoretical SOH',value:r=>numeric(r.system_quantity),numeric:true,render:r=>formatQuantity(r.system_quantity)},
+    {id:'physical',label:'Actual count',value:r=>numeric(r.physical_quantity),numeric:true,render:r=>formatQuantity(r.physical_quantity)},
+    {id:'variance',label:'Variance Qty',value:r=>numeric(r.variance),numeric:true,
+      render:r=><span className={numeric(r.variance)==null?'':Number(r.variance)<0?'mc-cost-over':'mc-cost-ok'}>{formatQuantity(r.variance)}</span>},
+    {id:'valued',label:'Variance Value (UGX)',value:r=>numeric(r.variance_value),numeric:true,render:r=>formatQuantity(r.variance_value)},
   ]
+  const [exportBusy,setExportBusy]=useState(false)
+  const [exportError,setExportError]=useState('')
+  const downloadVariance=async(format:'xlsx'|'pdf')=>{
+    if(!countId||exportBusy)return
+    setExportBusy(true);setExportError('')
+    try{await downloadBackendFile('stock-counts/'+encodeURIComponent(countId)+'/variance-export?output_format='+format,'stocktake-'+str(count?.count_no)+'.'+format)}
+    catch(e){setExportError(errorMessage(e))}finally{setExportBusy(false)}
+  }
   const countLines=lines.length
+  const printVariance=()=>{
+    if(!count||detail.loading||detail.error)return
+    const esc=(v:unknown)=>str(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')
+    const popup=window.open('','_blank')
+    if(!popup){setExportError('Allow pop-ups for this site to print the stocktake.');return}
+    const rows=lines.map(r=>'<tr>'+[articleName(r),str(r.unit_name)||'—',formatQuantity(r.system_quantity),formatQuantity(r.physical_quantity),formatQuantity(r.variance),formatQuantity(r.variance_value)].map((v,i)=>'<td'+(i>1?' class="num"':'')+'>'+esc(v)+'</td>').join('')+'</tr>').join('')
+    popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Stocktake variance</title><style>@page{size:A4 landscape;margin:14mm}body{font:12px Arial;color:#172b24}table{width:100%;border-collapse:collapse}th,td{border:1px solid #9aac9f;padding:8px;text-align:left}th{background:#eaf1ed}thead{display:table-header-group}tr{break-inside:avoid}.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}@media print{button{display:none}}</style></head><body><h1>Stocktake variance report</h1><p>'+esc(count.count_no)+' · '+esc(count.store_name||count.store)+' · '+esc(count.count_date)+' · '+esc(count.status)+'</p><p>All articles in the selected session. Variance values in UGX; unavailable values are not zero.</p><button onclick="window.print()">Print / Save PDF</button><table><thead><tr><th>Article</th><th>Unit</th><th class="num">Theoretical SOH</th><th class="num">Actual count</th><th class="num">Variance Qty</th><th class="num">Variance Value (UGX)</th></tr></thead><tbody>'+rows+'</tbody></table></body></html>')
+    popup.document.close();popup.focus();popup.print()
+  }
   return <WorkspacePage section="F&B Cost Control / Stocktake" title={'Actual vs. theoretical · '+str(count?.count_no||'')}
     subtitle="Audit physical stock counts against the frozen theoretical snapshot and trace ledger movements."
     actions={<button className={btn} onClick={()=>{void reload();void detail.reload()}}><Icon name="refresh" size={15}/> Refresh</button>}>
@@ -832,11 +864,12 @@ export function EnterpriseStocktakeVariance() {
       <option value="">Choose count session</option>{eligibleCounts.map(row=><option value={str(row.id)} key={str(row.id)}>{str(row.count_no)} · {str(row.store_name||row.store)} · {str(row.created_by_name||row.conducted_by_name||'Author not recorded')} · {str(row.status)}</option>)}
     </select></label>}
     {!loading&&!error&&eligibleCounts.length>0&&<EnterpriseTable<ApiRow> label="Stocktake register" rows={eligibleCounts} columns={[{id:'ref',label:'Count reference',value:r=>str(r.count_no)},{id:'store',label:'Store',value:r=>str(r.store_name||r.store)},{id:'date',label:'Count date',value:r=>dateStr(r.count_date)},{id:'author',label:'List author',value:r=>str(r.created_by_name)||'Not recorded'},{id:'counter',label:'Counted by',value:r=>str(r.conducted_by_name)||'Not recorded'},{id:'status',label:'Status',value:r=>str(r.status)}]} onOpen={r=>setChosenId(str(r.id))}/>}
-    {count&&<StateMessage loading={detail.loading} error={detail.error}/>}
+    {count&&<StateMessage loading={detail.loading} error={detail.error||exportError}/>}
     {!loading&&!error&&(!count?<StateMessage empty>{eligibleCounts.length?'Select a stocktake from the register.':'No submitted stocktakes yet. Complete and submit a physical count first.'}</StateMessage>:detail.loading||detail.error?null:<>
       <div className="mc-compact-metrics"><div><span>Counted Articles</span><strong>{countLines}</strong></div>
         <div><span>Negative variances</span><strong>{lines.filter(r=>dec(r.physical_quantity)<dec(r.system_quantity)).length}</strong></div>
         <div><span>Positive variances</span><strong>{lines.filter(r=>dec(r.physical_quantity)>dec(r.system_quantity)).length}</strong></div></div>
+      <div className="mc-decision-bar"><button className={btn} disabled={exportBusy||detail.loading} onClick={()=>void downloadVariance('xlsx')}>Export Excel (.xlsx)</button><button className={btn} disabled={exportBusy||detail.loading} onClick={()=>void downloadVariance('pdf')}>Export PDF</button><button className={btn} disabled={detail.loading} onClick={printVariance}><Icon name="print" size={15}/> Print report</button><small>Exports include the entire selected count, not just the visible page.</small></div>
       <EnterpriseTable<ApiRow> label="Stocktake audit matrix" rows={lines} columns={cols}
         onOpen={row=>{setSelectedItem(str(row.item));setLedgerPage(1)}}/>
       {selectedItem&&<section className="mc-dense-panel mc-footer-panel">

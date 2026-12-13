@@ -174,6 +174,17 @@ export default function StoreInventory() {
       setFoundArticle('');setFoundQty('');setFoundSearch('')
     }
   }
+  const correctCount=async()=>{
+    if(!selected||busy)return
+    const posted=id(selected.status)==='applied'
+    const reason=window.prompt(posted?'Reason for a new correction count (at least 8 characters)':'Reason for reopening (at least 8 characters)')
+    if(!reason||reason.trim().length<8)return
+    const saved=await execute(async()=>{
+      const result=await runBackendAction('stock-counts',id(selected.id),posted?'create-correction':'reopen',{reason:reason.trim()})
+      setSelectedId(id(result.id)||id(selected.id))
+    },posted?'Linked correction count created':'Count reopened for correction')
+    if(saved)setTab('gather')
+  }
   const printList = (count: Row) => {
     const lines = countItems.filter((line) => id(line.stock_count) === id(count.id))
     const escape = (value: unknown) => id(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -194,6 +205,7 @@ export default function StoreInventory() {
     </header>
 
     {tab === 'gather' && selected && ['draft','in_progress'].includes(id(selected.status)) && <section className="store-inventory-card"><h2>Add physically found article</h2><p>Record an article absent from the count sheet without changing live stock.</p><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><input aria-label="Search articles" placeholder="Name or SKU" value={foundSearch} onChange={e=>setFoundSearch(e.target.value)}/><select aria-label="Additional article" value={foundArticle} onChange={e=>setFoundArticle(e.target.value)}><option value="">Select article</option>{app.data.items.filter(item=>item.is_active!==false&&!selectedItems.some(line=>id(line.item)===id(item.id))&&[item.name,item.sku].join(' ').toLowerCase().includes(foundSearch.toLowerCase())).map(item=><option key={id(item.id)} value={id(item.id)}>{id(item.name)} · {id(item.sku)}</option>)}</select><input aria-label="Found physical quantity" type="number" min="0" step="0.0001" value={foundQty} onChange={e=>setFoundQty(e.target.value)}/><button type="button" className="store-inventory-primary" disabled={busy||!foundArticle||Boolean(validateCount(foundQty))} onClick={()=>void addFoundArticle()}>Add article to count</button></div></section>}
+    {selected&&['gather','receipts'].includes(tab)&&['submitted','approved','applied'].includes(id(selected.status))&&<section className="store-inventory-card"><h2>Correct {id(selected.count_no)}</h2><p>Record a reason and resubmit for independent Finance approval. Posted stocktakes require a separate linked correction count.</p><button type="button" className="store-inventory-primary" disabled={busy||loading} onClick={()=>void correctCount()}>{id(selected.status)==='applied'?'Create linked correction count':'Reopen for correction'}</button></section>}
     {error && <div className="store-inventory-error" role="alert"><Icon name="error" size={17} />{error}</div>}
 
     <nav className="store-inventory-tabs" aria-label="Manage Inventory">

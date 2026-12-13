@@ -98,6 +98,7 @@ const roleNavigation: Record<string, NavGroup[]> = {
       { route: 'locations', label: 'Stores management', icon: 'warehouse' },
       { route: 'departments', label: 'Departments management', icon: 'account_tree' },
       { route: 'categories', label: 'Major & Item Groups', icon: 'category' },
+      { route: 'usage-groups', label: 'Usage Groups', icon: 'category' },
       { route: 'items', label: 'Articles', icon: 'inventory_2' },
       { route: 'uoms', label: 'Units & conversions', icon: 'straighten' },
     ] },

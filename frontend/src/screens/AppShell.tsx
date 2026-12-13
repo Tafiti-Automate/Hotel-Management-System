@@ -172,6 +172,7 @@ export default function AppShell() {
   else if (route === 'transfer-dispatch') content = <TransferDispatchConsole />
   else if (route === 'new-store-request') content = <InternalRequestBuilder />
   else if (route === 'incoming-pickup') content = <IncomingPickup />
+  else if (route === 'usage-groups') content = <MaterialsControl section="usageGroups" />
   else if (route === 'waste-control') content = <MaterialsControl section="waste" />
   else if (route === 'recipes-production') content = <MaterialsControl section="recipes" />
   else if (route === 'pos-control') content = <MaterialsControl section="pos" />

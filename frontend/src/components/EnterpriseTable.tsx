@@ -101,11 +101,12 @@ export default function EnterpriseTable<T extends { id?: string }>({
     </div>
     <div className="mc-dense-scroll"><table className="mc-dense-table">
       <thead>{table.getHeaderGroups().map((group) => <tr key={group.id}>{group.headers.map((header) => <th
-        key={header.id} scope="col" style={columns.find((col) => col.id === header.column.id)?.width
-          ? { width: columns.find((col) => col.id === header.column.id)?.width } : undefined}
+        key={header.id} scope="col" className={columns.find(col => col.id === header.column.id)?.numeric ? 'mc-num' : undefined}
+        style={{width: columns.find(col => col.id === header.column.id)?.width,
+          ...(columns.find(col => col.id === header.column.id)?.numeric ? {textAlign:'right',fontVariantNumeric:'tabular-nums'} : {})}}
         aria-sort={header.column.getIsSorted() === 'asc' ? 'ascending' : header.column.getIsSorted() === 'desc' ? 'descending' : 'none'}>
         {header.column.getCanSort() ? <button type="button" onClick={header.column.getToggleSortingHandler()}
-          className="mc-sort-head">{flexRender(header.column.columnDef.header, header.getContext())}
+          className="mc-sort-head" style={columns.find(col => col.id === header.column.id)?.numeric ? {justifyContent:'flex-end',width:'100%',textAlign:'right'} : undefined}>{flexRender(header.column.columnDef.header, header.getContext())}
           {header.column.getIsSorted() ? <Icon name={header.column.getIsSorted() === 'asc' ? 'arrow_upward' : 'arrow_downward'} size={12} /> : null}
         </button> : flexRender(header.column.columnDef.header, header.getContext())}
       </th>)}</tr>)}</thead>
@@ -121,7 +122,8 @@ export default function EnterpriseTable<T extends { id?: string }>({
             if (sibling instanceof HTMLElement) sibling.focus()
           }
         }}>
-        {row.getVisibleCells().map((cell) => <td key={cell.id} className={columns.find((col) => col.id === cell.column.id)?.numeric ? 'mc-num' : ''}>
+        {row.getVisibleCells().map((cell) => <td key={cell.id} className={columns.find((col) => col.id === cell.column.id)?.numeric ? 'mc-num' : ''}
+          style={columns.find(col => col.id === cell.column.id)?.numeric ? {textAlign:'right',fontVariantNumeric:'tabular-nums',whiteSpace:'nowrap'} : undefined}>
           {flexRender(cell.column.columnDef.cell, cell.getContext())}
         </td>)}
       </tr>)}
