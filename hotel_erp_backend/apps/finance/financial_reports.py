@@ -237,8 +237,8 @@ class FinancialJournals(FinancialBase):
         data.is_valid(raise_exception=True)
         values = dict(data.validated_data)
         values['lines'] = [(l['account'], l['debit'], l['credit']) for l in values['lines']]
-        if values['source_key'].strip().lower().startswith('asset-dep:'):
-            raise ValidationError('Reserved depreciation source reference.')
+        if values['source_key'].strip().lower().startswith(('asset-dep:','asset-acq:')):
+            raise ValidationError('Reserved fixed asset source reference.')
         journal = checked(prepare_journal, **scope, **values)
         return Response({'id': str(journal.pk), 'status': journal.status}, status=201)
 
@@ -292,14 +292,11 @@ class FinancialAssetReceipts(FinancialBase):
         start, end = data.validated_data['start'], data.validated_data['end']
         if start > end:
             raise ValidationError('Start date must not exceed end date.')
-        from django.db.models import Q
         from apps.procurement.models import GoodsReceiptItem
-        from core.constants.choices import ItemBusinessType, GoodsReceiptStatus
-        groups = Q()
-        for name in ('asset', 'assets', 'fixed asset', 'fixed assets'):
-            groups |= Q(item__category__name__iexact=name) | Q(item__category__parent__name__iexact=name)
+        from core.constants.choices import GoodsReceiptStatus
+        from .asset_acquisition import asset_receipt_filter, require_no_returns
         receipts = GoodsReceiptItem.objects.filter(
-            Q(item__business_type=ItemBusinessType.FIXED_ASSET) | groups,
+            asset_receipt_filter(),
             goods_receipt__purchase_order__requisition__branch_id=scope['branch_id'],
             goods_receipt__status=GoodsReceiptStatus.POSTED,
             goods_receipt__received_date__range=(start, end),
@@ -316,18 +313,56 @@ class FinancialAssetReceipts(FinancialBase):
                              'sku': receipt.item.sku, 'accepted_quantity': None, 'receipt_value_ugx': None,
                              'classification': receipt.item.get_business_type_display(),
                              'destination': str(receipt.store or receipt.direct_issue_department or ''),
+                             'allocated_units': None, 'remaining_units': None, 'asset_tags': '', 'can_prepare': False,
                              'review_status': 'Inspection evidence incomplete — investigate'})
                 continue
             if quantity <= 0:
                 continue
+            linked = list(receipt.fixed_assets.select_related('acquisition_journal').order_by('receipt_unit'))
+            remaining = quantity - len(linked)
+            eligible = quantity == quantity.to_integral_value() and quantity <= 100000 and remaining > 0
+            review_status = 'Ready for Finance verification' if eligible else ('All units allocated' if remaining == 0 else 'Verify whole-unit asset quantity')
+            try:
+                require_no_returns(receipt)
+            except DjangoValidationError:
+                eligible = False
+                review_status = 'Supplier return activity — reconcile first'
             rows.append({'id': str(receipt.pk), 'grn': receipt.goods_receipt.grn_number,
                          'date': receipt.goods_receipt.received_date.isoformat(), 'article': receipt.item.name,
                          'sku': receipt.item.sku, 'accepted_quantity': str(quantity),
                          'receipt_value_ugx': str((quantity * receipt.base_unit_cost).quantize(Decimal('0.01'))),
                          'classification': receipt.item.get_business_type_display(),
                          'destination': str(receipt.store or receipt.direct_issue_department or ''),
-                         'review_status': 'Compare against asset register and GL'})
+                         'allocated_units': len(linked), 'remaining_units': str(remaining),
+                         'asset_tags': ', '.join(f'{a.tag} ({a.acquisition_journal.status})' for a in linked),
+                         'can_prepare': eligible, 'review_status': review_status})
         return Response(rows)
+
+
+class AssetAcquisitionInput(serializers.Serializer):
+    receipt_id = serializers.UUIDField()
+    tag = serializers.CharField(max_length=80)
+    category = serializers.ChoiceField(choices=CATEGORY_CHOICES)
+    in_service_date = serializers.DateField()
+    location = serializers.CharField(max_length=150)
+    serial_number = serializers.CharField(max_length=100,allow_blank=True,default='')
+    residual_value = serializers.DecimalField(max_digits=18,decimal_places=2,min_value=0)
+    annual_rate = serializers.DecimalField(max_digits=5,decimal_places=2,min_value=0,max_value=100)
+    cost_account = serializers.CharField(max_length=50)
+    accumulated_account = serializers.CharField(max_length=50)
+    expense_account = serializers.CharField(max_length=50)
+    offset_account = serializers.CharField(max_length=50)
+    evidence = serializers.CharField(max_length=4000,min_length=12)
+    confirm_unposted = serializers.BooleanField()
+
+class FinancialAssetAcquisitions(FinancialBase):
+    def post(self, request):
+        from .asset_acquisition import prepare_acquisition
+        scope = self.scope(request)
+        data = AssetAcquisitionInput(data=request.data)
+        data.is_valid(raise_exception=True)
+        asset = checked(prepare_acquisition, **scope, **data.validated_data)
+        return Response({'id':str(asset.pk),'tag':asset.tag,'journal':str(asset.acquisition_journal_id),'status':'draft'},status=201)
 
 
 class DepreciationInput(serializers.Serializer):

@@ -25,5 +25,6 @@ test('report selector groups existing reports and provides a separate receipt-ev
  const ui=get('../../screens/FinancialReports.tsx')
  assert.ok(ui.includes('<optgroup'))
  assert.ok(ui.includes('asset-receipts?start='))
- assert.ok(ui.includes('not a list of verified unregistered assets'))
+ assert.ok(ui.includes('asset-acquisitions'))
+ assert.ok(ui.includes('confirm_unposted'))
 })

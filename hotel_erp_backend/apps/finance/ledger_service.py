@@ -113,6 +113,13 @@ def post_journal(*, actor, branch_id, journal_id):
             raise ValidationError('Opening balance must precede all posted journals.')
     elif not opening or journal.business_date <= opening.business_date:
         raise ValidationError('Post a verified opening balance dated before this journal first.')
+    if journal.source_key.startswith('asset-acq:'):
+        from .asset_models import FixedAsset
+        from .asset_acquisition import validate_receipt_for_post
+        asset = FixedAsset.objects.filter(acquisition_journal=journal, branch_id=branch_id).first()
+        if not asset:
+            raise ValidationError('Acquisition journal has no linked asset.')
+        validate_receipt_for_post(asset)
     journal.status, journal.posted_by, journal.posted_at = 'posted', actor, timezone.now()
     journal.save(update_fields=('status', 'posted_by', 'posted_at'))
     return journal

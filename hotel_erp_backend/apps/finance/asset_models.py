@@ -22,9 +22,16 @@ class FixedAsset(models.Model):
     evidence = models.TextField()
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
+    receipt_item = models.ForeignKey('procurement.GoodsReceiptItem', on_delete=models.PROTECT, null=True, blank=True, related_name='fixed_assets')
+    receipt_unit = models.PositiveIntegerField(null=True, blank=True)
+    acquisition_journal = models.OneToOneField('finance.LedgerJournal', on_delete=models.PROTECT, null=True, blank=True, related_name='acquired_asset')
+    location = models.CharField(max_length=150, blank=True)
+    serial_number = models.CharField(max_length=100, blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=('branch', 'tag'), name='fin_asset_unique_tag'),
+            models.UniqueConstraint(fields=('receipt_item','receipt_unit'), name='fin_asset_receipt_unit_unique'),
+            models.CheckConstraint(condition=(models.Q(receipt_item__isnull=True,receipt_unit__isnull=True,acquisition_journal__isnull=True)|models.Q(receipt_item__isnull=False,receipt_unit__isnull=False,receipt_unit__gt=0,acquisition_journal__isnull=False)), name='fin_asset_acquisition_link'),
             models.CheckConstraint(condition=models.Q(cost__gt=0, opening_depreciation__gte=0, residual_value__gte=0, annual_rate__gte=0, annual_rate__lte=100), name='fin_asset_valid_values')]
 
 

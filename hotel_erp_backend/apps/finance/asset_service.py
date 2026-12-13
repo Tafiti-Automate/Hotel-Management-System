@@ -1,4 +1,5 @@
 from collections import defaultdict
+from django.db.models import Q
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
@@ -53,7 +54,9 @@ def prepare_depreciation(*, actor, branch_id, asset_id, period_end):
     prior = list(asset.depreciations.select_related('journal').order_by('period_end'))
     if any(d.journal.status != 'posted' for d in prior):
         raise ValidationError('Post the pending depreciation journal first.')
-    last = prior[-1].period_end if prior else asset.opening_date
+    if asset.acquisition_journal_id and asset.acquisition_journal.status != 'posted':
+        raise ValidationError('Post the acquisition journal before preparing depreciation.')
+    last = prior[-1].period_end if prior else month_end(asset.opening_date)
     if period_end != next_month_end(last):
         raise ValidationError('Prepare depreciation sequentially, one month at a time.')
     accumulated = asset.opening_depreciation + sum((d.amount for d in prior), ZERO)
@@ -73,22 +76,23 @@ def asset_report(*, actor, branch_id, start, end):
     Branch.objects.select_for_update().get(pk=branch_id)
     if start > end:
         raise ValidationError('Start date must not exceed end date.')
-    assets = FixedAsset.objects.filter(branch_id=branch_id, opening_date__lte=end).prefetch_related('depreciations__journal').order_by('category', 'tag')
+    assets = FixedAsset.objects.filter(branch_id=branch_id, opening_date__lte=end).filter(Q(acquisition_journal__isnull=True)|Q(acquisition_journal__status='posted',acquisition_journal__business_date__lte=end)).select_related('receipt_item__goods_receipt','acquisition_journal').prefetch_related('depreciations__journal').order_by('category', 'tag')
     detail, totals, expected = [], {}, defaultdict(lambda: ZERO)
     keys = ('gross_cost','depreciation_brought_forward','current_depreciation','accumulated_depreciation','net_book_value')
     for a in assets:
-        if a.opening_date >= start:
+        if not a.receipt_item_id and a.opening_date >= start:
             raise ValidationError('Report start must follow the registered opening date.')
         posted = [d for d in a.depreciations.all() if d.journal.status == 'posted' and d.period_end <= end]
         before = a.opening_depreciation + sum((d.amount for d in posted if d.period_end < start), ZERO)
         current = sum((d.amount for d in posted if d.period_end >= start), ZERO)
         accumulated = before + current
         pending = [d for d in a.depreciations.all() if d.journal.status != 'posted']
-        last = max((d.period_end for d in a.depreciations.all() if d.journal.status == 'posted'), default=a.opening_date)
+        last = max((d.period_end for d in a.depreciations.all() if d.journal.status == 'posted'), default=month_end(a.opening_date))
         vals = (a.cost, before, current, accumulated, a.cost - accumulated)
         detail.append({'id': str(a.pk), 'tag': a.tag, 'name': a.name, 'category': a.get_category_display(),
             'annual_rate': str(a.annual_rate), **dict(zip(keys,map(str,vals))),
-            'next_month_end': next_month_end(last).isoformat(), 'pending_journal': str(pending[0].journal_id) if pending else ''})
+            'acquisition_date': a.opening_date.isoformat(), 'grn': a.receipt_item.goods_receipt.grn_number if a.receipt_item_id else '',
+            'location': a.location, 'serial_number': a.serial_number, 'next_month_end': next_month_end(last).isoformat(), 'pending_journal': str(pending[0].journal_id) if pending else ''})
         group = totals.setdefault(a.get_category_display(), [ZERO] * 5)
         for i, value in enumerate(vals):
             group[i] += value
@@ -105,4 +109,4 @@ def asset_report(*, actor, branch_id, start, end):
     if totals:
         schedule.append({'category': 'TOTAL', **dict(zip(keys,map(str,[sum((v[i] for v in totals.values()), ZERO) for i in range(5)])))})
     return {'fixed_assets': schedule, 'asset_register': detail, 'asset_reconciliation': reconciliation,
-            'notices': [{'label': 'Opening register and posted depreciation only. Additions, revaluations and disposals are not supported yet. Reconciliation covers mapped accounts only.'}]}
+            'notices': [{'label': 'Includes verified opening assets and posted receipt acquisitions. Depreciation starts the following calendar month for new acquisitions. Revaluations and disposals are not supported. Reconciliation covers mapped accounts only.'}]}
