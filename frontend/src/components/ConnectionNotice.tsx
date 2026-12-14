@@ -10,7 +10,8 @@ export default function ConnectionNotice(){
  },[online])
  const state=connectionState(online,app.apiStatus,interruptedAt,app.apiSyncedAt)
  if(state==='normal')return null
- const title=state==='offline'?'Connection lost':state==='server'?'Server unavailable':'Connection restored — refresh required'
+ const incomplete=state==='server'&&app.apiMessage?.startsWith('Operational data could not be fully retrieved.')
+ const title=state==='offline'?'Connection lost':incomplete?'Operational data incomplete':state==='server'?'Server unavailable':'Connection restored — refresh required'
  const detail=state==='offline'?'Keep this page open to retain unfinished input. Do not treat displayed balances or pending operations as current.':state==='server'?'The server could not confirm the current data. Check any uncertain operation before retrying.':'Network access returned, but records still require server verification. No pending transaction is replayed automatically.'
  return <section className="axis-connection-notice" data-state={state} aria-label="Connection status">
  <Icon name={state==='offline'?'wifi_off':state==='server'?'cloud_off':'refresh'} size={19}/>

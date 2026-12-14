@@ -223,7 +223,7 @@ export default function Header() {
       </button>
 
       <div className="neo-header-actions">
-        <span className={`neo-sync-state is-${!browserOnline?'offline':app.apiRefreshing?'loading':app.apiStatus}`} role="status" title={app.apiSyncedAt? 'Last confirmed snapshot: '+new Date(app.apiSyncedAt).toLocaleTimeString():`API status: ${app.apiStatus}`}><i />{!browserOnline?'Offline':app.apiRefreshing?'Syncing':app.apiStatus==='live'?'Live':app.apiStatus==='loading'?'Syncing':app.apiStatus==='offline'?'Offline':'Connecting'}</span>
+        <span className={`neo-sync-state is-${!browserOnline?'offline':app.apiRefreshing?'loading':app.apiStatus}`} role="status" title={app.apiSyncedAt? 'Last confirmed snapshot: '+new Date(app.apiSyncedAt).toLocaleTimeString():`API status: ${app.apiStatus}`}><i />{!browserOnline?'Offline':app.apiRefreshing?'Syncing':app.apiStatus==='live'?'Live':app.apiStatus==='loading'?'Syncing':app.apiStatus==='offline'?(app.apiMessage?.startsWith('Operational data could not be fully retrieved.')?'Data unavailable':'Offline'):'Connecting'}</span>
         <span className="neo-cost-center-chip" title="Active department / cost center"><Icon name="account_tree" size={14} />{contextName}</span>
         <span className={'neo-fiscal-chip' + (period?.status === 'closed' ? ' is-closed' : '')} title="Current fiscal period"><Icon name="calendar_month" size={14} />{periodLabel}</span>
 

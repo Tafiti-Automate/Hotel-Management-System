@@ -49,9 +49,17 @@ try {
     },{user,mode})
     await ctx.addInitScript(installObservers)
     const page=await ctx.newPage()
-    let ledgerReads=0
+    let ledgerReads=0, itemReads=0
     await page.route('**/api/**',async route=>{
       const path=new URL(route.request().url()).pathname.replace(/\/$/,'')
+      if(path.endsWith('/items')&&viewport.label==='desktop'&&mode==='light'){
+       const url=new URL(route.request().url());itemReads++
+       assert.equal(url.searchParams.get('page_size'),'100','Startup must explicitly request bounded larger pages')
+       const p=Number(url.searchParams.get('page')||1),start=(p-1)*100
+       const results=Array.from({length:Math.max(0,Math.min(100,525-start))},(_,i)=>({id:'qa-item-'+(start+i),name:'QA Article '+(start+i),sku:'QA-'+(start+i),is_active:true}))
+       const next=new URL(url);next.searchParams.set('page',String(p+1))
+       await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({count:525,results,next:p<6?next.toString():null,previous:null})});return
+      }
       if(path.endsWith('/stock-ledger')){ledgerReads++;await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({count:525,results:[],next:route.request().url()+'?page=2',previous:null})});return}
       if(['/inventory-batches','/reorder-rules','/stock-issues','/stock-issue-items','/store-returns','/requisitions','/requisition-items','/approvals'].some(suffix=>path.endsWith(suffix))){await route.fulfill({status:403,contentType:'application/json',body:JSON.stringify({detail:'Synthetic role restriction'})});return}
       const payload=path.endsWith('/auth/me')?user:path.endsWith('/api/session')?{authenticated:true}:path.endsWith('/branches')?[{id:'qa-property',name:'Test Property'}]:[]
@@ -59,8 +67,9 @@ try {
     })
     await page.goto(base)
     await page.locator('.neo-workspace').waitFor()
-    await page.locator('.neo-sync-state.is-live').waitFor()
+    await page.locator('.neo-sync-state.is-live').waitFor({state:'attached'})
     assert.equal(ledgerReads,0,'Startup must not enumerate stock movement history')
+    if(viewport.label==='desktop'&&mode==='light')assert.equal(itemReads,6,'All 525 synthetic article records must be retrieved in six pages')
     assert.equal(await page.locator('.axis-connection-notice[data-state=server]').count(),0,'Expected role denials do not make the backend unavailable')
     await color(page,'.application-root','--bg',mode==='dark'?'#172626':'#EAF1F1').catch(async()=>{
       const value=await page.locator('.application-root').evaluate(el=>getComputedStyle(el).getPropertyValue('--bg').trim().toUpperCase())

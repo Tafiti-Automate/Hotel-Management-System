@@ -1251,7 +1251,7 @@ export async function runBackendAction(path: string, id: string, action: string,
 
 export async function fetchBackendData(): Promise<BackendDataResult> {
   const entries = await Promise.all(
-    Object.entries(endpoints).map(async ([key, endpoint]) => [key, await safeRead(endpoint)] as const),
+    Object.entries(endpoints).map(async ([key, endpoint]) => [key, await safeRead(endpoint+'?page_size=100')] as const),
   )
 
   if(entries.some(([,result])=>result.status===401))throw new ApiHttpError('401: Your session has expired.',401)

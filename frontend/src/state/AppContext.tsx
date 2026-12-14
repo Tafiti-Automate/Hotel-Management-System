@@ -530,7 +530,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         loadedGeneration.current=null
         dataRef.current=emptyData();bumpData()
         patch({apiStatus:'offline',apiMessage:message,apiSyncedAt:null,apiRefreshing:false,currentBranch:''})
-        if(!silent)showWorkflowAlert('Backend unavailable',message)
+        if(!silent)showWorkflowAlert(message.startsWith('Operational data could not be fully retrieved.')?'Operational data incomplete':'Backend unavailable',message)
       }
     })
   }, [applyBackendData,bumpData,endSession,patch,showWorkflowAlert])
