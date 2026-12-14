@@ -84,7 +84,11 @@ def refresh(user,check,attempt_id,finance=False):
         if a.last_checked_at and (now-a.last_checked_at).total_seconds()<5:return a
         a.last_checked_at=now;a.save(update_fields=['last_checked_at'])
     try:data=client.status(a.pk)
-    except ProviderError:return a
+    except ProviderError:
+        # A different status poll may have completed while this call failed.
+        # Return persisted state, never the stale pre-network snapshot.
+        a.refresh_from_db()
+        return a
     with transaction.atomic():
         Branch.objects.select_for_update().get(pk=check.branch_id)
         a=POSProviderAttempt.objects.select_for_update().get(pk=a.pk)
