@@ -7,6 +7,8 @@ import { createBackendRecord, deleteBackendPath, errorMessage, readBackendRecord
 import type { Row } from '../lib/data'
 import { useApp } from '../state/AppContext'
 import WorkflowPrerequisite from '../components/WorkflowPrerequisite'
+import RegisterPager from '../components/RegisterPager'
+import { registerPage, groupByReference } from '../features/shared/transactionWorkspace'
 
 type Tab = 'requests' | 'issues' | 'transfers' | 'adjustments' | 'counts' | 'returns' | 'reorder' | 'batches' | 'consumption'
 type SupplyTask = 'prepare' | 'department' | 'stores' | 'shortage' | 'issue'
@@ -1084,6 +1086,9 @@ function Records({ tab, data, app, stage, onSelect, onNewRequisition }: { tab: T
   const [status, setStatus] = useState('')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
+  const [page,setPage]=useState(1)
+  useEffect(()=>setPage(1),[tab,stage,query,status,dateFrom,dateTo])
+  const requestLinesById=useMemo(()=>groupByReference(data.requestItems,'requisition'),[data.requestItems])
   const requesterView = tab === 'requests' && stage === 'prepare' && id(app.user.role).trim().toLowerCase() === 'requester'
   const stageRows = tab !== 'requests' ? data[tab]
     : stage === 'department' ? data.requests.filter((row) => id(row.status) === 'pending_department_approval')
@@ -1094,13 +1099,13 @@ function Records({ tab, data, app, stage, onSelect, onNewRequisition }: { tab: T
   const rowDate = (row: Row) => id(row.created_at || row.request_date || row.issue_date || row.count_date || row.return_date || row.consumed_on)
   const rows = stageRows.filter((row) => {
     const searchable = Object.values(row).join(' ').toLowerCase()
-    const itemText = tab === 'requests' ? data.requestItems.filter((line) => id(line.requisition) === id(row.id)).map((line) => itemName(app, line.item)).join(' ').toLowerCase() : ''
+    const itemText = tab === 'requests' ? (requestLinesById.get(id(row.id))||[]).map((line) => itemName(app, line.item)).join(' ').toLowerCase() : ''
     const matchesQuery = !query || searchable.includes(query.toLowerCase()) || itemText.includes(query.toLowerCase())
     const matchesStatus = !status || id(row.status) === status
     const date = rowDate(row).slice(0, 10)
     return matchesQuery && matchesStatus && (!dateFrom || date >= dateFrom) && (!dateTo || date <= dateTo)
   })
-  const cells = (row: Row) => tab === 'requests' ? [id(row.requisition_no), id(row.purpose) || departmentName(app, row.department), data.requestItems.filter((line) => id(line.requisition) === id(row.id)).slice(0, 2).map((line) => `${itemName(app, line.item)} × ${id(line.base_quantity_requested || line.quantity_requested || line.quantity)}`).join(', ') || 'No items', statusLabel(id(row.status))]
+  const cells = (row: Row) => tab === 'requests' ? [id(row.requisition_no), id(row.purpose) || departmentName(app, row.department), (requestLinesById.get(id(row.id))||[]).slice(0, 2).map((line) => `${itemName(app, line.item)} × ${id(line.base_quantity_requested || line.quantity_requested || line.quantity)}`).join(', ') || 'No items', statusLabel(id(row.status))]
     : tab === 'issues' ? [id(row.issue_no), storeName(app, row.store), row.inventory_changes_applied ? 'Posted' : 'Draft', id(row.received_by_name) || 'Not acknowledged']
     : tab === 'transfers' ? [storeName(app, row.from_store), storeName(app, row.to_store), id(row.total_quantity), id(row.status)]
     : tab === 'adjustments' ? [id(row.reference) || id(row.id).slice(0, 8), storeName(app, row.store), id(row.reason), id(row.status)]
@@ -1111,6 +1116,7 @@ function Records({ tab, data, app, stage, onSelect, onNewRequisition }: { tab: T
           : [departmentName(app, row.department), itemName(app, row.item), `${row.quantity} × ${row.unit_cost}`, id(row.consumed_on)]
   const titles: Record<Tab, string> = { requests: stage === 'department' ? 'Requests awaiting Department Head approval' : stage === 'stores' ? 'Requests awaiting Store Keeper action' : stage === 'shortage' ? 'Store Requisitions ready to forward' : stage === 'issue' ? 'Requests ready to issue' : 'My requests', issues: 'Issue vouchers', transfers: 'Inter-store transfers', adjustments: 'Stock adjustments', counts: 'Stock counts', returns: 'Department returns', reorder: 'Low-stock reorder queue', batches: 'Inventory batches and expiry', consumption: 'Department consumption' }
   const statuses = Array.from(new Set(stageRows.map((row) => id(row.status)).filter(Boolean)))
+  const view=registerPage(rows,page,25)
   const hasFilters = Boolean(query || status || dateFrom || dateTo)
   const clearFilters = () => { setQuery(''); setStatus(''); setDateFrom(''); setDateTo('') }
   return <section className="inventory-records-card" style={{ ...card, overflow: 'hidden' }}>
@@ -1127,8 +1133,8 @@ function Records({ tab, data, app, stage, onSelect, onNewRequisition }: { tab: T
       {hasFilters && <button type="button" className="inventory-clear-filters" onClick={clearFilters} style={secondary}><Icon name="filter_alt_off" size={16} />Clear</button>}
     </div>
     {requesterView && rows.length > 0 && <div className="requester-list-head" style={{ display: 'grid', gridTemplateColumns: '120px 160px minmax(240px,1.4fr) minmax(180px,1fr) auto', gap: 14, padding: '9px 17px', borderBottom: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--text-faint)', fontSize: 9.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.04em' }}><span>Requisition</span><span>Date</span><span>Items</span><span>Issuing store / location</span><span>Status</span></div>}
-    {rows.map((row) => tab === 'requests' ? (() => {
-      const requestLines = data.requestItems.filter((line) => id(line.requisition) === id(row.id))
+    {view.rows.map((row) => tab === 'requests' ? (() => {
+      const requestLines = (requestLinesById.get(id(row.id))||[])
       const itemNames = requestLines.slice(0, 2).map((line) => itemName(app, line.item))
       const itemPreview = itemNames.length ? `${itemNames.join(', ')}${requestLines.length > 2 ? ` +${requestLines.length - 2} more` : ''}` : 'No items added'
       return <button type="button" onClick={() => onSelect(row)} className="procurement-record-row store-request-row" key={id(row.id)} style={{ ...recordRow, gridTemplateColumns: requesterView ? '120px 160px minmax(240px,1.4fr) minmax(180px,1fr) auto' : '1.05fr 1.15fr 1.25fr 1.25fr auto', width: '100%', alignItems: 'center', border: 0, borderBottom: '1px solid var(--border)', background: 'var(--surface)', textAlign: 'left', cursor: 'pointer', font: 'inherit' }}>
@@ -1139,6 +1145,7 @@ function Records({ tab, data, app, stage, onSelect, onNewRequisition }: { tab: T
         <StatusBadge value={id(row.status)} />
       </button>
     })() : <button type="button" onClick={() => onSelect(row)} className="procurement-record-row" key={id(row.id)} style={{ ...recordRow, width: '100%', alignItems: 'center', border: 0, borderBottom: '1px solid var(--border)', background: 'var(--surface)', textAlign: 'left', cursor: 'pointer', font: 'inherit' }}>{cells(row).map((cell, index) => <span key={index} style={{ color: index ? 'var(--text-muted)' : 'var(--text)', fontWeight: index ? 500 : 700 }}>{cell || '—'}</span>)}</button>)}
+    <RegisterPager window={view} onPage={setPage}/>
     {!rows.length && <div className="inventory-empty-state" style={{ padding: 45, textAlign: 'center', color: 'var(--text-faint)', fontSize: 12 }}>
       <span className="inventory-empty-icon"><Icon name={hasFilters ? 'filter_alt_off' : 'inbox'} size={25} color={hasFilters ? 'var(--accent)' : 'var(--text-faint)'} /></span>
       <div style={{ marginTop: 10, color: 'var(--text)', fontWeight: 750 }}>{hasFilters ? 'No matching records' : requesterView ? 'No requisitions yet' : 'No records available'}</div>

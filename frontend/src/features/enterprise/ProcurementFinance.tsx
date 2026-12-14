@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import RegisterPager from '../../components/RegisterPager'
+import {registerPage,matchesRegister} from '../shared/transactionWorkspace'
 import { Icon } from '../../components/Icon'
 import EnterpriseTable, { type EnterpriseColumn } from '../../components/EnterpriseTable'
 import ConfirmTransaction from '../../components/ConfirmTransaction'
@@ -27,8 +29,10 @@ function useOperation(reload: () => Promise<void>) {
   const app = useApp()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const operationLock=useRef(false)
   const run = async (action: () => Promise<unknown>, message: string) => {
-    if (busy) return false
+    if (operationLock.current) return false
+    operationLock.current=true
     setBusy(true); setError('')
     try {
       await action()
@@ -39,7 +43,7 @@ function useOperation(reload: () => Promise<void>) {
     } catch (cause) {
       setError(errorMessage(cause))
       return false
-    } finally { setBusy(false) }
+    } finally { operationLock.current=false;setBusy(false) }
   }
   return { run, busy, error, setError }
 }
@@ -77,6 +81,10 @@ export function EnterpriseApprovalInbox() {
   const [reason, setReason] = useState('')
   const raw = head ? data.approvals || [] : data['purchase-orders/approval-inbox'] || []
   const queue = raw.filter(row => head ? str(row.status) === 'pending' : true)
+  const [query,setQuery]=useState('')
+  const [page,setPage]=useState(1)
+  const visibleQueue=queue.filter(row=>matchesRegister(query,[row.requisition_number,row.lpo_number,row.id,row.supplier_name,row.stage_name,row.document_type]))
+  const queueWindow=registerPage(visibleQueue,page,25)
   const selected = queue.find(row => str(row.id) === id)
   const requisition = head ? (data.requisitions || []).find(row => str(row.id) === str(selected?.requisition)) : selected
   const impact = dec(requisition?.estimated_total || requisition?.total_amount)
@@ -110,17 +118,21 @@ export function EnterpriseApprovalInbox() {
     {!loading && !error && <div className="mc-split mc-approval-split">
       <div className="mc-dense-panel mc-master-list">
         <header className="mc-panel-title">Pending approval queue <span>{queue.length}</span></header>
-        {queue.map(row => <button type="button" key={str(row.id)} className={'mc-master-row' + (str(row.id) === id ? ' is-active' : '')}
+        <div className="axis-register-search"><label><Icon name="search" size={16}/><input aria-label="Search assigned approvals" value={query} placeholder="Find assigned document" disabled={busy} onChange={e=>{setQuery(e.target.value);setPage(1)}}/></label><span>{visibleQueue.length} matching</span></div>
+        {queueWindow.rows.map(row => <button type="button" disabled={busy} aria-pressed={str(row.id)===id} key={str(row.id)} className={'mc-master-row' + (str(row.id) === id ? ' is-active' : '')}
           onClick={() => { setId(str(row.id)); setNote(''); setReason('') }}>
           <span><strong>{str(row.requisition_number || row.lpo_number || row.id)}</strong><StatusPill status={row.status} /></span>
           <small>{str(row.stage_name || row.supplier_name || row.document_type || 'Authorisation')} · {dateStr(row.created_at)}</small>
           <strong className="mc-num">UGX {amount(row.total_amount || row.estimated_total || 0)}</strong>
         </button>)}
+        <RegisterPager window={queueWindow} onPage={setPage} disabled={busy}/>
+        {queue.length>0&&!visibleQueue.length&&<div className="mc-empty-state">No assigned documents match this search.</div>}
         {!queue.length && <div className="mc-empty-state">No documents currently assigned to this approval level.</div>}
       </div>
       <div className="mc-dense-panel mc-detail-panel">
         {!selected ? <div className="mc-empty-state">Select a document to examine its lines, authorisation level and budget impact.</div> : <>
           <div className="mc-panel-title"><span>Document review</span><StatusPill status={selected.status}/></div>
+          {!queueWindow.rows.some(row=>str(row.id)===id)&&<div className="mc-alert">Selected document is outside the current list view. Review its reference before deciding.</div>
           <div className="mc-detail-meta">
             <InfoLine label="Reference" value={requisition?.requisition_number || selected.lpo_number || selected.id}/>
             <InfoLine label="Approval stage" value={selected.stage_name || expectedLevel}/>

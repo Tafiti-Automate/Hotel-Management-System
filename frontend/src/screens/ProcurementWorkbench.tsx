@@ -1,4 +1,6 @@
 import SearchableSelect from '../components/SearchableSelect'
+import RegisterPager from '../components/RegisterPager'
+import { registerPage, groupByReference, matchesRegister } from '../features/shared/transactionWorkspace'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Icon } from '../components/Icon'
 import ConfirmTransaction from '../components/ConfirmTransaction'
@@ -1728,6 +1730,11 @@ function ReturnPanel({ data, form, setForm, busy, run, receiptLabel, names, stor
 }
 
 function StageTable({ stage, lpoQueue, data, names, role, onSelect }: { stage: Stage; lpoQueue: LpoQueue; data: Datasets; names: Record<string, Map<string, string>>; role: string; onSelect: (row: Row) => void }) {
+  const [query,setQuery]=useState('')
+  const [page,setPage]=useState(1)
+  useEffect(()=>{setQuery('');setPage(1)},[stage,lpoQueue])
+  const requisitionLines=useMemo(()=>groupByReference(data.requisitionItems,'requisition'),[data.requisitionItems])
+  const receiptLines=useMemo(()=>groupByReference(data.receiptItems,'goods_receipt'),[data.receiptItems])
   const requisitionNumber = (requisitionId: string) =>
     id(data.requisitions.find((record) => id(record.id) === requisitionId)?.requisition_number)
     || `R-${requisitionId.slice(0, 5).toUpperCase()}`
@@ -1735,13 +1742,13 @@ function StageTable({ stage, lpoQueue, data, names, role, onSelect }: { stage: S
   if (stage === 'quote') {
     const requisitions = data.requisitions.filter((row) => {
       if (!isProcurementHandoffSource(row.procurement_source) || !['approved','partially_ordered'].includes(id(row.status))) return false
-      const lines = data.requisitionItems.filter((line) => id(line.requisition) === id(row.id) && num(line.approved_quantity ?? line.quantity)>0 && !id(line.rejection_stage))
+      const lines = (requisitionLines.get(id(row.id))||[]).filter((line)=>num(line.approved_quantity ?? line.quantity)>0&&!id(line.rejection_stage))
       return lines.some((line) => !line.procurement_supplier_price || num(line.procurement_quantity) <= 0 || num(line.procurement_unit_cost) <= 0)
     })
     return <div>
       <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}><strong style={{ fontSize: 12.8 }}>New Purchase Requests</strong><span style={{ color: 'var(--text-faint)', fontSize: 10.5 }}>{requisitions.length} pending</span></div>
       {requisitions.map((requisition) => {
-        const lines = data.requisitionItems.filter((line) => id(line.requisition) === id(requisition.id))
+        const lines = (requisitionLines.get(id(requisition.id))||[])
         const allocated = lines.filter((line) => line.procurement_supplier_price && num(line.procurement_quantity) > 0 && num(line.procurement_unit_cost) > 0).length
         const preview = lines.slice(0, 2).map((line) => names.items.get(id(line.item)) || id(line.item)).join(', ')
         return <button key={id(requisition.id)} type="button" className="procurement-record-row procurement-allocation-row" onClick={() => onSelect(requisition)} style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr .65fr 1.2fr auto', alignItems: 'center', gap: 12, padding: '13px 16px', border: 0, borderBottom: '1px solid var(--border)', background: 'var(--surface)', textAlign: 'left', cursor: 'pointer', font: 'inherit' }}>
@@ -1759,7 +1766,7 @@ function StageTable({ stage, lpoQueue, data, names, role, onSelect }: { stage: S
     const activeOrderRequisitions = new Set(data.orders.filter((row) => id(row.status) !== 'cancelled').map((row) => id(row.requisition)))
     const readyRequisitions = data.requisitions.filter((row) => {
       if (!['approved','partially_ordered'].includes(id(row.status)) || activeOrderRequisitions.has(id(row.id))) return false
-      const lines = data.requisitionItems.filter((line) => id(line.requisition) === id(row.id) && num(line.approved_quantity ?? line.quantity)>0 && !id(line.rejection_stage))
+      const lines = (requisitionLines.get(id(row.id))||[]).filter((line)=>num(line.approved_quantity ?? line.quantity)>0&&!id(line.rejection_stage))
       return Boolean(lines.length) && lines.every((line) => Boolean(line.procurement_supplier_price) && num(line.procurement_quantity) > 0 && num(line.procurement_unit_cost) > 0)
     })
     const drafts = data.orders.filter((row) => id(row.status) === 'draft')
@@ -1767,7 +1774,7 @@ function StageTable({ stage, lpoQueue, data, names, role, onSelect }: { stage: S
       <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}><strong style={{ fontSize: 12.8 }}>LPO Preparation</strong><span style={{ color: 'var(--text-faint)', fontSize: 10.5 }}>{readyRequisitions.length + drafts.length} pending</span></div>
       {readyRequisitions.length > 0 && <div style={{ padding: '9px 16px 6px', color: 'var(--text-faint)', fontSize: 9.5, fontWeight: 800, textTransform: 'uppercase' }}>Ready to create LPO</div>}
       {readyRequisitions.map((requisition) => {
-        const lines = data.requisitionItems.filter((line) => id(line.requisition) === id(requisition.id))
+        const lines = (requisitionLines.get(id(requisition.id))||[])
         const suppliers = new Set(lines.map((line) => id(line.procurement_supplier)).filter(Boolean)).size
         return <button key={id(requisition.id)} type="button" className="procurement-record-row lpo-prep-row" onClick={() => onSelect({ ...requisition, __workspace_kind: 'ready_requisition' })} style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr .7fr .7fr auto', gap: 12, alignItems: 'center', padding: '12px 16px', border: 0, borderBottom: '1px solid var(--border)', background: 'var(--surface)', textAlign: 'left', cursor: 'pointer', font: 'inherit' }}><strong style={{ color: 'var(--text)', fontSize: 12 }}>{id(requisition.source_store_requisition_no) || id(requisition.requisition_number)}</strong><span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{lines.length} items</span><span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{suppliers || 1} supplier{suppliers === 1 ? '' : 's'}</span><span style={{ color: 'var(--accent)', fontSize: 10.8, fontWeight: 800 }}>Prepare</span></button>
       })}
@@ -1798,14 +1805,19 @@ function StageTable({ stage, lpoQueue, data, names, role, onSelect }: { stage: S
       const decisionLabel = finalDecision ? `Final ${id(finalDecision.status).replace(/_/g, ' ')}` : friendlyLpoStatus(id(row.status), Array.isArray(row.approval_steps) ? row.approval_steps as Row[] : [])
       return [`LPO ${id(row.lpo_number) || id(row.po_number)}`, names.suppliers.get(id(row.supplier)) || id(row.supplier), money(row.total_amount), decisionLabel]
     }
-    if (stage === 'receipt') return [id(row.grn_number) || `GRN-${id(row.id).slice(0, 8)}`, id(row.received_date), names.employees.get(id(row.received_by)) || id(row.received_by), `${data.receiptItems.filter((line) => id(line.goods_receipt) === id(row.id)).length} lines`]
+    if (stage === 'receipt') return [id(row.grn_number) || `GRN-${id(row.id).slice(0, 8)}`, id(row.received_date), names.employees.get(id(row.received_by)) || id(row.received_by), `${(receiptLines.get(id(row.id))||[]).length} lines`]
     if (stage === 'inspect') return [`INS-${id(row.id).slice(0, 8)}`, `GRN-${id(row.goods_receipt).slice(0, 8)}`, names.employees.get(id(row.inspected_by)) || id(row.inspected_by), id(row.status)]
     return [id(row.return_no), names.suppliers.get(id(row.supplier)) || id(row.supplier), id(row.return_date), id(row.status)]
   }
   const headers = stage === 'lpo' ? ['LPO', 'Supplier', 'Amount', 'Status'] : stage === 'request' ? ['Requisition', 'Article', 'Quantity', 'Estimate'] : stage === 'receipt' ? ['GRN', 'Date', 'Received by', 'Lines'] : stage === 'inspect' ? ['Inspection', 'GRN', 'Inspected by', 'Status'] : ['Return', 'Supplier', 'Date', 'Status']
+  const filtered=rows.filter(row=>matchesRegister(query,cells(row)))
+  const view=registerPage(filtered,page,25)
   return <><div className="procurement-table-title" style={{ padding: '14px 16px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', gap: 10 }}><strong style={{ fontSize: 12.8 }}>{title}</strong><span style={{ color: 'var(--text-faint)', fontSize: 10.5 }}>{rows.length} record{rows.length === 1 ? '' : 's'}</span></div>
+    <div className="axis-register-search"><label><Icon name="search" size={16}/><input aria-label="Search procurement queue" placeholder="Reference, supplier or status" value={query} onChange={e=>{setQuery(e.target.value);setPage(1)}}/></label><span>{filtered.length} matching</span></div>
     <div className="procurement-table-head">{headers.map((header) => <span key={header}>{header}</span>)}<span aria-hidden="true" /></div>
-    {rows.map((row) => <button type="button" key={id(row.id)} onClick={() => onSelect(row)} className="procurement-record-row" style={{ width: '100%', display: 'grid', gridTemplateColumns: '1.2fr 1.5fr 1fr .9fr 24px', alignItems: 'center', gap: 12, padding: '12px 16px', border: 0, borderBottom: '1px solid var(--border)', background: 'var(--surface)', textAlign: 'left', cursor: 'pointer', font: 'inherit', fontSize: 12 }}>{cells(row).map((cell, i) => <span key={i} style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: i === 0 ? 'var(--text)' : 'var(--text-muted)', fontWeight: i === 0 ? 750 : 500 }}>{cell || '—'}</span>)}<Icon name="chevron_right" size={17} color="var(--text-faint)" /></button>)}
+    {view.rows.map((row) => <button type="button" key={id(row.id)} onClick={() => onSelect(row)} className="procurement-record-row" style={{ width: '100%', display: 'grid', gridTemplateColumns: '1.2fr 1.5fr 1fr .9fr 24px', alignItems: 'center', gap: 12, padding: '12px 16px', border: 0, borderBottom: '1px solid var(--border)', background: 'var(--surface)', textAlign: 'left', cursor: 'pointer', font: 'inherit', fontSize: 12 }}>{cells(row).map((cell, i) => <span key={i} style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: i === 0 ? 'var(--text)' : 'var(--text-muted)', fontWeight: i === 0 ? 750 : 500 }}>{cell || '—'}</span>)}<Icon name="chevron_right" size={17} color="var(--text-faint)" /></button>)}
+    <RegisterPager window={view} onPage={setPage}/>
+    {rows.length>0&&!filtered.length&&<div className="mc-empty-state">No documents match this search.</div>}
     {!rows.length && <div style={{ padding: 42, textAlign: 'center', color: 'var(--text-faint)', fontSize: 12 }}><div style={{ color: 'var(--text)', fontWeight: 750 }}>{role === 'general manager' && lpoQueue === 'management' ? 'No LPOs need your decision' : 'No records in this queue.'}</div>{role === 'general manager' && lpoQueue === 'management' && <div style={{ marginTop: 5 }}>Level 2-approved LPOs will appear here automatically.</div>}</div>}
   </>
 }

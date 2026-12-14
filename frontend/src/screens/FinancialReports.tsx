@@ -1,4 +1,10 @@
 import { Fragment, useState } from 'react'
+import { Icon } from '../components/Icon'
+import { getSessionGeneration } from '../lib/api'
+import { workspaceScope } from '../features/shared/registerContinuity'
+import RegisterPager from '../components/RegisterPager'
+import { registerPage, formatFinancialAmount, isFinancialAmountColumn } from '../features/shared/transactionWorkspace'
+
 import DetailedPOSSalesReport from './DetailedPOSSalesReport'
 import BankStatementCentre from './BankStatementCentre'
 import PayrollAccrualCentre from './PayrollAccrualCentre'
@@ -60,18 +66,14 @@ const assetSections = ['fixed_assets', 'asset_register', 'asset_reconciliation']
 const posSections: Record<string, string> = {pos_summary: 'summary', pos_detailed: 'detailed', pos_kot: 'kot'}
 const today = () => new Date().toISOString().slice(0, 10)
 
-const display = (value: unknown) => {
-  const amount = Number(value)
-  if (!Number.isFinite(amount)) return String(value ?? '—')
-  return new Intl.NumberFormat('en-UG', {maximumFractionDigits: 2}).format(amount)
-}
+const display = formatFinancialAmount
 
 function StatementPreview({ section, rows, start, end }: { section: string; rows: Row[]; start: string; end: string }) {
   const titles: Record<string, string> = {
     profit_and_loss: 'PROFIT OR LOSS', balance_sheet: 'BALANCE SHEET',
     cash_flow_indirect: 'CASH FLOW STATEMENT', cash_flow: 'CASH FLOW STATEMENT',
   }
-  if (!(section in titles)) return null
+  if (!(section in titles) || !rows.length) return null
   const split = (section === 'balance_sheet' || section === 'profit_and_loss')
     ? rows.reduce<Record<string, Row[]>>((groups, row) => {
       const name = String(row.group || 'Result').replace(/_/g, ' ')
@@ -111,7 +113,11 @@ function AssetSchedule({ rows, start, end }: { rows: Row[]; start: string; end: 
   </article>
 }
 
-export default function FinancialReports() {
+export default function FinancialReports(){
+  const app=useApp()
+  return <ScopedFinancialReports key={workspaceScope(getSessionGeneration(),app.user,app.currentBranch,'financial-reports')}/>
+}
+function ScopedFinancialReports() {
   const app = useApp()
   const role = roleKey(app.user)
   const [section, setSection] = useState('profit_and_loss')
@@ -120,6 +126,8 @@ export default function FinancialReports() {
   const [data, setData] = useState<Record<string, Row[]>>({})
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [loadedAt,setLoadedAt]=useState<number|null>(null)
+  const [tablePage,setTablePage]=useState(1)
   const [roomStats,setRoomStats]=useState({business_date:'',available:'',occupied:'',paid:'',room_revenue:'',exchange_rate:'',evidence:''})
   const [budgetValues,setBudgetValues]=useState<Record<string,string>>({})
   const [budgetEvidence,setBudgetEvidence]=useState('')
@@ -136,7 +144,7 @@ export default function FinancialReports() {
   const selectedPeriod = profitability ? profitabilityPeriod(end) : null
   async function refresh(reportSection = section, reportStart = start, reportEnd = end) {
     const section = reportSection, start = reportStart, end = reportEnd
-    setError('')
+    setError('');setLoadedAt(null);setTablePage(1)
     const period = isProfitabilityReport(section) ? profitabilityPeriod(end) : null
     if (isProfitabilityReport(section) && !period) { setData({}); setError('Select a valid reporting date no later than today.'); return }
     setBusy(true)
@@ -185,13 +193,17 @@ export default function FinancialReports() {
       } else {
         setData(await readBackendPayload(root + '/statements?start=' + encodeURIComponent(start) + '&end=' + encodeURIComponent(end)))
       }
-    } catch (e) { setError(errorMessage(e)) } finally { setBusy(false) }
+      setLoadedAt(Date.now())
+    } catch (e) { setError(errorMessage(e));setLoadedAt(null) } finally { setBusy(false) }
   }
   async function mutate(action: () => Promise<unknown>) {
     setBusy(true); setError('')
     try { await action(); await refresh() } catch (e) { setError(errorMessage(e)) } finally { setBusy(false) }
   }
   const rows = data[section] || []
+  const tableWindow=registerPage(rows,tablePage,50)
+  const activeGroup=reportGroups.find(([,keys])=>(keys as readonly string[]).includes(section))?.[0]
+  const availableReports=(keys:readonly string[])=>sections.filter(([key])=>keys.includes(key)&&(!['customer_receivables','customer_credit_receipts','supplier_balances','bank_statements','asset_disposals','payroll_accruals','department_performance','period_close','event_finance'].includes(key)||['financial manager','general manager'].includes(role)))
   const periods=['mtd_actual','mtd_budget','mtd_ly_actual','ytd_actual','ytd_budget','ytd_ly_actual']
   const pair=(key:string)=>[key,key+'_pct']
   const columns = ['hotel_profitability','hotel_department_profitability'].includes(section)?[...periods.slice(0,3).flatMap(pair),'label',...periods.slice(3).flatMap(pair)]:rows.length ? Object.keys(rows[0]).filter(k => k !== 'id') : []
@@ -202,7 +214,7 @@ export default function FinancialReports() {
     try{await downloadHotelProfitability(selectedPeriod.start,selectedPeriod.end)}catch(e){setError(errorMessage(e))}finally{setBusy(false)}
   }
   function selectReport(next: string) {
-    setSection(next);setData({});setError('')
+    setSection(next);setData({});setError('');setLoadedAt(null);setTablePage(1)
     if (isProfitabilityReport(next)) {
       const period = profitabilityPeriod(reportingToday())!
       setStart(period.start);setEnd(period.end)
@@ -210,7 +222,7 @@ export default function FinancialReports() {
     }
   }
   function changeEnd(value: string) {
-    setEnd(value);setData({});setError('')
+    setEnd(value);setData({});setError('');setLoadedAt(null);setTablePage(1)
     if (profitability) setStart(profitabilityPeriod(value)?.start || '')
   }
   function exportCsv() {
@@ -222,9 +234,10 @@ export default function FinancialReports() {
   return <section className="fr-workspace">
     <header className="fr-heading"><div><span>Finance / Reporting</span><h1>Financial Reports</h1><p>Property: {app.user.branchName || 'Assigned property'} · UGX · Reported from posted, property-scoped evidence.</p></div></header>
     <p className="fr-reconciliation-note" role="status">Statements draw automatically from posted internal journals. POS reports are operational evidence only; reconciliation remains required before revenue, cash, receivables, assets or opening balances are finalized.</p>
+    <nav className="axis-finance-groups" aria-label="Financial report categories">{reportGroups.map(([group,keys])=>{const reports=availableReports(keys);return reports.length>0&&<button type="button" key={group} disabled={busy} aria-pressed={activeGroup===group} onClick={()=>{if(activeGroup!==group)selectReport(reports[0][0])}}>{group}</button>})}</nav>
     <div className="fr-controls">
       <label>Report <select value={section} disabled={busy} onChange={e=>selectReport(e.target.value)}>{reportGroups.map(([group,keys])=><optgroup key={group} label={group}>{sections.filter(([key])=>(keys as readonly string[]).includes(key)&&(!['customer_receivables','customer_credit_receipts','supplier_balances','bank_statements','asset_disposals','payroll_accruals','department_performance','period_close','event_finance'].includes(key)||['financial manager','general manager'].includes(role))).map(([k,v])=><option key={k} value={k}>{v}</option>)}</optgroup>)}</select></label>
-      {!['pos_sales','bank_statements','payroll_accruals','period_close','event_finance'].includes(section)&&<>{!['customer_receivables','customer_credit_receipts','supplier_balances','asset_disposals'].includes(section)&&<label>{profitability?'MTD from (automatic)':'From'} <input type="date" value={profitability?(selectedPeriod?.start || ''):start} readOnly={profitability} disabled={busy} onChange={e=>{setStart(e.target.value);setData({});setError('')}} /></label>}
+      {!['pos_sales','bank_statements','payroll_accruals','period_close','event_finance'].includes(section)&&<>{!['customer_receivables','customer_credit_receipts','supplier_balances','asset_disposals'].includes(section)&&<label>{profitability?'MTD from (automatic)':'From'} <input type="date" value={profitability?(selectedPeriod?.start || ''):start} readOnly={profitability} disabled={busy} onChange={e=>{setStart(e.target.value);setData({});setError('');setLoadedAt(null);setTablePage(1)}} /></label>}
       {!['customer_credit_receipts','supplier_balances','asset_disposals'].includes(section)&&<label>{section==='customer_receivables'?'As of':profitability?'Reporting date':'To'} <input type="date" value={end} disabled={busy} max={profitability?reportingToday():undefined} min={profitability?'1901-01-01':undefined} onChange={e=>changeEnd(e.target.value)} /></label>}
       <button type="button" className="fr-load-primary" disabled={busy||(profitability&&!selectedPeriod)} onClick={()=>void refresh()}>{busy?'Loading…':'Load report'}</button>
       <button type="button" disabled={!rows.length||busy} onClick={exportCsv}>Export CSV</button>
@@ -237,6 +250,7 @@ export default function FinancialReports() {
     {section==='period_close'&&<PeriodCloseCentre/>}
     {section==='event_finance'&&<EventFinanceCentre/>}
     {error && <p className="fr-error" role="alert">{error}</p>}
+    {!['pos_sales','bank_statements','payroll_accruals','period_close','event_finance'].includes(section)&&<div className="axis-report-status" role="status"><Icon name={busy?'refresh':error?'error':loadedAt?'check_circle':'info'} size={16}/>{busy?'Retrieving report…':error?'Report unavailable':loadedAt?'Report retrieved at '+new Date(loadedAt).toLocaleTimeString()+' · '+rows.length.toLocaleString()+' primary rows':'Select a reporting period and load the report.'}</div>}
     <StatementPreview section={section} rows={rows} start={start} end={end}/>
     {section==='department_performance'&&<section className="fr-document"><h2>Department performance & payroll coverage</h2><p>Posted GL contribution by approved client summary mapping. Linked payroll is a subset of expense, never added again. Other expenses include cost of sales, unlinked payroll and overhead. Budget comparisons require approved complete months. No assumed internal charge-outs.</p>{!!data.performance_totals?.length&&<div className="fr-wide-table"><table><thead><tr><th>Revenue UGX</th><th>Expenses UGX</th><th>Linked payroll UGX</th><th>Net contribution UGX</th><th>Budget contribution UGX</th><th>Favourable variance UGX</th></tr></thead><tbody>{data.performance_totals.map((r,i)=><tr key={i}>{['revenue','expenses','linked_payroll','contribution','budget_contribution','variance'].map(k=><td key={k}>{r[k]===null?'—':cell(r[k])}</td>)}</tr>)}</tbody></table></div>}{!!data.payroll_coverage?.length&&<div className="fr-wide-table"><h3>Finalized payroll coverage</h3><table><thead><tr><th>Period</th><th>HR gross + employer NSSF</th><th>Linked posted expense</th><th>Status</th></tr></thead><tbody>{data.payroll_coverage.map(r=><tr key={String(r.period)}>{['period','hr_cost','posted_cost','status'].map(k=><td key={k}>{cell(r[k])}</td>)}</tr>)}</tbody></table></div>}{!!data.payroll_department_trace?.length&&<div className="fr-wide-table"><h3>Payroll department-to-ledger trace (subset)</h3><table><thead><tr>{['Period','HR department','Expense type','Account','Mapped group','Amount UGX'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{data.payroll_department_trace.map((r,i)=><tr key={i}>{['period','department','expense_type','account','mapped_group','amount'].map(k=><td key={k}>{cell(r[k])}</td>)}</tr>)}</tbody></table></div>}</section>}
     {section==='asset_disposals'&&<section className="fr-action-form"><h2>Asset disposal and derecognition</h2><p>Use an actual completed month-end disposal date after all required depreciation is posted. For a sale, first post the separately verified investing bank receipt to a dedicated noncash disposal-clearing liability. Only approved non-taxable disposals are supported. The disposal journal clears that receipt; it does not debit the bank twice.</p>{role==='financial manager'&&<form onSubmit={e=>{e.preventDefault();void mutate(async()=>{await createBackendRecord(root+'/asset-disposals',{...disposal,receipt_journal:disposal.receipt_journal||null,clearing_account:disposal.clearing_account||'',result_account:disposal.result_account||''});setDisposal({asset:'',method:'write_off',disposal_date:'',receipt_journal:'',clearing_account:'',result_account:'',evidence:'',confirmed:false})})}}><label>Asset<select required value={disposal.asset} onChange={e=>setDisposal(p=>({...p,asset:e.target.value}))}><option value="">Select active asset</option>{(data.disposal_assets||[]).map(r=><option key={String(r.id)} value={String(r.id)}>{cell(r.tag)} · {cell(r.name)}</option>)}</select></label><label>Method<select value={disposal.method} onChange={e=>setDisposal(p=>({...p,method:e.target.value,receipt_journal:'',clearing_account:'',result_account:''}))}><option value="write_off">Write off</option><option value="sale">Sale with verified proceeds</option></select></label><label>Actual disposal month end<input required type="date" value={disposal.disposal_date} onChange={e=>setDisposal(p=>({...p,disposal_date:e.target.value}))}/></label>{disposal.method==='sale'&&<><label>Posted investing receipt journal<select required value={disposal.receipt_journal} onChange={e=>setDisposal(p=>({...p,receipt_journal:e.target.value}))}><option value="">Select receipt</option>{(data.disposal_receipts||[]).map(r=><option key={String(r.id)} value={String(r.id)}>{cell(r.source_key)} · {cell(r.business_date)}</option>)}</select></label><label>Disposal-clearing liability account<select required value={disposal.clearing_account} onChange={e=>setDisposal(p=>({...p,clearing_account:e.target.value}))}><option value="">Select account</option>{(data.disposal_accounts||[]).filter(r=>r.kind==='liability').map(r=><option key={String(r.code)} value={String(r.code)}>{cell(r.code)} · {cell(r.name)}</option>)}</select></label></>}<label>Gain or loss account (leave blank if nil)<select value={disposal.result_account} onChange={e=>setDisposal(p=>({...p,result_account:e.target.value}))}><option value="">None</option>{(data.disposal_accounts||[]).filter(r=>['revenue','expense'].includes(String(r.kind))).map(r=><option key={String(r.code)} value={String(r.code)}>{cell(r.code)} · {cell(r.name)}</option>)}</select></label><label>Disposal authority, physical evidence and approved tax treatment<textarea required minLength={12} maxLength={500} value={disposal.evidence} onChange={e=>setDisposal(p=>({...p,evidence:e.target.value}))}/></label><label><input required type="checkbox" checked={disposal.confirmed} onChange={e=>setDisposal(p=>({...p,confirmed:e.target.checked}))}/> Confirm actual disposal, reconciled source and no tax due or prior derecognition</label><button disabled={busy||!disposal.confirmed}>Prepare disposal journal</button></form>}{rows.filter(r=>(role==='general manager'&&r.status==='draft')||(role==='financial manager'&&r.status==='approved')).map(r=><article key={String(r.id)}><p>{cell(r.tag)} · NBV {cell(r.net_book_value)} · proceeds {cell(r.proceeds)} · gain/loss {cell(r.gain_loss)}</p><button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/journals',String(r.journal),role==='general manager'?'approve':'post'))}>{role==='general manager'?'Independently approve':'Post approved disposal'}</button></article>)}</section>}
@@ -323,7 +337,7 @@ export default function FinancialReports() {
       <button disabled={busy}>Prepare journal</button>
     </form>}
     {data.notices?.map((n,i)=><p key={i} className="fr-reconciliation-note">{cell(n.label)}</p>)}
-    {rows.length>0 && !['profit_and_loss','hotel_profitability','hotel_department_profitability','hotel_budgets','balance_sheet','cash_flow_indirect','cash_flow','fixed_assets'].includes(section) && <div className="fr-data-table"><table><thead><tr>{columns.map(c=><th key={c}>{c.replace(/_/g,' ')}</th>)}{section==='journals'&&<th>Action</th>}</tr></thead><tbody>{rows.map((r,i)=><tr key={String(r.id||i)}>{columns.map(c=><td key={c}>{c==='status' ? <span className={['variance','stale'].includes(String(r[c]))?'fr-status-bad':r[c]==='confirmed'?'fr-status-good':''}>{cell(r[c]).replace(/_/g,' ')}</span> : cell(r[c])}</td>)}{section==='journals'&&<td>{role==='general manager'&&r.status==='draft'&&<button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/journals',String(r.id),'approve'))}>Approve</button>}{role==='financial manager'&&r.status==='approved'&&<button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/journals',String(r.id),'post'))}>Post</button>}</td>}</tr>)}</tbody></table></div>}
-    {!['pos_sales','bank_statements','payroll_accruals','period_close','event_finance'].includes(section) && !rows.length && !busy && <p className="fr-empty">No report loaded or no records available for the selected period.</p>}
+    {rows.length>0 && !['profit_and_loss','hotel_profitability','hotel_department_profitability','hotel_budgets','balance_sheet','cash_flow_indirect','cash_flow','fixed_assets'].includes(section) && <div className="axis-finance-register"><div className="fr-data-table axis-finance-table"><table><thead><tr>{columns.map(c=><th className={isFinancialAmountColumn(c)?'axis-amount-cell':undefined} key={c}>{c.replace(/_/g,' ')}</th>)}{section==='journals'&&<th>Action</th>}</tr></thead><tbody>{rows.map((r,i)=><tr className={i>=tableWindow.from-1&&i<tableWindow.to?'axis-visible-register-row':'axis-hidden-register-row'} key={String(r.id||i)}>{columns.map(c=><td className={isFinancialAmountColumn(c)?'axis-amount-cell':undefined} key={c}>{c==='status' ? <span className={['variance','stale'].includes(String(r[c]))?'fr-status-bad':r[c]==='confirmed'?'fr-status-good':''}>{cell(r[c]).replace(/_/g,' ')}</span> : isFinancialAmountColumn(c)?display(r[c]):cell(r[c])}</td>)}{section==='journals'&&<td>{role==='general manager'&&r.status==='draft'&&<button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/journals',String(r.id),'approve'))}>Approve</button>}{role==='financial manager'&&r.status==='approved'&&<button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/journals',String(r.id),'post'))}>Post</button>}</td>}</tr>)}</tbody></table></div><RegisterPager window={tableWindow} onPage={setTablePage} disabled={busy}/></div>}
+    {!['pos_sales','bank_statements','payroll_accruals','period_close','event_finance'].includes(section) && !rows.length && !busy && !error && <p className="fr-empty">{loadedAt?'No primary report records returned for the selected period.':'No report loaded.'}</p>}
   </section>
 }
