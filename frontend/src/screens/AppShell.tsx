@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react'
 import { getSessionGeneration } from '../lib/api'
 import { workspaceScope,readWorkspaceScroll,writeWorkspaceScroll } from '../features/shared/registerContinuity'
 import { useApp } from '../state/AppContext'
+import { workspaceAvailable } from '../features/shared/workspaceIsolation'
 import Sidebar from '../components/Sidebar'
 import Header from '../components/Header'
 import ConnectionNotice from '../components/ConnectionNotice'
@@ -129,10 +130,12 @@ export default function AppShell() {
   },[scrollScope])
 
   let content: ReactNode = null
-  if (!canAccessRoute(app.user, route)) content = <section className="mc-access-denied" role="alert">
+  if (!app.apiCoreSyncedAt) content = <WorkspaceDataGate />
+  else if (!canAccessRoute(app.user, route)) content = <section className="mc-access-denied" role="alert">
     <h2>Access restricted</h2><p>Your authenticated role does not permit this workspace.</p>
     <button onClick={() => app.navTo('dashboard','Overview')}>Back to dashboard</button>
   </section>
+  else if (!workspaceAvailable(route,app.apiSnapshotMode)) content = <WorkspaceDataGate />
   else if (route === 'security-centre') content = <SecurityCentre />
   else if (route === 'dashboard') content = <Dashboard />
   else if (route === 'hr-dashboard') content = <HRDashboard />
@@ -240,9 +243,9 @@ export default function AppShell() {
     <div className="neo-app-main">
       <Header />
       <ConnectionNotice />
-      <main ref={workspaceRef} id="main-workspace" tabIndex={-1} className={`neo-workspace route-${route}`} data-route={route}>
+      <main ref={workspaceRef} id="main-workspace" tabIndex={-1} className={`neo-workspace route-${route}`} data-route={route} data-snapshot-mode={app.apiSnapshotMode}>
         <EnterpriseDocumentHotspots>
-          <WorkspaceErrorBoundary key={route} onHome={() => app.navTo('dashboard', 'Overview')}>
+          <WorkspaceErrorBoundary key={scrollScope} onHome={() => app.navTo('dashboard', 'Overview')}>
             <Suspense fallback={<RouteSkeleton />}>{content}</Suspense>
           </WorkspaceErrorBoundary>
         </EnterpriseDocumentHotspots>
@@ -250,6 +253,17 @@ export default function AppShell() {
       <footer className="hotel-system-footer">Powered by Tafiti Automate</footer>
     </div>
   </div></DocumentDrawerProvider>
+}
+
+function WorkspaceDataGate(){
+ const app=useApp()
+ const loading=app.apiRefreshing||app.apiStatus==='loading'||app.apiStatus==='idle'
+ return <section className="neo-data-state" role="status">
+   <h2>{loading?'Verifying workspace records':app.apiCoreSyncedAt?'Workspace data unavailable':'Connection could not be verified'}</h2>
+   <p>{loading?'Retrieving the required authorized records.':app.apiCoreSyncedAt?'This workspace requires a complete shared snapshot. Other authorized workspaces with independent data can still be opened.':'Verify the server connection before accessing operational records.'}</p>
+   {!loading&&app.apiMessage&&<p style={{whiteSpace:'pre-line',overflowWrap:'anywhere'}}>{app.apiMessage}</p>}
+   <button type="button" disabled={loading} onClick={()=>void app.refreshData()}>Retry workspace</button>
+ </section>
 }
 
 function RouteSkeleton() {

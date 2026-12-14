@@ -135,8 +135,10 @@ try {
     await ctx.addInitScript(installObservers)
     const page=await ctx.newPage()
     let failOverview=false
+    const failShared=viewport.label==='desktop'&&mode==='light'
     await page.route('**/api/**',async route=>{
      const path=new URL(route.request().url()).pathname.replace(/\/$/,'')
+     if(failShared&&path.endsWith('/items')){await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({detail:'Synthetic catalogue outage'})});return}
      if(path.endsWith('/security-centre')){
       await route.fulfill({status:failOverview?503:200,contentType:'application/json',body:JSON.stringify(failOverview?{detail:'QA unavailable'}:fixture)})
       return
@@ -149,6 +151,7 @@ try {
     await launchpad.waitFor()
     await launchpad.click()
     await page.locator('.neo-workspace').waitFor()
+    if(failShared){await page.getByRole('heading',{name:'Workspace data unavailable'}).waitFor();assert.equal(await page.locator('.neo-workspace').getAttribute('data-snapshot-mode'),'core')}
     const nav=page.locator('.neo-nav-item').filter({hasText:'Security Centre'})
     if(viewport.width<=900){
      const mobile=page.locator('.neo-mobile-menu')
@@ -157,6 +160,7 @@ try {
     }
     await nav.click()
     await page.locator('.security-centre').waitFor()
+    if(failShared){assert.equal(await page.locator('.neo-workspace').getAttribute('data-snapshot-mode'),'core');assert.equal(await page.locator('.axis-connection-notice[data-state=server]').count(),0)}
     await page.locator('.security-card').filter({hasText:'Active sessions'}).locator('strong').filter({hasText:'12'}).waitFor()
     assert.equal(await page.locator('.security-card').count(),6)
     assert.equal(await page.locator('.security-backup-row strong').filter({hasText:'Unverified'}).count(),4)
@@ -197,14 +201,19 @@ try {
      localStorage.setItem('hms_last_activity',String(Date.now()))
     },{identity})
     const page=await ctx.newPage()
+    let catalogueReads=0
     await page.route('**/api/**',async route=>{
      const path=new URL(route.request().url()).pathname.replace(/\/$/,'')
+     if(path.endsWith('/items'))catalogueReads++
      const payload=path.endsWith('/auth/me')?identity:path.endsWith('/api/session')?{authenticated:true}:path.endsWith('/branches')?[{id:'qa-property',name:'Test Property'}]:path.endsWith('/housekeeping-centre')?{rooms:[],tasks:[]}:path.endsWith('/maintenance-centre')?{records:[],rooms:[]}: []
      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(payload)})
     })
     await page.goto(base)
     await page.locator('.neo-workspace[data-route="'+expected+'"]').waitFor()
+    const independentlyLoaded=['front-desk-reservations','front-office-dashboard','bar-pos','housekeeping-centre','maintenance-centre'].includes(expected)
+    await page.locator('.neo-workspace[data-snapshot-mode="'+(independentlyLoaded?'core':'full')+'"]').waitFor({state:'attached'})
     await page.locator('.neo-route-skeleton').waitFor({state:'hidden'})
+    if(independentlyLoaded)assert.equal(catalogueReads,0,role+' must not load the unrelated catalogue at startup')
     const label='role-'+identity.id+'-'+viewport.label
     await screen(page,label)
     assert.equal(await page.locator('.neo-sidebar [data-icon-unmapped]').count(),0,label+' has unmapped navigation icons')

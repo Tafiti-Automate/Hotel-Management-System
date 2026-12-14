@@ -1249,9 +1249,19 @@ export async function runBackendAction(path: string, id: string, action: string,
   return (await sendJson(`${path}/${id}/${action}`, 'POST', body)) as Row
 }
 
-export async function fetchBackendData(): Promise<BackendDataResult> {
+export async function fetchWorkspaceCore() {
+  const result=await safeRead('branches?page_size=100')
+  if(result.error&&result.status!==403){
+    if(result.status===401)throw new ApiHttpError('401: Your session has expired.',401)
+    throw new Error('Property context unavailable. '+result.error)
+  }
+  const branches=result.rows.map(row=>({id:idOf(row),name:text(row.name),hotelId:text(row.hotel),code:text(row.branch_code),status:activeStatus(row.is_active)}))
+  return {result,branches}
+}
+
+export async function fetchBackendData(core?:Awaited<ReturnType<typeof fetchWorkspaceCore>>): Promise<BackendDataResult> {
   const entries = await Promise.all(
-    Object.entries(endpoints).map(async ([key, endpoint]) => [key, await safeRead(endpoint+'?page_size=100')] as const),
+    Object.entries(endpoints).map(async ([key, endpoint]) => [key, key==='branches'&&core?core.result:await safeRead(endpoint+'?page_size=100')] as const),
   )
 
   if(entries.some(([,result])=>result.status===401))throw new ApiHttpError('401: Your session has expired.',401)

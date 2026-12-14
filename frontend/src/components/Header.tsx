@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useApp } from '../state/AppContext'
+import { workspaceStatus } from '../features/shared/workspaceIsolation'
 import { Icon } from './Icon'
 import { Avatar } from './Avatar'
 import CommandPalette from './CommandPalette'
@@ -59,6 +60,7 @@ export default function Header() {
 
   const visibleNotifications=notifications.filter(n=>(!unreadOnly||!n.is_read)&&(category==='All'||(n.category||'General')===category))
   const unread = notifications.filter((notification) => !notification.is_read).length
+  const health=workspaceStatus(app.route,app.apiSnapshotMode,app.apiStatus,app.apiCoreSyncedAt)
   const propertyName = app.currentBranch || app.user.branchName || app.user.departmentName || 'Current property'
   const propertyOption = app.data.branches.find((branch) => String(branch.name) === app.currentBranch)
   const selectedBranchId = String(propertyOption?.id || app.user.branchId || '')
@@ -99,14 +101,14 @@ export default function Header() {
   }, [app.user.id])
 
   useEffect(() => {
-    if (!browserOnline || app.apiStatus !== 'live') return
+    if (!browserOnline || health !== 'live') return
     let active = true
     setPeriodError(false)
     void fetchFiscalPeriodContext(selectedBranchId)
       .then((value) => { if (active) setPeriod(value) })
       .catch(() => { if (active) { setPeriod(null); setPeriodError(true) } })
     return () => { active = false }
-  }, [app.apiStatus, selectedBranchId,browserOnline])
+  }, [health, selectedBranchId,browserOnline])
 
   useEffect(() => {
     notificationRequest.current += 1
@@ -114,7 +116,7 @@ export default function Header() {
     setBanners([])
     known.current=null
     setNotificationsOpen(false)
-    if (!browserOnline || app.apiStatus !== 'live') return
+    if (!browserOnline || health !== 'live') return
     void loadNotifications()
     const refreshIfVisible = () => {
       if (navigator.onLine && document.visibilityState === 'visible') void loadNotifications(false)
@@ -132,7 +134,7 @@ export default function Header() {
       window.removeEventListener('focus', refreshIfVisible)
       window.removeEventListener('hotel-workflow-updated', refreshIfVisible)
     }
-  }, [app.apiStatus, loadNotifications,browserOnline])
+  }, [health, loadNotifications,browserOnline])
 
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
@@ -223,7 +225,7 @@ export default function Header() {
       </button>
 
       <div className="neo-header-actions">
-        <span className={`neo-sync-state is-${!browserOnline?'offline':app.apiRefreshing?'loading':app.apiStatus}`} role="status" title={app.apiSyncedAt? 'Last confirmed snapshot: '+new Date(app.apiSyncedAt).toLocaleTimeString():`API status: ${app.apiStatus}`}><i />{!browserOnline?'Offline':app.apiRefreshing?'Syncing':app.apiStatus==='live'?'Live':app.apiStatus==='loading'?'Syncing':app.apiStatus==='offline'?(app.apiMessage?.startsWith('Operational data could not be fully retrieved.')?'Data unavailable':'Offline'):'Connecting'}</span>
+        <span className={`neo-sync-state is-${!browserOnline?'offline':health}`} role="status" title={`Workspace connection: ${health}`}><i />{!browserOnline?'Offline':health==='live'?(app.apiSnapshotMode==='full'?'Live':'Connected'):health==='loading'?'Syncing':health==='offline'?(app.apiCoreSyncedAt?'Data unavailable':'Offline'):'Connecting'}</span>
         <span className="neo-cost-center-chip" title="Active department / cost center"><Icon name="account_tree" size={14} />{contextName}</span>
         <span className={'neo-fiscal-chip' + (period?.status === 'closed' ? ' is-closed' : '')} title="Current fiscal period"><Icon name="calendar_month" size={14} />{periodLabel}</span>
 

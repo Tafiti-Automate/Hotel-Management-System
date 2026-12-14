@@ -8,6 +8,7 @@ import {
   deleteBackendRecord,
   errorMessage,
   fetchBackendData,
+  fetchWorkspaceCore,
   fetchCurrentUser,
   getStoredUser,
   getToken,
@@ -24,6 +25,7 @@ import { labelForRoute, pathForRoute, routeFromPath } from '../lib/navigation'
 import { isUnauthorizedError } from '../features/shared/httpError'
 import { RefreshCoordinator } from '../features/shared/refreshCoordinator'
 import { clearRegisterViews } from '../features/shared/registerContinuity'
+import { requiresSharedSnapshot,type SnapshotMode } from '../features/shared/workspaceIsolation'
 
 export type Screen = 'login' | 'launchpad' | 'app'
 export type Tab = 'overview' | 'procurement' | 'inventory'
@@ -62,6 +64,8 @@ interface AppState {
   toast: string | null
   workflowAlert: WorkflowAlert | null
   apiStatus: ApiStatus
+  apiSnapshotMode: SnapshotMode
+  apiCoreSyncedAt: number | null
   apiRefreshing: boolean
   apiSyncedAt: number | null
   activeModule: ActiveModule
@@ -264,6 +268,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     toast: null,
     workflowAlert: null,
     apiStatus: 'idle',
+    apiSnapshotMode:'none',
+    apiCoreSyncedAt:null,
     apiRefreshing:false,
     apiSyncedAt:null,
     activeModule: initialRoute.startsWith('hr-') ? 'hr' : 'operations',
@@ -274,6 +280,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   })
 
   const patch = useCallback((p: Partial<AppState>) => setState((s) => ({ ...s, ...p })), [])
+  const routeRef=useRef(state.route);routeRef.current=state.route
+  const needsShared=requiresSharedSnapshot(state.route)
   const lastWorkspacePath=useRef('')
   const canNavigate=useCallback(()=>window.dispatchEvent(new Event('hotel:before-navigation',{cancelable:true})),[])
 
@@ -352,6 +360,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       toast: null,
       workflowAlert: null,
       apiStatus: 'idle',
+      apiSnapshotMode:'none',
+      apiCoreSyncedAt:null,
       apiRefreshing:false,
       apiSyncedAt:null,
       apiMessage: null,
@@ -498,28 +508,48 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const current=()=>token===getToken()&&generation===getSessionGeneration()
     return refreshCoordinator.current.request(async()=>{
       if(!current())return
-      const hasSnapshot=loadedGeneration.current===generation
+      let hasSnapshot=loadedGeneration.current===generation
+      let core:Awaited<ReturnType<typeof fetchWorkspaceCore>>|null=null
+      let verified:User|null=null
       patch(hasSnapshot?{apiRefreshing:true}:{apiStatus:'loading',apiRefreshing:true,apiMessage:null})
-      try {
+      try{
         const authenticatedUser=toUser(await fetchCurrentUser())
         if(!current())return
         const prior=identityRef.current
-        // Never retain a snapshot when role/property/permission scope changes.
         const scope=(u:User)=>JSON.stringify([u.id,u.role,u.branchId,u.departmentId,u.isSuperuser,[...u.permissions].sort()])
         if(prior&&scope(prior)!==scope(authenticatedUser)){
-          clearRegisterViews()
-          loadedGeneration.current=null
+          clearRegisterViews();loadedGeneration.current=null;hasSnapshot=false
           dataRef.current=emptyData();bumpData()
-          patch({apiStatus:'loading',apiSyncedAt:null,currentBranch:''})
+          patch({apiStatus:'loading',apiSnapshotMode:'none',apiCoreSyncedAt:null,apiSyncedAt:null,currentBranch:'',form:null,confirm:null,detail:null})
         }
         identityRef.current=authenticatedUser
         setUser(old=>JSON.stringify(old)===JSON.stringify(authenticatedUser)?old:authenticatedUser)
-        const result=await fetchBackendData()
+        core=await fetchWorkspaceCore()
+        if(!current())return
+        verified=authenticatedUser
+        const before=JSON.stringify(dataRef.current.branches.map(r=>String(r.id)).sort())
+        const after=JSON.stringify(core.branches.map(r=>String(r.id)).sort())
+        if(hasSnapshot&&before!==after){
+          loadedGeneration.current=null;hasSnapshot=false;clearRegisterViews()
+        }
+        if(!hasSnapshot){
+          applyBackendData({branches:core.branches},authenticatedUser)
+          patch({apiSnapshotMode:'core',apiSyncedAt:null,apiCoreSyncedAt:Date.now()})
+        }else patch({apiCoreSyncedAt:Date.now()})
+        // Only independently audited routes skip the broad legacy snapshot.
+        // Their data and errors remain owned by their own authorized API calls.
+        if(!requiresSharedSnapshot(routeRef.current)){
+          loadedGeneration.current=null
+          applyBackendData({branches:core.branches},authenticatedUser)
+          patch({apiStatus:'idle',apiSnapshotMode:'core',apiMessage:null,apiSyncedAt:null,apiRefreshing:false})
+          return
+        }
+        const result=await fetchBackendData(core)
         if(!current())return
         applyBackendData(result.data,authenticatedUser)
         loadedGeneration.current=generation
         const rowsLoaded=Object.values(result.data).reduce((sum,rows)=>sum+(rows?.length||0),0)
-        patch({apiStatus:'live',apiMessage:`Backend connected; ${rowsLoaded} accessible records loaded`,apiSyncedAt:Date.now(),apiRefreshing:false})
+        patch({apiStatus:'live',apiSnapshotMode:'full',apiMessage:`Backend connected; ${rowsLoaded} accessible records loaded`,apiSyncedAt:Date.now(),apiRefreshing:false})
       }catch(error){
         if(!current())return
         const message=errorMessage(error)
@@ -528,19 +558,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
           return
         }
         loadedGeneration.current=null
-        dataRef.current=emptyData();bumpData()
-        patch({apiStatus:'offline',apiMessage:message,apiSyncedAt:null,apiRefreshing:false,currentBranch:''})
-        if(!silent)showWorkflowAlert(message.startsWith('Operational data could not be fully retrieved.')?'Operational data incomplete':'Backend unavailable',message)
+        if(core&&verified){
+          // Keep only freshly confirmed identity/property context. Never keep
+          // partial business records or fabricate a zero financial balance.
+          applyBackendData({branches:core.branches},verified)
+          patch({apiStatus:'offline',apiSnapshotMode:'core',apiMessage:message,apiSyncedAt:null,apiRefreshing:false})
+        }else{
+          dataRef.current=emptyData();bumpData()
+          patch({apiStatus:'offline',apiSnapshotMode:'none',apiCoreSyncedAt:null,apiMessage:message,apiSyncedAt:null,apiRefreshing:false,currentBranch:''})
+          if(!silent)showWorkflowAlert('Backend unavailable',message)
+        }
       }
     })
   }, [applyBackendData,bumpData,endSession,patch,showWorkflowAlert])
 
-  useEffect(() => {
-    if (state.screen === 'app' && !didInitialSync.current) {
-      didInitialSync.current = true
+  useEffect(()=>{
+    if(state.screen!=='app')return
+    if(!didInitialSync.current){
+      didInitialSync.current=true
+      void refreshData(true)
+    }else if(needsShared&&loadedGeneration.current!==getSessionGeneration()){
       void refreshData(true)
     }
-  }, [refreshData, state.screen])
+  },[refreshData,state.screen,needsShared])
 
   const saveForm = useCallback((values: Row): Promise<void> => {
     if (saveFormRequest.current) return saveFormRequest.current
@@ -721,6 +761,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       clearRegisterViews()
       loadedGeneration.current=null
       identityRef.current=signedInUser
+      dataRef.current=emptyData();bumpData()
       writeLastActivity(Date.now())
       setUser(signedInUser)
       didInitialSync.current = false
@@ -738,6 +779,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         toast: null,
         workflowAlert: null,
         authMessage: null,
+        apiStatus:'idle',apiSnapshotMode:'none',apiCoreSyncedAt:null,apiSyncedAt:null,apiRefreshing:false,apiMessage:null,currentBranch:'',
       })
     },
     enterLaunch: () => {
