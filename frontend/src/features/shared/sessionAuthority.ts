@@ -1,0 +1,5 @@
+type Authority={id:string;role:string;branchId:string;departmentId:string;isSuperuser:boolean;isStaff:boolean;permissions:string[]}
+export function sameAuthority(left:Authority,right:Authority){
+ const key=(u:Authority)=>JSON.stringify([u.id,u.role,u.branchId,u.departmentId,u.isSuperuser,u.isStaff,[...new Set(u.permissions)].sort()])
+ return key(left)===key(right)
+}

@@ -33,7 +33,7 @@ def test_balance_page_matches_single_record_evidence_with_constant_query_budget(
     )
     balances = []
     for i in range(8):
-        item = Item.objects.create(category=category, name=f"Budget article {i}", sku=f"QB-{i}", unit="kg")
+        item = Item.objects.create(category=category, name=f"Budget article {i}", sku=f"QB-{i}", unit="kg", reorder_level=Decimal("0.00"))
         store = store_a if i % 2 == 0 else store_b
         balances.append(InventoryBalance.objects.create(
             item=item, store=store, quantity_in_stock=Decimal("20"),

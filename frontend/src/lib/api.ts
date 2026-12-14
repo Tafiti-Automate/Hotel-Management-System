@@ -170,12 +170,16 @@ export type HotelInput = Omit<
   'id' | 'logo' | 'branch_count' | 'created_at' | 'updated_at' | 'created_by'
 >
 
-const TOKEN_KEY = 'hms_token'
+export const TOKEN_KEY = 'hms_token'
 const USER_KEY = 'hms_user'
 const inFlightMutations = new Map<string, Promise<unknown>>()
 const identityReads = new AsyncReadFlight<AuthUser>()
 let sessionGeneration = 0
 export function getSessionGeneration(){return sessionGeneration}
+export function captureSessionGuard(){
+  const token=getToken(),generation=sessionGeneration
+  return ()=>Boolean(token)&&token===getToken()&&generation===sessionGeneration
+}
 const API_TIMEOUT_MS = 20_000
 
 async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
@@ -407,7 +411,8 @@ export function fetchCurrentUser(): Promise<AuthUser> {
 
 async function readCurrentIdentity(token:string,generation:number): Promise<AuthUser> {
   const response = await fetchWithTimeout(`${apiRoot()}/auth/me/`, {
-    headers: { Accept: 'application/json', ...authHeaders() },
+    headers: { Accept: 'application/json', Authorization: `Token ${token}` },
+    cache:'no-store',
   })
   if (!response.ok) {
     let body: unknown = null
@@ -435,7 +440,7 @@ export async function logout(): Promise<void> {
   setToken(null)
   setStoredUser(null)
   try {
-    await fetch(`${apiRoot()}/auth/logout/`, {
+    await fetchWithTimeout(`${apiRoot()}/auth/logout/`, {
       method: 'POST',
       headers,
     })
@@ -443,7 +448,7 @@ export async function logout(): Promise<void> {
     /* best-effort server-side invalidation */
   } finally {
     try {
-      await fetch('/api/session', { method: 'DELETE', credentials: 'same-origin' })
+      await fetchWithTimeout('/api/session', { method: 'DELETE', credentials: 'same-origin' })
     } catch { /* cookie expires and Django token is revoked */ }
   }
 }
@@ -472,13 +477,17 @@ export function errorMessage(error: unknown): string {
 }
 
 async function readList(path: string): Promise<ApiRecord[]> {
+  const current=captureSessionGuard()
+  const headers={Accept:'application/json',...authHeaders()}
   const rows: ApiRecord[] = []
   let url: string | null = endpointUrl(path)
   let pages = 0
 
   while (url && pages < 20) {
     pages += 1
-    const response = await fetchWithTimeout(url, { headers: { Accept: 'application/json', ...authHeaders() } })
+    if(!current())throw new Error('Session changed during record retrieval.')
+    const response = await fetchWithTimeout(url, { headers })
+    if(!current())throw new Error('Session changed during record retrieval.')
     if (!response.ok) {
       // Correlate production failures with Django/Vercel logs without exposing
       // error tracebacks, credentials or database details to the browser.
@@ -490,6 +499,7 @@ async function readList(path: string): Promise<ApiRecord[]> {
     }
 
     const body = await response.json()
+    if(!current())throw new Error('Session changed during record retrieval.')
     if (Array.isArray(body)) return body as ApiRecord[]
 
     if (Array.isArray(body.results)) rows.push(...(body.results as ApiRecord[]))

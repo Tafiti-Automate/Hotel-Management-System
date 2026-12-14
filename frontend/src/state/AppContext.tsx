@@ -13,6 +13,8 @@ import {
   getStoredUser,
   getToken,
   getSessionGeneration,
+  captureSessionGuard,
+  TOKEN_KEY,
   login as apiLogin,
   logout as apiLogout,
   saveBackendRecord,
@@ -27,6 +29,7 @@ import { RefreshCoordinator } from '../features/shared/refreshCoordinator'
 import { clearRegisterViews } from '../features/shared/registerContinuity'
 import { requiresSharedSnapshot,type SnapshotMode } from '../features/shared/workspaceIsolation'
 import type {SnapshotResourceStatus} from '../features/shared/snapshotReadPlan'
+import { sameAuthority } from '../features/shared/sessionAuthority'
 
 export type Screen = 'login' | 'launchpad' | 'app'
 export type Tab = 'overview' | 'procurement' | 'inventory'
@@ -231,13 +234,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const didInitialSync = useRef(false)
   const refreshCoordinator=useRef(new RefreshCoordinator())
   const loadedGeneration=useRef<number|null>(null)
-  const identityRef=useRef<User|null>(null)
   const logoutRequest = useRef<Promise<void> | null>(null)
   const saveFormRequest = useRef<Promise<void> | null>(null)
   const deleteRequest = useRef<Promise<void> | null>(null)
 
   const storedUser = getStoredUser()
   const initialUser = toUser(storedUser)
+  const identityRef=useRef<User|null>(storedUser?initialUser:null)
   const [user, setUser] = useState<User>(initialUser)
   const hasSession = Boolean(getToken() && storedUser)
   const initialLanding = operationsLandingFor(initialUser)
@@ -337,6 +340,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     clearRegisterViews()
     loadedGeneration.current=null
     identityRef.current=null
+    saveFormRequest.current=null;deleteRequest.current=null
     const request = apiLogout()
     logoutRequest.current = request
     void request.finally(() => {
@@ -376,15 +380,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (state.screen === 'login' || !getToken()) return
 
+    const activeToken=getToken()
+    const activeGeneration=getSessionGeneration()
+    const stillActive=()=>activeToken===getToken()&&activeGeneration===getSessionGeneration()
+    const reloadIfReplaced=()=>{if(!stillActive()){window.location.reload();return true}return false}
     let idleTimer: ReturnType<typeof setTimeout> | undefined
     let sessionCheckInFlight = false
     let lastActivityWrite = 0
 
     const expireSession = () => {
-      endSession(null)
+      if(!reloadIfReplaced())endSession(null)
     }
 
     const checkDeadline = () => {
+      if(reloadIfReplaced())return
       const lastActivity = readLastActivity()
       if (!lastActivity || Date.now() - lastActivity >= IDLE_TIMEOUT_MS) {
         expireSession()
@@ -395,7 +404,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     const recordActivity = (event: Event) => {
-      if (!event.isTrusted) return
+      if (!event.isTrusted||reloadIfReplaced()) return
       const now = Date.now()
       const lastActivity = readLastActivity()
       if (lastActivity && now - lastActivity >= IDLE_TIMEOUT_MS) {
@@ -417,18 +426,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     const handleStorage = (event: StorageEvent) => {
-      if (event.key !== LAST_ACTIVITY_KEY) return
-      if (event.newValue === null) {
-        endSession('Your session ended in another browser tab.')
-      } else {
-        checkDeadline()
-      }
+      // Never revoke a replacement credential installed by another tab.
+      if(event.key===TOKEN_KEY||event.key===null){reloadIfReplaced();return}
+      if(event.key===LAST_ACTIVITY_KEY&&event.newValue!==null)checkDeadline()
     }
 
     function validateActiveSession() {
       const lastActivity = readLastActivity()
       if (
         sessionCheckInFlight
+        || reloadIfReplaced()
         || document.visibilityState !== 'visible'
         || !lastActivity
         || Date.now() - lastActivity >= IDLE_TIMEOUT_MS
@@ -437,6 +444,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       sessionCheckInFlight = true
       const generation=getSessionGeneration(),token=getToken()
       void fetchCurrentUser()
+        .then(identity=>{
+          if(!stillActive())return
+          const prior=identityRef.current
+          if(prior&&!sameAuthority(prior,toUser(identity)))endSession('Your access or property assignment changed. Sign in again to continue.')
+        })
         .catch((error) => {
           if (generation===getSessionGeneration()&&token===getToken()&&isUnauthorizedError(error)) {
             endSession('Your session is no longer valid. Sign in again, then retry your last action.')
@@ -455,6 +467,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     document.addEventListener('visibilitychange', handleVisibilityChange)
     window.addEventListener('storage', handleStorage)
     const sessionCheckTimer = window.setInterval(validateActiveSession, SESSION_CHECK_INTERVAL_MS)
+    if(state.screen==='launchpad')validateActiveSession()
 
     return () => {
       clearTimeout(idleTimer)
@@ -519,8 +532,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const authenticatedUser=toUser(authenticatedIdentity)
         if(!current())return
         const prior=identityRef.current
-        const scope=(u:User)=>JSON.stringify([u.id,u.role,u.branchId,u.departmentId,u.isSuperuser,[...u.permissions].sort()])
-        if(prior&&scope(prior)!==scope(authenticatedUser)){
+        if(prior&&!sameAuthority(prior,authenticatedUser)){
           clearRegisterViews();loadedGeneration.current=null;hasSnapshot=false
           dataRef.current=emptyData();bumpData()
           patch({apiStatus:'loading',apiSnapshotMode:'none',apiResourceStatus:{},apiCoreSyncedAt:null,apiSyncedAt:null,currentBranch:'',form:null,confirm:null,detail:null})
@@ -594,11 +606,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       : null
     const backendId = target.id ? String(row?.apiId || target.id) : null
     const recordName = cfg[target.entity].singular || 'Record'
+    const current=captureSessionGuard()
     patch({ formSaving: true })
     let request: Promise<void>
     request = saveBackendRecord(target.entity, backendId, values, dataRef.current)
       .then(async (saved) => {
+        if(!current())return
         await refreshData(true)
+        if(!current())return
         const continueToProcurementLines = (
           !target.id
           && target.entity === 'requisitions'
@@ -630,6 +645,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         showToast(!target.id&&target.entity==='employees'&&values.requestedAccessRole?'Employee registered; access request submitted for IT review':target.id ? `${recordName} updated successfully` : `${recordName} created successfully`)
       })
       .catch((error) => {
+        if(!current())return
         if (isUnauthorizedError(error)) {
           endSession('Your session is no longer valid. Sign in again, then retry your last action.')
           return
@@ -641,7 +657,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       })
       .finally(() => {
         if (saveFormRequest.current === request) saveFormRequest.current = null
-        patch({ formSaving: false })
+        if(current())patch({ formSaving: false })
       })
     saveFormRequest.current = request
     return request
@@ -653,9 +669,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const row = dataRef.current[target.entity].find((record) => record.id === target.id)
     const backendId = String(row?.apiId || target.id)
     const recordName = cfg[target.entity].singular || 'Record'
+    const current=captureSessionGuard()
     patch({ confirmBusy: true })
     const request = deleteBackendRecord(target.entity, backendId)
       .then(async () => {
+        if(!current())return
         // The server has accepted deletion. Refresh failures are not deletion
         // failures; do not invite the operator to repeat an irreversible action.
         patch({ confirm: null })
@@ -663,17 +681,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         try {
           await refreshData(true)
         } catch {
-          showWorkflowAlert('Refresh required', 'The record was deleted, but the list could not refresh. Reload the workspace before continuing.', 'warning')
+          if(current())showWorkflowAlert('Refresh required', 'The record was deleted, but the list could not refresh. Reload the workspace before continuing.', 'warning')
         }
       })
       .catch((error) => {
         // Leave the confirmation available so the operator can review the
         // backend reason or cancel. No success is shown on a rejected DELETE.
-        showWorkflowAlert(`${recordName} could not be deleted`, errorMessage(error))
+        if(current())showWorkflowAlert(`${recordName} could not be deleted`, errorMessage(error))
       })
       .finally(() => {
-        deleteRequest.current = null
-        patch({ confirmBusy: false })
+        if(deleteRequest.current===request)deleteRequest.current = null
+        if(current())patch({ confirmBusy: false })
       })
     deleteRequest.current = request
   }, [patch, refreshData, showToast, showWorkflowAlert, state.confirm])
@@ -683,13 +701,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!target) return
     const row = dataRef.current.requisitions.find((record) => record.id === target.id)
     const backendId = String(row?.apiId || target.id)
+    const current=captureSessionGuard()
     void decideRequisition(backendId, 'approve', comments)
       .then(async () => {
+        if(!current())return
         await refreshData(true)
+        if(!current())return
         patch({ route: target.from || 'approvals', detail: null })
         showToast(`Requisition ${target.id} approved`)
       })
-      .catch((error) => showWorkflowAlert('Approval blocked', errorMessage(error)))
+      .catch((error) => {if(current())showWorkflowAlert('Approval blocked', errorMessage(error))})
   }, [patch, refreshData, showToast, showWorkflowAlert, state.detail])
 
   const rejectReq = useCallback((comments: string) => {
@@ -697,13 +718,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!target) return
     const row = dataRef.current.requisitions.find((record) => record.id === target.id)
     const backendId = String(row?.apiId || target.id)
+    const current=captureSessionGuard()
     void decideRequisition(backendId, 'reject', comments)
       .then(async () => {
+        if(!current())return
         await refreshData(true)
+        if(!current())return
         patch({ route: target.from || 'approvals', detail: null })
         showToast(`Requisition ${target.id} rejected`)
       })
-      .catch((error) => showWorkflowAlert('Rejection blocked', errorMessage(error)))
+      .catch((error) => {if(current())showWorkflowAlert('Rejection blocked', errorMessage(error))})
   }, [patch, refreshData, showToast, showWorkflowAlert, state.detail])
 
   const returnReq = useCallback((comments: string) => {
@@ -711,13 +735,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!target) return
     const row = dataRef.current.requisitions.find((record) => record.id === target.id)
     const backendId = String(row?.apiId || target.id)
+    const current=captureSessionGuard()
     void decideRequisition(backendId, 'return-for-correction', comments)
       .then(async () => {
+        if(!current())return
         await refreshData(true)
+        if(!current())return
         patch({ route: target.from || 'approvals', detail: null })
         showToast(`Requisition ${target.id} returned for correction`)
       })
-      .catch((error) => showWorkflowAlert('Return blocked', errorMessage(error)))
+      .catch((error) => {if(current())showWorkflowAlert('Return blocked', errorMessage(error))})
   }, [patch, refreshData, showToast, showWorkflowAlert, state.detail])
 
   const requestDelete = useCallback((id: string) => {

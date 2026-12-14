@@ -1,7 +1,7 @@
 import logging
 from urllib.parse import urlencode, urlsplit
 from django.conf import settings
-from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth import authenticate, get_user_model, logout as django_logout
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -251,7 +251,9 @@ class CurrentUserView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        return Response(_user_payload(request.user, request))
+        response = Response(_user_payload(request.user, request))
+        response["Cache-Control"] = "no-store"
+        return response
 
 
 class LogoutView(APIView):
@@ -267,8 +269,14 @@ class LogoutView(APIView):
             entity_id=str(request.user.pk),
             created_by=request.user,
         )
-        Token.objects.filter(user=request.user).delete()
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        # A delayed logout must not revoke a newer login's credential.
+        if isinstance(request.auth, Token):
+            Token.objects.filter(pk=request.auth.pk, user_id=request.user.pk).delete()
+        elif hasattr(request._request, "session"):
+            django_logout(request._request)
+        response = Response(status=status.HTTP_204_NO_CONTENT)
+        response["Cache-Control"] = "no-store"
+        return response
 
 
 class IsHotelSystemAdministrator(BasePermission):
