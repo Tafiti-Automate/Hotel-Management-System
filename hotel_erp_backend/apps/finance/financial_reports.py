@@ -237,8 +237,8 @@ class FinancialJournals(FinancialBase):
         data.is_valid(raise_exception=True)
         values = dict(data.validated_data)
         values['lines'] = [(l['account'], l['debit'], l['credit']) for l in values['lines']]
-        if values['source_key'].strip().lower().startswith(('asset-dep:','asset-acq:')):
-            raise ValidationError('Reserved fixed asset source reference.')
+        if values['source_key'].strip().lower().startswith(('asset-dep:','asset-acq:','member-invoice:','member-receipt:')):
+            raise ValidationError('Reserved operational source reference.')
         journal = checked(prepare_journal, **scope, **values)
         return Response({'id': str(journal.pk), 'status': journal.status}, status=201)
 

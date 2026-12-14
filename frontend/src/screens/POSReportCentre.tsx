@@ -30,7 +30,8 @@ export default function POSReportCentre(){
  const groups=Array.from(new Set(matching.map(r=>r.group)))
  const invalidate=()=>{setResult(null);setDetails(null);setPage(0);setError('')}
  const drillDown=async(id:string)=>{setBusy(true);setDetails(null);setError('');try{setDetails(await readBackendPayload<Details>('financial-reports/pos-sales/'+encodeURIComponent(id)+'/details'))}catch(e){setError(errorMessage(e))}finally{setBusy(false)}}
- const query=(output_format='json')=>new URLSearchParams({start,end,...(outlet&&selected!=='members'?{outlet}:{}),output_format}).toString()
+ const propertyWide=['members','member-payments','member-debtors','delivery-client'].includes(selected)
+ const query=(output_format='json')=>new URLSearchParams({start:selected==='member-debtors'?end:start,end,...(outlet&&!propertyWide?{outlet}:{}),output_format}).toString()
  const generate=async()=>{
    if(!meta?.available||busy)return
    setBusy(true);invalidate()
@@ -60,9 +61,9 @@ export default function POSReportCentre(){
   {meta&&<section className="fr-workspace" style={{marginBottom:20}}><header className="fr-heading"><div><span>{meta.group}</span><h2>{meta.title}</h2><p>{meta.notice}</p></div><button className="mc-secondary" disabled={busy} onClick={()=>{setSelected('');invalidate()}}>Close report</button></header>
   {!meta.available?<p className="fr-reconciliation-note">Operational workflow required before reporting is enabled.</p>:<>
   <div className="fr-controls">
-   {!meta.current&&<><label>From<input type="date" value={start} disabled={busy} onChange={e=>{setStart(e.target.value);invalidate()}}/></label><label>To<input type="date" value={end} disabled={busy} onChange={e=>{setEnd(e.target.value);invalidate()}}/></label></>}
-   {selected!=='members'&&<label>POS outlet<select value={outlet} disabled={busy} onChange={e=>{setOutlet(e.target.value);invalidate()}}><option value="">All property outlets</option>{catalog.outlets.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></label>}
-   <button className="fr-load-primary" disabled={busy||!start||!end||start>end} onClick={()=>void generate()}>{busy?'Working…':'Generate report'}</button>
+   {!meta.current&&<>{selected!=='member-debtors'&&<label>From<input type="date" value={start} disabled={busy} onChange={e=>{setStart(e.target.value);invalidate()}}/></label>}<label>{selected==='member-debtors'?'As of':'To'}<input type="date" value={end} disabled={busy} onChange={e=>{setEnd(e.target.value);invalidate()}}/></label></>}
+   {!propertyWide&&<label>POS outlet<select value={outlet} disabled={busy} onChange={e=>{setOutlet(e.target.value);invalidate()}}><option value="">All property outlets</option>{catalog.outlets.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></label>}
+   <button className="fr-load-primary" disabled={busy||!end||(selected!=='member-debtors'&&(!start||start>end))} onClick={()=>void generate()}>{busy?'Working…':'Generate report'}</button>
    <button disabled={busy||!result} onClick={()=>void download('xlsx')}>Excel (.xlsx)</button><button disabled={busy||!result} onClick={()=>void download('pdf')}>PDF</button><button disabled={busy||!result} onClick={print}>Print report</button>
   </div>
   {result&&<><p className="fr-reconciliation-note">{result.scope} · {result.rows.length.toLocaleString()} records. Exports query the current filtered records; print uses the loaded report.</p>

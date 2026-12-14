@@ -120,6 +120,9 @@ def post_journal(*, actor, branch_id, journal_id):
         if not asset:
             raise ValidationError('Acquisition journal has no linked asset.')
         validate_receipt_for_post(asset)
+    if journal.source_key.startswith(('member-invoice:','member-receipt:')):
+        from apps.hospitality.member_delivery import validate_membership_post
+        validate_membership_post(journal)
     journal.status, journal.posted_by, journal.posted_at = 'posted', actor, timezone.now()
     journal.save(update_fields=('status', 'posted_by', 'posted_at'))
     return journal

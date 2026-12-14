@@ -64,13 +64,13 @@ add('production-damage','Production Damaged Items / Waste Evidence','Exceptions 
 for key,title in [('reservations','POS Reservation Register'),('reservation-seated','POS Seated Reservations'),('reservation-exceptions','POS Cancelled / No-show Reservations')]:
     add(key,title,'Hotel & reservations',cols('date:Booked for','outlet:Outlet','reference:Reservation','guest:Guest','table:Table','party:Party size:integer','status:Status','member:Member number'),'Proposed reservation report titles because reference screenshot labels are cropped. Based on current booking status and booked-for date.')
 add('members','Membership List','Membership',cols('number:Membership number','name:Member','active:Active','created:Created at'),'Current property membership master; date and outlet filters do not apply.',current=True)
+add('member-attendance','Membership Attendance','Membership',cols('member:Member','outlet:Outlet','in:Check-in','out:Check-out','status:Status'),'Actual visits by check-in date; not inferred from reservations.')
+add('member-payments','Membership Payments','Membership',cols('member:Member','reference:Reference','date:Business date','method:Channel','amount:Posted payment UGX:money'),'Verified external membership receipts with posted GL only; date basis is payment business date.')
+add('member-debtors','Membership Debtors','Membership',cols('member:Member','plan:Plan','due:Due date','amount:Invoice UGX:money','paid:Paid UGX:money','balance:Outstanding UGX:money','overdue_days:Days overdue:integer'),'As of the To date, includes posted invoices and posted receipts through that date; From date and outlet do not apply.')
+add('delivery-client','Delivery Client','Delivery operations',cols('name:Client','phone:Phone','address:Address','created:Registered at'),'Current property delivery clients; dates and outlet do not apply.',current=True)
+add('delivery-sales','Delivery Sales','Delivery operations',cols('date:Settlement date','outlet:Outlet','check:Check','client:Client','status:Delivery status','method:Method','gross:Gross UGX:money','tax:Tax UGX:money','net:Net UGX:money'),'Delivered orders with native posted POS settlement; before refunds; not additional revenue.')
 add('member-transactions','Membership Client Transactions','Membership',SALE,'Posted native POS settlements linked to a member, including internal-use charges if recorded. Not subscription payments or a complete member account statement.')
 for key,title,group,notice in [
-    ('member-attendance','Membership Attendance','Membership','Requires an actual member attendance register; reservations are not attendance.'),
-    ('member-payments','Membership Payments','Membership','Requires subscriptions, invoices and membership receipts.'),
-    ('member-debtors','Membership Debtors','Membership','Requires membership receivables, allocations and aging.'),
-    ('delivery-client','Delivery Client','Delivery operations','Requires dedicated delivery customers and dispatch records.'),
-    ('delivery-sales','Delivery Sales','Delivery operations','Requires delivery orders and settlement linkage.'),
     ('item-returns','Item-level Returns','Exceptions & audit','Requires item-level refund and stock disposition workflow.')]:
     blocked(key,title,group,notice)
 
@@ -200,6 +200,27 @@ def build_rows(report,branch,dates,outlet):
         if report=='reservation-seated':q=q.filter(status='seated')
         if report=='reservation-exceptions':q=q.filter(status__in=('cancelled','no_show'))
         return [dict(date=r.booked_for.isoformat(),outlet=r.outlet.name,reference=r.reference,guest=r.guest_name,table=r.table.code if r.table_id else '',party=r.party_size,status=r.status,member=r.membership.membership_number if r.membership_id and r.membership.branch_id==branch else '') for r in bounded(q.select_related('outlet','table','membership').order_by('booked_for','pk'))]
+    if report in ('member-attendance','member-payments','member-debtors','delivery-client','delivery-sales'):
+        from apps.hospitality.models import MemberVisit, MembershipInvoice, MembershipReceipt, DeliveryClient, DeliveryOrder
+        from apps.hospitality.member_delivery import member_label,paid_amount
+        if report=='member-attendance':
+            q=outlet_filter(MemberVisit.objects.filter(member__branch_id=branch,outlet__branch_id=branch,checked_in__date__range=dates),'outlet_id',outlet).select_related('member__customer','outlet').order_by('-checked_in','pk')
+            return [dict(member=member_label(r.member),outlet=r.outlet.name,**{'in':r.checked_in.isoformat(),'out':r.checked_out.isoformat() if r.checked_out else None},status='Checked out' if r.checked_out else 'Present') for r in bounded(q)]
+        if report=='member-payments':
+            q=MembershipReceipt.objects.filter(branch_id=branch,invoice__member__branch_id=branch,journal__branch_id=branch,journal__status='posted',journal__business_date__range=dates).select_related('invoice__member__customer','journal').order_by('journal__business_date','pk')
+            return [dict(member=member_label(r.invoice.member),reference=r.reference,date=r.journal.business_date.isoformat(),method=r.method,amount=r.amount) for r in bounded(q)]
+        if report=='member-debtors':
+            q=MembershipInvoice.objects.filter(member__branch_id=branch,journal__branch_id=branch,journal__status='posted',journal__business_date__lte=dates[1]).select_related('member__customer').order_by('due','pk')
+            rows=[]
+            for r in bounded(q):
+                paid=paid_amount(r,dates[1]);balance=r.amount-paid
+                if balance>0:rows.append(dict(member=member_label(r.member),plan=r.plan_name,due=r.due.isoformat(),amount=r.amount,paid=paid,balance=balance,overdue_days=max(0,(dates[1]-r.due).days)))
+            return rows
+        if report=='delivery-client':
+            return [dict(name=r.name,phone=r.phone,address=r.address,created=r.created_at.isoformat()) for r in bounded(DeliveryClient.objects.filter(branch_id=branch).order_by('name','pk'))]
+        sales={r['id']:r for r in native_sales(branch,dates,outlet) if r['method'] in ('cash','credit_sale')}
+        q=DeliveryOrder.objects.filter(check_id__in=sales.keys(),client__branch_id=branch,status='delivered').select_related('client').order_by('created_at','pk')
+        return [dict(sales[str(r.check_id)],client=r.client.name,status=r.status) for r in bounded(q)]
     if report=='members':
         return [dict(number=r.membership_number,name=r.customer.name,active='Yes' if r.is_active else 'No',created=r.created_at.isoformat()) for r in bounded(POSMembership.objects.filter(branch_id=branch).select_related('customer').order_by('membership_number'))]
     raise NotFound('Unknown report.')
@@ -212,7 +233,7 @@ def present(meta,rows):
 
 def report_totals(meta,rows):
     # Do not add quantities across different items or current catalogue prices.
-    keys={'sales-summary','payment-mode','cashier-analysis','waiter-analysis','table-analysis','cashier-daily','waiter-daily','cash','credit_sale','room_charge','event_charge','meal_plan','house_use','complimentary','sales-costing','refund-payouts','item-sales','item-analysis','member-transactions'}
+    keys={'sales-summary','payment-mode','cashier-analysis','waiter-analysis','table-analysis','cashier-daily','waiter-daily','cash','credit_sale','room_charge','event_charge','meal_plan','house_use','complimentary','sales-costing','refund-payouts','item-sales','item-analysis','member-transactions','member-payments','member-debtors','delivery-sales'}
     if not rows or meta['id'] not in keys:return {}
     return {key:str(sum((Decimal(str(r[key])) for r in rows),ZERO)) for key,_,kind in meta['columns'] if (kind=='money' or key=='bills') and all(r.get(key) is not None for r in rows)}
 
@@ -279,12 +300,16 @@ def export_report(meta,rows,scope,fmt):
     response['Cache-Control']='no-store'
     return response
 
+PRIVATE_REPORTS={'member-payments','member-debtors','delivery-client'}
+def report_permitted(user,report_id):
+    return report_id not in PRIVATE_REPORTS or user.groups.filter(name__in=('Financial Manager','General Manager')).exists()
+
 class POSReportCatalogue(FinancialBase):
     def get(self,request):
         branch=self.scope(request)['branch_id']
         if request.user.is_superuser:raise PermissionDenied('Operational finance role required.')
         outlets=StoreLocation.objects.filter(branch_id=branch).order_by('name').values('id','name')
-        result=Response({'reports':list(CATALOG.values()),'outlets':[dict(id=str(x['id']),name=x['name']) for x in outlets]})
+        result=Response({'reports':[meta for key,meta in CATALOG.items() if report_permitted(request.user,key)],'outlets':[dict(id=str(x['id']),name=x['name']) for x in outlets]})
         result['Cache-Control']='no-store';return result
 
 class POSReportData(FinancialBase):
@@ -293,6 +318,7 @@ class POSReportData(FinancialBase):
         if request.user.is_superuser:raise PermissionDenied('Operational finance role required.')
         meta=CATALOG.get(report_id)
         if not meta:raise NotFound('Unknown report.')
+        if not report_permitted(request.user,report_id):raise PermissionDenied('Finance or management role required for this report.')
         if not meta['available']:raise ValidationError(meta['notice'])
         form=ReportFilters(data=request.query_params);form.is_valid(raise_exception=True);v=form.validated_data
         outlet=v.get('outlet');outlet_name='All property outlets'
@@ -300,11 +326,11 @@ class POSReportData(FinancialBase):
             selected=StoreLocation.objects.filter(pk=outlet,branch_id=branch).first()
             if not selected:raise PermissionDenied('Outlet outside assigned property.')
             outlet_name=selected.name
-        if report_id=='members':
-            outlet=None;outlet_name='All property members'
+        if report_id in ('members','member-payments','member-debtors','delivery-client'):
+            outlet=None;outlet_name='Whole property'
         dates=(v['start'],v['end'])
         rows=present(meta,build_rows(report_id,branch,dates,outlet))
-        scope=f'{request.user.employee_profile.branch} | {outlet_name} | '+('Current records' if meta['current'] else f'{dates[0]} to {dates[1]}')
+        scope=f'{request.user.employee_profile.branch} | {outlet_name} | '+('Current records' if meta['current'] else f'As of {dates[1]}' if report_id=='member-debtors' else f'{dates[0]} to {dates[1]}')
         if v['output_format']!='json':return export_report(meta,rows,scope,v['output_format'])
         result=Response({'report':meta,'scope':scope,'rows':rows,'totals':report_totals(meta,rows)})
         result['Cache-Control']='no-store';return result

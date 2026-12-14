@@ -731,3 +731,89 @@ class POSMenuChange(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValidationError("Menu change history cannot be deleted.")
+
+
+# Membership and delivery operational records. Accounting is journal-backed.
+
+class MemberVisit(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    member = models.ForeignKey('hospitality.POSMembership', on_delete=models.PROTECT, related_name='visits')
+    outlet = models.ForeignKey('inventory.StoreLocation', on_delete=models.PROTECT)
+    checked_in = models.DateTimeField(auto_now_add=True)
+    checked_out = models.DateTimeField(null=True, blank=True)
+    entered_by = models.ForeignKey('employees.Employee', on_delete=models.PROTECT, related_name='member_visits_entered')
+    exited_by = models.ForeignKey('employees.Employee', on_delete=models.PROTECT, related_name='member_visits_exited', null=True, blank=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['member'], condition=models.Q(checked_out__isnull=True), name='member_one_open_visit')]
+
+
+class MembershipPlan(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    branch = models.ForeignKey('departments.Branch', on_delete=models.PROTECT)
+    name = models.CharField(max_length=100)
+    fee = models.DecimalField(max_digits=15, decimal_places=2)
+    duration_days = models.PositiveIntegerField()
+    active = models.BooleanField(default=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['branch','name'], name='member_plan_branch_name'), models.CheckConstraint(condition=models.Q(fee__gt=0,duration_days__gt=0),name='member_plan_positive')]
+
+
+class MembershipInvoice(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    member = models.ForeignKey('hospitality.POSMembership', on_delete=models.PROTECT, related_name='subscription_invoices')
+    plan = models.ForeignKey('hospitality.MembershipPlan', on_delete=models.PROTECT)
+    plan_name = models.CharField(max_length=100)
+    amount = models.DecimalField(max_digits=15, decimal_places=2)
+    start = models.DateField()
+    end = models.DateField()
+    due = models.DateField()
+    receivable = models.ForeignKey('finance.LedgerAccount', on_delete=models.PROTECT, related_name='member_receivables')
+    deferred = models.ForeignKey('finance.LedgerAccount', on_delete=models.PROTECT, related_name='member_deferred_fees')
+    journal = models.OneToOneField('finance.LedgerJournal', on_delete=models.PROTECT, related_name='membership_invoice')
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(amount__gt=0,end__gte=models.F('start')),name='member_invoice_valid'), models.UniqueConstraint(fields=['member','start'],name='member_invoice_start_unique')]
+
+
+class MembershipReceipt(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    invoice = models.ForeignKey('hospitality.MembershipInvoice', on_delete=models.PROTECT, related_name='receipts')
+    branch = models.ForeignKey('departments.Branch', on_delete=models.PROTECT)
+    reference = models.CharField(max_length=100)
+    amount = models.DecimalField(max_digits=15, decimal_places=2)
+    method = models.CharField(max_length=20)
+    journal = models.OneToOneField('finance.LedgerJournal', on_delete=models.PROTECT, related_name='membership_receipt')
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['branch','reference'],name='member_receipt_ref_unique'), models.CheckConstraint(condition=models.Q(amount__gt=0),name='member_receipt_positive')]
+
+
+class DeliveryClient(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    branch = models.ForeignKey('departments.Branch', on_delete=models.PROTECT)
+    name = models.CharField(max_length=180)
+    phone = models.CharField(max_length=30)
+    address = models.CharField(max_length=500)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['branch','phone'],name='delivery_client_branch_phone')]
+
+
+class DeliveryOrder(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    check = models.OneToOneField('hospitality.POSCheck', on_delete=models.PROTECT, related_name='delivery_order')
+    client = models.ForeignKey('hospitality.DeliveryClient', on_delete=models.PROTECT)
+    address = models.CharField(max_length=500)
+    status = models.CharField(max_length=20, default='pending')
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey('employees.Employee', on_delete=models.PROTECT, related_name='delivery_orders_created')
+    driver = models.CharField(max_length=100, blank=True)
+    dispatched_at = models.DateTimeField(null=True, blank=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    updated_by = models.ForeignKey('employees.Employee', on_delete=models.PROTECT, related_name='delivery_orders_updated')
+    dispatched_by = models.ForeignKey('employees.Employee', on_delete=models.PROTECT, related_name='delivery_orders_dispatched', null=True, blank=True)
+    delivered_by = models.ForeignKey('employees.Employee', on_delete=models.PROTECT, related_name='delivery_orders_delivered', null=True, blank=True)
+    cancelled_by = models.ForeignKey('employees.Employee', on_delete=models.PROTECT, related_name='delivery_orders_cancelled', null=True, blank=True)
+    note = models.CharField(max_length=250, blank=True)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(status__in=['pending','dispatched','delivered','cancelled']),name='delivery_order_valid_status')]
+

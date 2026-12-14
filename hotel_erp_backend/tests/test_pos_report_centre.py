@@ -32,5 +32,6 @@ def test_catalogue_scope_and_unimplemented_reports(operational_context):
     assert fm.get(root,{'branch':str(c['b'].pk)}).status_code==403
     assert fm.get(root+'cash/',dict(params,outlet=str(c['outlet_b'].pk))).status_code==403
     assert fm.get(root+'cash/',params).data['rows']==[]
-    assert fm.get(root+'member-payments/',params).status_code==400
+    assert fm.get(root+'member-payments/',params).status_code==200
+    assert fm.get(root+'item-returns/',params).status_code==400
     assert fm.get(root+'cash/',dict(params,output_format='xlsx')).content.startswith(b'PK')
