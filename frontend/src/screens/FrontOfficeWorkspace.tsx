@@ -1,4 +1,7 @@
 import OverviewAnalytics from '../components/OverviewAnalytics'
+import RoomStatusBoard from '../components/RoomStatusBoard'
+import { workspaceScope } from '../features/shared/registerContinuity'
+import { getSessionGeneration } from '../lib/api'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { errorMessage, readBackendRecords, runBackendAction } from '../lib/api'
 import type { Row } from '../lib/data'
@@ -48,7 +51,11 @@ const limitations: Record<string, string> = {
   'front-office-config': 'Room types and room master data are managed under Room Management. Other configuration requires authorized backend settings.',
 }
 
-export default function FrontOfficeWorkspace({ section }: { section: string }) {
+export default function FrontOfficeWorkspace({section}:{section:string}) {
+  const app=useApp()
+  return <ScopedFrontOffice key={workspaceScope(getSessionGeneration(),app.user,app.currentBranch,section)} section={section}/>
+}
+function ScopedFrontOffice({ section }: { section: string }) {
   const app = useApp()
   const property = val(app.user.branchId)
   const permissions = app.user.permissions
@@ -56,6 +63,7 @@ export default function FrontOfficeWorkspace({ section }: { section: string }) {
   const [records, setRecords] = useState<Record<DataKey, Row[]>>(empty)
   const [failures, setFailures] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
+  const [loaded,setLoaded]=useState(false)
   const [saving, setSaving] = useState(false)
   const [search, setSearch] = useState('')
   const [businessDate, setBusinessDate] = useState(today)
@@ -87,6 +95,7 @@ export default function FrontOfficeWorkspace({ section }: { section: string }) {
     })
     setRecords(rows)
     setFailures(errors)
+    setLoaded(true)
     setLoading(false)
   }, [property, permissionKey])
   useEffect(() => { void load() }, [load])
@@ -123,11 +132,13 @@ export default function FrontOfficeWorkspace({ section }: { section: string }) {
   const canChangeRooms = permissions.includes('hospitality.change_room')
   const canMoveReservations = permissions.includes('hospitality.change_reservation')
   const hasDataAccess = (dataset: DataKey) => permissions.includes(datasets.find(d => d.key === dataset)!.permission)
+  const confirmed=(dataset:DataKey)=>loaded&&!failures.some(error=>error.startsWith(dataset+':'))&&hasDataAccess(dataset)
+  const metric=(dataset:DataKey,value:number)=>!hasDataAccess(dataset)?'Restricted':!confirmed(dataset)?'—':value
   const go = (route: string, label: string) => app.navTo(route, label)
 
   const saveRoomCondition = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!canChangeRooms || !selectedRoom || !condition || reason.trim().length < 8 || saving) return
+    if (!canChangeRooms || !confirmed('rooms') || loading || !selectedRoom || !condition || reason.trim().length < 8 || saving) return
     if (!window.confirm('Confirm this audited room condition change?')) return
     setSaving(true); setActionError(''); setActionSuccess('')
     try {
@@ -140,7 +151,7 @@ export default function FrontOfficeWorkspace({ section }: { section: string }) {
   }
   const saveRoomMove = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!canMoveReservations || !selectedReservation || !targetRoom || moveReason.trim().length < 8 || saving) return
+    if (!canMoveReservations || !confirmed('rooms') || !confirmed('reservations') || loading || !selectedReservation || !targetRoom || moveReason.trim().length < 8 || saving) return
     if (!window.confirm('Move this guest to the selected room? An occupied source room will become dirty.')) return
     setSaving(true); setActionError(''); setActionSuccess('')
     try {
@@ -170,11 +181,12 @@ export default function FrontOfficeWorkspace({ section }: { section: string }) {
     {actionError && <div className="hs-notice hs-notice-error" role="alert">{actionError}</div>}
     {actionSuccess && <div className="hs-notice hs-notice-success" role="status">{actionSuccess}</div>}
     <div className="hs-stats">
-      <div className="hs-metric"><span>Total registered rooms</span><strong>{hasDataAccess('rooms') ? records.rooms.length : 'Restricted'}</strong></div>
-      <div className="hs-metric"><span>Checked-in guests</span><strong>{hasDataAccess('reservations') ? reservations.filter(isCheckedIn).length : 'Restricted'}</strong></div>
-      <div className="hs-metric"><span>Arrivals on {businessDate}</span><strong>{hasDataAccess('reservations') ? reservations.filter(r => isReserved(r) && day(r.arrival_date) === businessDate).length : 'Restricted'}</strong></div>
-      <div className="hs-metric"><span>Due to depart</span><strong>{hasDataAccess('reservations') ? reservations.filter(r => isCheckedIn(r) && day(r.departure_date) === businessDate).length : 'Restricted'}</strong></div>
+      <div className="hs-metric"><span>Total registered rooms</span><strong>{metric('rooms',records.rooms.length)}</strong></div>
+      <div className="hs-metric"><span>In-house reservations</span><strong>{metric('reservations',reservations.filter(isCheckedIn).length)}</strong></div>
+      <div className="hs-metric"><span>Arrivals on {businessDate}</span><strong>{metric('reservations',reservations.filter(r => isReserved(r) && day(r.arrival_date) === businessDate).length)}</strong></div>
+      <div className="hs-metric"><span>Due / overdue departures</span><strong>{metric('reservations',reservations.filter(r => isCheckedIn(r) && day(r.departure_date) <= businessDate).length)}</strong></div>
     </div>
+    {['front-office-dashboard','front-office-housekeeping'].includes(section)&&hasDataAccess('rooms')&&<RoomStatusBoard rooms={records.rooms} ready={confirmed('rooms')} refreshing={loading} failed={failures.some(e=>e.startsWith('rooms:'))}/>}
     {section==='front-office-dashboard'&&<OverviewAnalytics title="Reservations analytics" scope={property} ready={!loading&&!failures.length&&Boolean(property)&&hasDataAccess('reservations')} dateLabel="Scheduled arrival date" groups={[{label:'Reservations',rows:reservations.map(r=>({...r,analytics_date:r.arrival_date}))}]}/>}
     <div className="hs-inline-actions" style={{margin:'12px 0'}}>
       <button type="button" className="hs-button hs-button-primary" onClick={() => go('front-desk-reservations', 'Reservation Management')}>Reservations Desk</button>
@@ -221,7 +233,7 @@ export default function FrontOfficeWorkspace({ section }: { section: string }) {
         </tr>)}</tbody>
       </>}
       </table>
-      {!loading && (roomRegister && !records.rooms.length || guestRegister && !records.guests.length ||
+      {!loading && !failures.length && (roomRegister && !records.rooms.length || guestRegister && !records.guests.length ||
         folioRegister && !records.folios.length || !roomRegister && !guestRegister && !folioRegister && !filterRows.length) &&
         <div className="hs-empty">No matching records for this property and selection.</div>}
       </div>
@@ -234,7 +246,7 @@ export default function FrontOfficeWorkspace({ section }: { section: string }) {
         <label>Reason<textarea required minLength={8} maxLength={250} rows={2} value={reason}
           onChange={e => setReason(e.target.value)} placeholder="Reason (8–250 characters)" disabled={saving}/></label>
         <div className="hs-inline-actions">
-          <button type="submit" className="hs-button hs-button-primary" disabled={!condition || reason.trim().length < 8 || saving}>Save room condition</button>
+          <button type="submit" className="hs-button hs-button-primary" disabled={!confirmed('rooms')||loading||!condition || reason.trim().length < 8 || saving}>Save room condition</button>
           <button type="button" className="hs-button" onClick={() => setSelectedRoom('')} disabled={saving}>Cancel</button>
         </div>
       </form>}
@@ -246,7 +258,7 @@ export default function FrontOfficeWorkspace({ section }: { section: string }) {
         </select></label>
         <label>Reason<textarea required minLength={8} maxLength={250} rows={2} value={moveReason}
           onChange={e => setMoveReason(e.target.value)} placeholder="Reason (8–250 characters)" disabled={saving}/></label>
-        <div className="hs-inline-actions"><button className="hs-button hs-button-primary" type="submit" disabled={!targetRoom || moveReason.trim().length < 8 || saving}>Confirm room move</button>
+        <div className="hs-inline-actions"><button className="hs-button hs-button-primary" type="submit" disabled={!confirmed('rooms')||!confirmed('reservations')||loading||!targetRoom || moveReason.trim().length < 8 || saving}>Confirm room move</button>
           <button type="button" className="hs-button" onClick={() => setSelectedReservation('')} disabled={saving}>Cancel</button></div>
       </form>}
     </section>

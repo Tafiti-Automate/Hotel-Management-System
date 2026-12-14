@@ -1,4 +1,9 @@
 import OverviewAnalytics from '../components/OverviewAnalytics'
+import RoomStatusBoard from '../components/RoomStatusBoard'
+import { workspaceScope } from '../features/shared/registerContinuity'
+import { getSessionGeneration } from '../lib/api'
+import { availabilityKey, reservationMatches } from '../features/shared/frontOfficeExperience'
+import { canAccessRoute } from '../lib/access'
 import { ApiHttpError } from '../features/shared/httpError'
 import { exactMenuItem, mergeConfirmedLine, matchesPendingLine, type PendingDraft } from '../features/shared/posDraftInteraction'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
@@ -26,7 +31,11 @@ function Metric({ label, value }: { label: string; value: string | number }) {
   return <div className="hs-metric"><span>{label}</span><strong>{value}</strong></div>
 }
 
-export function ReceptionWorkspace() {
+export function ReceptionWorkspace(){
+  const app=useApp()
+  return <ScopedReception key={workspaceScope(getSessionGeneration(),app.user,app.currentBranch,'reception')}/>
+}
+function ScopedReception() {
   const app = useApp()
   const canCreate = app.user.permissions.includes('hospitality.add_reservation')
   const [rooms, setRooms] = useState<Row[]>([])
@@ -46,11 +55,26 @@ export function ReceptionWorkspace() {
   const [reference, setReference] = useState('')
   const [room, setRoom] = useState('')
   const [notes, setNotes] = useState('')
-  const [availabilityReady, setAvailabilityReady] = useState(false)
+  const [verifiedDates,setVerifiedDates]=useState('')
+  const availabilityReady=Boolean(verifiedDates&&verifiedDates===availabilityKey(arrival,departure))
+  const datesRef=useRef('');datesRef.current=availabilityKey(arrival,departure)
+  const availabilityRequest=useRef(0)
+  const [availabilityBusy,setAvailabilityBusy]=useState(false)
+  const [loaded,setLoaded]=useState(false)
+  const [loadFailed,setLoadFailed]=useState(false)
+  const [registerSearch,setRegisterSearch]=useState('')
+  const [registerFilter,setRegisterFilter]=useState('active')
+  const [registerPage,setRegisterPage]=useState(1)
+  const changeDate=(which:'arrival'|'departure',value:string)=>{
+    availabilityRequest.current++
+    datesRef.current=availabilityKey(which==='arrival'?value:arrival,which==='departure'?value:departure)
+    if(which==='arrival')setArrival(value);else setDeparture(value)
+    setVerifiedDates('');setAvailable([]);setRoom('');setAvailabilityBusy(false)
+  }
   const propertyId = app.user.branchId
   const canCheckIn = ['receptionist', 'front office manager'].includes(app.user.role.toLowerCase()) && app.user.permissions.includes('hospitality.change_reservation')
   const openFolio = async (id: string) => {
-    if (!app.user.permissions.includes('hospitality.add_guestfolio')) return
+    if (saving||busy||loadFailed||!loaded||!app.user.permissions.includes('hospitality.add_guestfolio')) return
     setSaving(true); setError(''); setSuccess('')
     try {
       await createBackendRecord('hospitality-folios/open', {reservation: id})
@@ -60,6 +84,7 @@ export function ReceptionWorkspace() {
     finally {setSaving(false)}
   }
   const changeBookingStatus = async (id: string, action: 'check-in' | 'cancel') => {
+    if(saving||busy||loadFailed||!loaded||!canCheckIn)return
     const message = action === 'check-in'
       ? 'Confirm guest identity and room readiness before checking in this reservation?'
       : 'Cancel this reservation? This will release the room allocation.'
@@ -74,16 +99,17 @@ export function ReceptionWorkspace() {
   }
 
   const load = useCallback(async () => {
-    setBusy(true); setError('')
+    setBusy(true); setError('');setLoadFailed(false)
     try {
       const [roomRows, bookingRows, guestRows, folioRows] = await Promise.all([
         readBackendRecords('hospitality-rooms'), readBackendRecords('hospitality-reservations'), readBackendRecords('hospitality-guests'), app.user.permissions.includes('hospitality.view_guestfolio') ? readBackendRecords('hospitality-folios') : Promise.resolve([] as Row[]),
       ])
-      setRooms(roomRows); setReservations(bookingRows); setGuests(guestRows); setFolios(folioRows)
-    } catch (e) { setError(errorMessage(e)) }
+      setRooms(roomRows.filter(row=>val(row.branch)===propertyId));setReservations(bookingRows.filter(row=>val(row.branch)===propertyId));setGuests(guestRows);setFolios(folioRows.filter(row=>val(row.branch)===propertyId));setLoaded(true)
+    } catch (e) {setLoadFailed(true);setRooms([]);setReservations([]);setGuests([]);setFolios([]);setError(errorMessage(e)) }
     finally { setBusy(false) }
-  }, [])
+  }, [propertyId])
   useEffect(() => { void load() }, [load])
+  useEffect(()=>()=>{availabilityRequest.current++},[])
 
   const registerGuest = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -98,17 +124,20 @@ export function ReceptionWorkspace() {
     finally { setSaving(false) }
   }
   const checkAvailability = useCallback(async () => {
-    if (!arrival || !departure || departure <= arrival) { setError('Departure must be after arrival.'); return }
-    setBusy(true); setError(''); setAvailabilityReady(false); setRoom('')
+    const dates=availabilityKey(arrival,departure)
+    if (!dates) { setError('Departure must be after arrival.'); return }
+    const request=++availabilityRequest.current
+    setAvailabilityBusy(true);setError('');setVerifiedDates('');setAvailable([]);setRoom('')
+    const current=()=>request===availabilityRequest.current&&dates===datesRef.current
     try {
       const result = await readBackendPayload('hospitality-reservations/availability?arrival=' + encodeURIComponent(arrival) + '&departure=' + encodeURIComponent(departure)) as unknown as Row[]
-      setAvailable(result); setAvailabilityReady(true)
-    } catch (e) { setAvailable([]); setError(errorMessage(e)) }
-    finally { setBusy(false) }
+      if(current()){setAvailable(result);setVerifiedDates(dates)}
+    } catch (e) {if(current()){setAvailable([]);setError(errorMessage(e))}}
+    finally {if(current())setAvailabilityBusy(false)}
   }, [arrival, departure])
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!canCreate || !propertyId) return
+    if (!canCreate || !propertyId || saving || busy || availabilityBusy || loadFailed || !loaded) return
     if (!guest.trim() || !room || !availabilityReady || !reference.trim()) {
       setError('Choose an available room, a registered guest and a booking reference.')
       return
@@ -120,27 +149,35 @@ export function ReceptionWorkspace() {
         arrival_date: arrival, departure_date: departure, notes,
       })
       setSuccess('Reservation saved. This does not check in the guest or create a folio.')
-      setReference(''); setGuest(''); setRoom(''); setNotes(''); setAvailabilityReady(false); setAvailable([])
+      setReference(''); setGuest(''); setRoom(''); setNotes(''); setVerifiedDates(''); setAvailable([])
       await load()
-    } catch (e) { setError(errorMessage(e)); setAvailabilityReady(false) }
+    } catch (e) { setError(errorMessage(e)); setVerifiedDates('');setAvailable([]);setRoom('') }
     finally { setSaving(false) }
   }
-  return <div className="hs-workspace">
+  const roomsById=new Map(rooms.map(row=>[val(row.id),row]))
+  const guestsById=new Map(guests.map(row=>[val(row.id),row]))
+  const matching=reservations.filter(row=>reservationMatches(row,registerFilter,registerSearch,val(roomsById.get(val(row.room))?.number),val(guestsById.get(val(row.customer))?.name)))
+  const pages=Math.max(1,Math.ceil(matching.length/25))
+  const currentPage=Math.min(registerPage,pages)
+  const registerRows=matching.slice((currentPage-1)*25,currentPage*25)
+  const ready=loaded&&!loadFailed
+  return <div className="hs-workspace axis-reception">
     <PageHeader eyebrow="Property management · Reception" title="Reservations Desk"
       subtitle="Review property rooms, check date availability and create controlled reservations." refresh={() => void load()} busy={busy || saving}/>
     <Notice message={error}/><Notice message={success} kind="success"/>
-    <div className="hs-stats"><Metric label="Rooms in property" value={rooms.length}/><Metric label="Active reservations" value={reservations.filter(r => r.status === 'reserved' || r.status === 'checked_in').length}/><Metric label="Available for selected dates" value={availabilityReady ? available.length : '—'}/></div>
+    <div className="hs-stats"><Metric label="Rooms in property" value={ready?rooms.length:'—'}/><Metric label="Active reservations" value={ready?reservations.filter(r => r.status === 'reserved' || r.status === 'checked_in').length:'—'}/><Metric label="Available for selected dates" value={availabilityReady ? available.length : '—'}/></div>
+    <RoomStatusBoard rooms={rooms} ready={ready} refreshing={busy} failed={loadFailed}/>
     <div className="hs-columns">
       <section className="hs-panel">
         <div className="hs-panel-head"><h2>Check room availability</h2><span>Property-scoped</span></div>
         <div className="hs-panel-body">
           <div className="hs-fields">
-            <label>Arrival date<input type="date" value={arrival} onChange={e => {setArrival(e.target.value);setAvailabilityReady(false);setRoom('')}}/></label>
-            <label>Departure date<input type="date" min={arrival} value={departure} onChange={e => {setDeparture(e.target.value);setAvailabilityReady(false);setRoom('')}}/></label>
+            <label>Arrival date<input type="date" value={arrival} disabled={saving} onChange={e => changeDate('arrival',e.target.value)}/></label>
+            <label>Departure date<input type="date" min={arrival} value={departure} disabled={saving} onChange={e => changeDate('departure',e.target.value)}/></label>
           </div>
-          <button className="hs-button hs-button-primary" type="button" disabled={busy || saving || !arrival || !departure || departure <= arrival} onClick={() => void checkAvailability()}><Icon name="search" size={16}/> Check availability</button>
+          <button className="hs-button hs-button-primary" type="button" disabled={busy || saving || availabilityBusy || !arrival || !departure || departure <= arrival} onClick={() => void checkAvailability()}><Icon name="search" size={16}/> {availabilityBusy?'Checking…':'Check availability'}</button>
           {availabilityReady && <div className="hs-available"><strong>{available.length} available room{available.length === 1 ? '' : 's'}</strong>
-            {available.length ? <div className="hs-room-chips">{available.map(r => <span key={val(r.id)}>Room {val(r.number)}</span>)}</div> : <p>No eligible rooms found for these dates.</p>}</div>}
+            {available.length ? <div className="hs-room-chips">{available.map(r => <button type="button" className="hs-button" key={val(r.id)} aria-pressed={room===val(r.id)} disabled={!canCreate||saving} onClick={()=>setRoom(val(r.id))}>Room {val(r.number)}</button>)}</div> : <p>No eligible rooms found for these dates.</p>}</div>}
         </div>
         <div className="hs-panel-head hs-panel-divider"><h2>Register guest</h2></div>
         <form className="hs-panel-body hs-booking-form" onSubmit={e => void registerGuest(e)}>
@@ -155,16 +192,19 @@ export function ReceptionWorkspace() {
           <label>Available room<select value={room} required disabled={!canCreate || !availabilityReady || saving} onChange={e => setRoom(e.target.value)}><option value="">Select a verified available room</option>{available.map(r => <option key={val(r.id)} value={val(r.id)}>Room {val(r.number)}</option>)}</select></label>
           <label>Booking notes<textarea rows={2} value={notes} disabled={!canCreate || saving} onChange={e => setNotes(e.target.value)} placeholder="Optional reservation notes"/></label>
           <Notice message="Guest registration is now available. Check-in, identity verification and guest folios remain separate controlled workflows." kind="info"/>
-          <button className="hs-button hs-button-primary" disabled={!canCreate || !propertyId || !availabilityReady || !room || !guest.trim() || !reference.trim() || saving} type="submit">{saving ? 'Saving…' : 'Save reservation'}</button>
+          <button className="hs-button hs-button-primary" disabled={!canCreate || !propertyId || !availabilityReady || !room || !guest.trim() || !reference.trim() || saving || busy || loadFailed || !loaded} type="submit">{saving ? 'Saving…' : 'Save reservation'}</button>
           {!canCreate && <Notice message="Your role has read-only access to this register." kind="info"/>}
         </form>
       </section>
       <section className="hs-panel">
-        <div className="hs-panel-head"><h2>Reservation register</h2><span>{reservations.length} records</span></div>
+        <div className="hs-panel-head"><h2>Reservation register</h2><span>{ready?matching.length+' records':'Unavailable'}</span></div>
+        <div className="hs-panel-body axis-reception-filters"><label>Find reservation<input type="search" value={registerSearch} onChange={e=>{setRegisterSearch(e.target.value);setRegisterPage(1)}} placeholder="Reference, guest or room"/></label><label>Status<select value={registerFilter} onChange={e=>{setRegisterFilter(e.target.value);setRegisterPage(1)}}><option value="active">Active bookings</option><option value="reserved">Reserved</option><option value="checked_in">In house</option><option value="checked_out">Checked out</option><option value="cancelled">Cancelled</option><option value="all">All statuses</option></select></label></div>
         <div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Reference</th><th>Room</th><th>Arrival</th><th>Departure</th><th>Status</th><th>Folio</th><th>Action</th></tr></thead>
-          <tbody>{reservations.map(r => <tr key={val(r.id)}><td><strong>{val(r.reference)}</strong></td><td>{rooms.find(roomRow => val(roomRow.id) === val(r.room))?.number || 'Unassigned'}</td><td>{val(r.arrival_date)}</td><td>{val(r.departure_date)}</td><td><span className="hs-pill">{val(r.status).replaceAll('_',' ')}</span></td><td>{folios.some(f => val(f.reservation) === val(r.id)) ? <span className="hs-pill">Open · posting disabled</span> : r.status === 'checked_in' && app.user.permissions.includes('hospitality.add_guestfolio') ? <button type="button" className="hs-button" disabled={saving} onClick={() => void openFolio(val(r.id))}>Open folio</button> : '—'}</td><td>{canCheckIn && r.status === 'reserved' && <div className="hs-inline-actions"><button className="hs-button" disabled={saving} onClick={() => void changeBookingStatus(val(r.id), 'check-in')}>Check in</button><button className="hs-button" disabled={saving} onClick={() => void changeBookingStatus(val(r.id), 'cancel')}>Cancel</button></div>}</td></tr>)}</tbody>
-        </table>{!busy && !reservations.length && <div className="hs-empty">No reservations found for your assigned property.</div>}</div>
-        <Notice message="Check-in and cancellation are controlled. Checkout and room-charge posting remain disabled until folio settlement is available." kind="info"/>
+          <tbody>{registerRows.map(r => <tr key={val(r.id)}><td><strong>{val(r.reference)}</strong></td><td>{roomsById.get(val(r.room))?.number || 'Unassigned'}</td><td>{val(r.arrival_date)}</td><td>{val(r.departure_date)}</td><td><span className="hs-pill">{val(r.status).replaceAll('_',' ')}</span></td><td>{folios.some(f => val(f.reservation) === val(r.id)) ? <span className="hs-pill">{val(folios.find(f=>val(f.reservation)===val(r.id))?.status)||'Folio exists'}</span> : r.status === 'checked_in' && app.user.permissions.includes('hospitality.add_guestfolio') ? <button type="button" className="hs-button" disabled={saving||busy||!ready} onClick={() => void openFolio(val(r.id))}>Open folio</button> : '—'}</td><td>{canCheckIn && r.status === 'reserved' && <div className="hs-inline-actions"><button className="hs-button" disabled={saving||busy||!ready} onClick={() => void changeBookingStatus(val(r.id), 'check-in')}>Check in</button><button className="hs-button" disabled={saving||busy||!ready} onClick={() => void changeBookingStatus(val(r.id), 'cancel')}>Cancel</button></div>}</td></tr>)}</tbody>
+        </table>{!busy && ready&&!matching.length && <div className="hs-empty">No reservations match this view.</div>}</div>
+        <div className="axis-audit-pager"><span>Page {currentPage} of {pages}</span><div className="hs-inline-actions"><button type="button" className="hs-button" disabled={currentPage<=1} onClick={()=>setRegisterPage(currentPage-1)}>Previous</button><button type="button" className="hs-button" disabled={currentPage>=pages} onClick={()=>setRegisterPage(currentPage+1)}>Next</button></div></div>
+        {canAccessRoute(app.user,'accommodation-billing')&&<div className="hs-panel-body"><button type="button" className="hs-button" onClick={()=>app.navTo('accommodation-billing','Accommodation Billing')}>Accommodation billing & checkout</button></div>}
+        <Notice message="Check-in and cancellation are controlled. Billing and scheduled checkout are handled in Accommodation Billing, subject to access and settlement checks." kind="info"/>
       </section>
     </div>
   </div>

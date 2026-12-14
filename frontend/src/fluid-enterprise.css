@@ -79,3 +79,27 @@
 .application-root.screen-app .neo-nav-icon{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 .application-root.screen-app .neo-nav-icon .axis-icon{width:20px;height:20px;stroke-width:1.8;stroke:currentColor}
 }
+
+@media screen {
+.application-root.screen-app .axis-room-board{margin:12px 0 16px}
+.application-root.screen-app .axis-room-legend{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.application-root.screen-app .axis-room-filter{display:flex;align-items:center;gap:7px;padding:7px 9px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px;cursor:pointer}
+.application-root.screen-app .axis-room-filter[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft)}
+.application-root.screen-app .axis-room-filter i{width:9px;height:9px;border-radius:2px;background:var(--room-marker);flex-shrink:0}
+.application-root.screen-app .axis-room-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,154px),1fr));gap:8px;max-height:420px;overflow:auto;padding:2px}
+.application-root.screen-app .axis-room-tile{min-width:0;display:flex;flex-direction:column;gap:6px;text-align:left;padding:10px;border:1px solid var(--border);border-left:3px solid var(--room-marker);border-radius:6px;background:var(--surface);color:var(--text);cursor:pointer}
+.application-root.screen-app .axis-room-tile>div{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.application-root.screen-app .axis-room-tile>div>strong{font-size:18px;font-variant-numeric:tabular-nums}
+.application-root.screen-app .axis-room-tile>span{font-size:12px;font-weight:600}
+.application-root.screen-app .axis-room-tile>small,.application-root.screen-app .axis-room-note{font-size:12px;color:var(--text-muted);overflow-wrap:anywhere}
+.application-root.screen-app .axis-room-tile:hover{background:var(--surface-2)}
+.application-root.screen-app .axis-room-tile:focus-visible,.application-root.screen-app .axis-room-filter:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.application-root.screen-app [data-room-state=ready]{--room-marker:#28835D}
+.application-root.screen-app [data-room-state=vacant]{--room-marker:#B88723}
+.application-root.screen-app [data-room-state=occupied]{--room-marker:#4F7899}
+.application-root.screen-app [data-room-state=out_of_order]{--room-marker:#BE554C}
+.application-root.screen-app [data-room-state=inactive],.application-root.screen-app [data-room-state=unknown]{--room-marker:#7C8885}
+.application-root.screen-app .axis-reception-filters{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.application-root.screen-app .axis-reception-filters>label{flex:1;min-width:min(100%,150px)}
+.application-root.screen-app .axis-room-note{margin:10px 0 0}
+}
