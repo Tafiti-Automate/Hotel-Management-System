@@ -6,7 +6,7 @@ from apps.materials_control.models import OutletAssignment
 from apps.hospitality.models import CashierSession
 from apps.audit_logs.services import record_audit
 
-OUTLET_ROLES={"Bartender","Waiter","Cashier","Bar Supervisor","Chef","F&B Manager"}
+OUTLET_ROLES={"Bartender","Waiter","Cashier","Bar Supervisor","Chef","F&B Manager","Minibar Supervisor"}
 ASSIGNABLE_ROLES=OUTLET_ROLES|{"Department Supervisor"}
 
 def current(employee):

@@ -251,6 +251,12 @@ ROLE_SPECS = {
 HOSPITALITY_ROLE_SPECS = {
     # PMS + Simphony-style operational roles. Permissions are confined to
     # hotel operations; existing Materials Control approval duties remain separate.
+    # Supporting department roles use explicitly scoped command APIs, never generic CRUD.
+    "Engineering Supervisor": {},
+    "Laundry Supervisor": {},
+    "Minibar Supervisor": {},
+    "Banquet & Events Supervisor": {},
+    "Recreation Supervisor": {},
     "Receptionist": {
         "crud": {"hospitality": ["reservation", "propertyguest", "guestfolio"]},
         "view": {"hospitality": ["room", "roomtype", "poscheck"], "departments": ["branch"]},

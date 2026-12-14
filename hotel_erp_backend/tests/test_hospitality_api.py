@@ -111,6 +111,8 @@ def test_inventory_ten_roles_remain_distinct_from_erp_hr_and_hospitality(operati
         "Receptionist", "Reservations Agent", "Front Office Manager",
         "Housekeeper", "Housekeeping Supervisor", "Bartender", "Waiter",
         "Cashier", "Bar Supervisor", "F&B Manager", "Chef",
+        "Engineering Supervisor", "Laundry Supervisor", "Minibar Supervisor",
+        "Banquet & Events Supervisor", "Recreation Supervisor",
     }
     assert set(HOSPITALITY_ROLE_SPECS) == expected_hospitality
     assert set(Group.objects.filter(name__in=expected_hospitality).values_list("name", flat=True)) == expected_hospitality

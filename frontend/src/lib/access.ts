@@ -229,6 +229,8 @@ export function isStoresManager(user: Pick<AccessUser, 'role'>): boolean {
 
 export function canAccessRoute(user: AccessUser, route: string): boolean {
   const role = roleKey(user)
+  const departmentRoutes: Record<string,string> = {'engineering supervisor':'maintenance-centre','laundry supervisor':'laundry-centre','minibar supervisor':'minibar-centre','banquet & events supervisor':'events-centre','recreation supervisor':'recreation-centre'}
+  if (departmentRoutes[role]) return !user.isSuperuser && route === departmentRoutes[role]
   if (route === 'security-centre') return Boolean(user.isSuperuser || role === 'system administrator')
   if (route === 'employee-access-requests') return user.isSuperuser||['system administrator','hr manager'].includes(role)
   if (route === 'pos-menu-management') return !user.isSuperuser && role==='cost controller' && user.permissions.includes('materials_control.view_recipe')
@@ -317,6 +319,11 @@ export function operationsLandingFor(user: AccessUser): { route: string; crumb: 
     'front office manager': { route: 'front-office-dashboard', crumb: 'Front Office Dashboard' },
     housekeeper: { route: 'housekeeping-centre', crumb: 'My cleaning assignments' },
     'housekeeping supervisor': { route: 'housekeeping-centre', crumb: 'Housekeeping Management' },
+    'engineering supervisor': {route:'maintenance-centre',crumb:'Engineering & Maintenance'},
+    'laundry supervisor': {route:'laundry-centre',crumb:'Laundry & Linen'},
+    'minibar supervisor': {route:'minibar-centre',crumb:'Minibar Management'},
+    'banquet & events supervisor': {route:'events-centre',crumb:'Conference & Events'},
+    'recreation supervisor': {route:'recreation-centre',crumb:'Recreation & Wellness'},
     bartender: { route: 'bar-pos', crumb: 'Bar POS' },
     waiter: { route: 'bar-pos', crumb: 'Restaurant orders' },
     cashier: { route: 'bar-pos', crumb: 'Cashier POS register' },

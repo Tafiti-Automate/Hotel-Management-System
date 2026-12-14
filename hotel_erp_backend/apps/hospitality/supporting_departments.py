@@ -19,7 +19,7 @@ from .models import (MaintenanceWorkOrder,LaundryBatch,MinibarObservation,HotelF
 from .services import assigned_employee
 from .housekeeping import event
 GM='General Manager';FO='Front Office Manager';HK='Housekeeping Supervisor';REC='Receptionist';FB='F&B Manager'
-WRITERS={'maintenance':(FO,), 'laundry':(HK,), 'minibar':(HK,FO), 'events':(FB,FO), 'recreation':(FO,FB), 'lost-property':(REC,FO,HK)}
+WRITERS={'maintenance':(FO,'Engineering Supervisor'), 'laundry':(HK,'Laundry Supervisor'), 'minibar':(HK,FO,'Minibar Supervisor'), 'events':(FB,FO,'Banquet & Events Supervisor'), 'recreation':(FO,FB,'Recreation Supervisor'), 'lost-property':(REC,FO,HK)}
 READERS={k:set(v)|{GM,FO} for k,v in WRITERS.items()}
 READERS['minibar'].add(REC);READERS['events'].add(REC);READERS['recreation'].add(REC)
 READERS['maintenance'].add(HK)
@@ -33,7 +33,7 @@ def minibar_pending(folio):
 def scope(request,module):
     roles=set(request.user.groups.values_list('name',flat=True))
     if module not in READERS:raise NotFound('Department not found.')
-    if request.user.is_superuser or not roles.intersection(READERS[module]):raise PermissionDenied('Assigned department access required.')
+    if request.user.is_superuser or 'System Administrator' in roles or not roles.intersection(READERS[module]):raise PermissionDenied('Assigned department access required.')
     return assigned_employee(request.user),roles
 def clean_text(value,maxlen=250,minlen=1):
     return serializers.CharField(max_length=maxlen,min_length=minlen).run_validation(value)
@@ -89,7 +89,8 @@ def serial(row,module):
                      membership_plan=row.membership_invoice.plan_name)
 
     else:
-        fields('description','location','custody_location','found_at','claim_reference');d['room']=row.room.number if row.room_id else ''
+        fields('description','location','custody_location','found_at','claim_reference','retain_until','retention_policy','disposal_method','disposal_reference');d['room']=row.room.number if row.room_id else ''
+        d['disposal_eligible']=bool(row.retain_until and row.retention_policy and timezone.localdate()>row.retain_until and row.status=='held')
     return d
 def query(module,branch):
     q=MODELS[module].objects.filter(branch_id=branch)
@@ -348,7 +349,40 @@ def update(request,module,branch,roles,row,action,v,note):
             row.status='cancelled'
         else:raise ValidationError('Unsupported booking action.')
     else:
-        if action=='verify_claim':
+        if action=='set_retention':
+            require_manager(roles);state(row,'held')
+            until=day(v.get('retain_until'))
+            if until<timezone.localtime(row.found_at).date() or (row.retain_until and until<row.retain_until):
+                raise ValidationError('Retention cannot precede discovery or shorten an existing approved hold.')
+            row.retain_until=until
+            row.retention_policy=clean_text(v.get('retention_policy'),150,8)
+        elif action=='request_disposal':
+            if FO not in roles:raise PermissionDenied('Front Office Manager must request disposal.')
+            state(row,'held')
+            if not row.retain_until or not row.retention_policy or timezone.localdate()<=row.retain_until:
+                raise ValidationError('The documented retention period must have expired.')
+            row.disposal_method=choice(v.get('disposal_method'),('donation','safe_disposal','authority_handover'))
+            row.disposal_requested_by=user;row.status='disposal_requested'
+        elif action=='approve_disposal':
+            require_manager(roles);state(row,'disposal_requested')
+            if not row.disposal_requested_by_id or row.disposal_requested_by_id==user.pk:
+                raise PermissionDenied('Independent disposal approval required.')
+            if not row.retain_until or timezone.localdate()<=row.retain_until:
+                raise ValidationError('The documented retention period must have expired.')
+            row.disposal_approved_by=user;row.status='disposal_approved'
+        elif action=='revoke_disposal':
+            if FO not in roles and GM not in roles:raise PermissionDenied('Manager review required.')
+            state(row,'disposal_requested','disposal_approved')
+            row.disposal_requested_by=None;row.disposal_approved_by=None;row.disposal_method='';row.status='held'
+        elif action=='dispose':
+            require_write(module,roles);state(row,'disposal_approved')
+            if not row.disposal_approved_by_id or row.disposal_approved_by_id==user.pk:
+                raise PermissionDenied('Disposal custodian must differ from approver.')
+            if not row.retain_until or timezone.localdate()<=row.retain_until:
+                raise ValidationError('The documented retention period must have expired.')
+            row.disposal_reference=clean_text(v.get('disposal_reference'),150,8)
+            row.status='disposed'
+        elif action=='verify_claim':
             if FO not in roles:raise PermissionDenied('Front Office Manager must verify the claim.')
             state(row,'held')
             if row.created_by_id==user.pk:raise PermissionDenied('Independent claim verification required.')

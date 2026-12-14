@@ -1181,6 +1181,12 @@ class LostProperty(models.Model):
     found_at = models.DateTimeField()
     verified_by = models.ForeignKey('accounts.User',on_delete=models.PROTECT,related_name='+',null=True,blank=True)
     claim_reference = models.CharField(max_length=150,blank=True)
+    retain_until = models.DateField(null=True, blank=True)
+    retention_policy = models.CharField(max_length=150, blank=True)
+    disposal_requested_by = models.ForeignKey('accounts.User', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+    disposal_approved_by = models.ForeignKey('accounts.User', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+    disposal_method = models.CharField(max_length=30, blank=True)
+    disposal_reference = models.CharField(max_length=150, blank=True)
 
 
 class HotelSupplyEvidence(models.Model):

@@ -325,3 +325,49 @@ def test_recreation_membership_requires_posted_full_payment(operational_context)
     member.is_active=False;member.save(update_fields=['is_active'])
     assert get(front,'recreation').data['records'][0]['billing_status']=='membership_review_required'
     assert LedgerJournal.objects.count()==before
+
+
+@pytest.mark.django_db
+def test_lost_property_disposal_needs_expired_retention_and_independent_approval(operational_context):
+    c=operational_context
+    front,operator=c['staff']('Front Office Manager','disposal-front',c['a'])
+    gm,reviewer=c['staff']('General Manager','disposal-gm',c['a'])
+    remote,_=c['staff']('General Manager','disposal-remote',c['b'])
+    today=timezone.localdate()
+    key=record(send(c['front'],'lost-property',action='create',description='Unclaimed umbrella',
+        location='Lobby',custody_location='Secure cabinet',found_at=(timezone.now()-timedelta(days=100)).isoformat()))
+    body=dict(action='request_disposal',id=key,disposal_method='donation')
+    assert send(front,'lost-property',**body).status_code==400
+    assert send(front,'lost-property',action='set_retention',id=key,retain_until=today.isoformat(),retention_policy='Hotel policy LP-001').status_code==403
+    assert send(remote,'lost-property',action='set_retention',id=key,retain_until=today.isoformat(),retention_policy='Hotel policy LP-001').status_code==400
+    ok(send(gm,'lost-property',action='set_retention',id=key,retain_until=(today-timedelta(days=1)).isoformat(),retention_policy='Hotel policy LP-001'))
+    assert send(gm,'lost-property',action='set_retention',id=key,retain_until=(today-timedelta(days=2)).isoformat(),retention_policy='Hotel policy LP-001').status_code==400
+    assert send(c['front'],'lost-property',**body).status_code==403
+    assert ok(send(front,'lost-property',**body))['status']=='disposal_requested'
+    assert send(front,'lost-property',action='approve_disposal',id=key).status_code==403
+    assert send(c['front'],'lost-property',action='dispose',id=key,disposal_reference='Donation receipt 001').status_code==400
+    assert ok(send(gm,'lost-property',action='approve_disposal',id=key))['status']=='disposal_approved'
+    assert send(front,'lost-property',action='verify_claim',id=key,claim_reference='CLAIM-001').status_code==400
+    ok(send(front,'lost-property',action='revoke_disposal',id=key))
+    ok(send(front,'lost-property',**body))
+    ok(send(gm,'lost-property',action='approve_disposal',id=key))
+    row=ok(send(c['front'],'lost-property',action='dispose',id=key,disposal_reference='Donation receipt 001'))
+    assert row['status']=='disposed' and row['disposal_reference']=='Donation receipt 001'
+    assert send(c['front'],'lost-property',action='dispose',id=key,disposal_reference='Donation receipt 002').status_code==400
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('role,module',[
+    ('Engineering Supervisor','maintenance'),('Laundry Supervisor','laundry'),
+    ('Minibar Supervisor','minibar'),('Banquet & Events Supervisor','events'),
+    ('Recreation Supervisor','recreation')])
+def test_supporting_roles_have_only_their_department_workspace(operational_context,role,module):
+    c=operational_context
+    client,employee=c['staff'](role,'dedicated-'+module,c['a'])
+    assert not employee.user.get_all_permissions()
+    for other in ('maintenance','laundry','minibar','events','recreation','lost-property'):
+        response=get(client,other)
+        assert response.status_code==(200 if other==module else 403)
+        if other==module:
+            assert response.data['can_write'] and not response.data['manager']
+    assert send(client,module,action='approve_disposal',id=str(c['room_a'].pk)).status_code==400
