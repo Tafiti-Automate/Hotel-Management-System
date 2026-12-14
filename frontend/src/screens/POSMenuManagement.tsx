@@ -1,66 +1,124 @@
-import { useState } from 'react'
-import { readBackendPayload, createBackendRecord, errorMessage } from '../lib/api'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { readBackendPayload, createBackendRecord, errorMessage, captureSessionGuard } from '../lib/api'
 import type { Row } from '../lib/data'
 import { useApp } from '../state/AppContext'
+import { Icon } from '../components/Icon'
+import { menuText as show, menuPrice as price, menuCategory, filterMenu, menuSummary, menuFields, menuChanges } from '../features/shared/menuCatalogue'
 
-const show=(v:unknown)=>String(v??'')
 const endpoint='hospitality-menu-management'
-const fields=['category','description','hidden','selling_price'] as const
+const emptyForm={category:'',description:'',hidden:false,selling_price:'',reason:''}
+type Form=typeof emptyForm
+type Catalogue={menu_items:Row[];outlets:Row[]}
+type Details={item:Row[];costing:Row[];history:Row[]}
+const statusLabel=(row:Row)=>row.hidden===true?'Hidden':row.status==='published'&&Number(row.selling_price)>0?'Available':row.status==='published'?'Unpriced':show(row.status)
+const titleCase=(text:string)=>text.charAt(0).toUpperCase()+text.slice(1)
+const fieldLabel:Record<string,string>={category:'Category',description:'Description',hidden:'Visibility',selling_price:'Selling price'}
+const fieldValue=(key:string,value:unknown)=>key==='hidden'?(value===true?'Hidden':'Visible'):key==='selling_price'?'UGX '+price(value):show(value)||'—'
+const formFor=(row:Row):Form=>({category:show(row.category),description:show(row.description),hidden:row.hidden===true,selling_price:show(row.selling_price),reason:''})
+const detailPath=(id:string)=>endpoint+'/'+encodeURIComponent(id)+'/details'
+const pageSize=15
+
 export default function POSMenuManagement(){
  const app=useApp()
  const canEdit=app.user.permissions.includes('materials_control.change_recipe')
- const [outlet,setOutlet]=useState('')
- const [search,setSearch]=useState('')
- const [category,setCategory]=useState('')
- const [status,setStatus]=useState('')
- const [data,setData]=useState<Record<string,Row[]>>({})
- const [detail,setDetail]=useState<Record<string,Row[]>>({})
- const [form,setForm]=useState({category:'',description:'',hidden:false,selling_price:'',reason:''})
- const [busy,setBusy]=useState(false)
- const [error,setError]=useState('')
- const [notice,setNotice]=useState('')
- const [loaded,setLoaded]=useState(false)
+ const [outlet,setOutlet]=useState(''),[search,setSearch]=useState(''),[query,setQuery]=useState('')
+ const [category,setCategory]=useState(''),[status,setStatus]=useState('')
+ const [data,setData]=useState<Catalogue|null>(null),[detail,setDetail]=useState<Details|null>(null)
+ const [selected,setSelected]=useState(''),[form,setForm]=useState<Form>(emptyForm)
+ const [loading,setLoading]=useState(true),[detailLoading,setDetailLoading]=useState(false),[saving,setSaving]=useState(false)
+ const [error,setError]=useState(''),[detailError,setDetailError]=useState(''),[notice,setNotice]=useState('')
  const [page,setPage]=useState(0)
- const item=detail.item?.[0]
- const load=async()=>{
-  setBusy(true);setError('');setNotice('');setLoaded(false);setDetail({});setPage(0)
-  try{const q=new URLSearchParams({outlet,search});setData(await readBackendPayload(endpoint+'?'+q.toString()));setLoaded(true)}catch(e){setError(errorMessage(e))}finally{setBusy(false)}
- }
+ const listSeq=useRef(0),detailSeq=useRef(0),saveLock=useRef(false)
+ const editorRef=useRef<HTMLElement>(null)
+ const item=detail?.item?.[0],costing=detail?.costing?.[0]
+ const editable=canEdit&&item?.status!=='archived'&&!saving&&!detailLoading
+ const all=data?.menu_items??[],summary=menuSummary(all)
+ const categories=Array.from(new Set(all.map(menuCategory))).sort()
+ const rows=filterMenu(all,category,status)
+ const maxPage=Math.max(0,Math.ceil(rows.length/pageSize)-1),safePage=Math.min(page,maxPage)
+ const changed=!!item&&menuFields.some(key=>key==='selling_price'?Number(form[key])!==Number(item[key]):key==='hidden'?form[key]!==item[key]:form[key]!==show(item[key]))
+ useEffect(()=>{const timer=window.setTimeout(()=>setQuery(search.trim()),300);return()=>window.clearTimeout(timer)},[search])
+ const load=useCallback(async()=>{
+  const seq=++listSeq.current,current=captureSessionGuard()
+  setLoading(true);setError('')
+  try{
+   const q=new URLSearchParams({outlet,search:query})
+   const result=await readBackendPayload<Catalogue>(endpoint+'?'+q.toString())
+   if(!Array.isArray(result?.menu_items)||!Array.isArray(result?.outlets))throw Error('Menu catalogue response is unavailable.')
+   if(current()&&seq===listSeq.current){setData(result);setPage(0);setCategory(old=>old&&result.menu_items.some(r=>menuCategory(r)===old)?old:'')}
+  }catch(e){if(current()&&seq===listSeq.current){setData(null);setError(errorMessage(e))}}
+  finally{if(current()&&seq===listSeq.current)setLoading(false)}
+ },[outlet,query])
+ useEffect(()=>{void load();return()=>{listSeq.current++}},[load])
+ useEffect(()=>()=>{detailSeq.current++},[])
+ const closeEditor=()=>{detailSeq.current++;setSelected('');setDetail(null);setDetailLoading(false);setDetailError('');setNotice('')}
  const getDetail=async(id:string)=>{
-  setBusy(true);setError('');setNotice('');setDetail({})
-  try{const result=await readBackendPayload(endpoint+'/'+encodeURIComponent(id)+'/details');setDetail(result);const row=result.item[0];setForm({category:show(row.category),description:show(row.description),hidden:row.hidden===true,selling_price:show(row.selling_price),reason:''})}catch(e){setError(errorMessage(e))}finally{setBusy(false)}
+  if(saving||saveLock.current)return
+  if(changed&&!window.confirm('Discard unsaved menu changes?'))return
+  const seq=++detailSeq.current,current=captureSessionGuard()
+  setSelected(id);setDetail(null);setDetailLoading(true);setDetailError('');setNotice('')
+  try{
+   const result=await readBackendPayload<Details>(detailPath(id))
+   if(!result?.item?.[0])throw Error('Menu item details are unavailable.')
+   if(current()&&seq===detailSeq.current){setDetail(result);setForm(formFor(result.item[0]));window.requestAnimationFrame(()=>editorRef.current?.scrollIntoView({block:'nearest',behavior:'auto'}))}
+  }catch(e){if(current()&&seq===detailSeq.current)setDetailError(errorMessage(e))}
+  finally{if(current()&&seq===detailSeq.current)setDetailLoading(false)}
  }
  const save=async()=>{
-  if(!item||busy||!canEdit)return
-  if(!window.confirm('Save the selected menu changes? New orders will use the new price; existing order snapshots remain unchanged.'))return
-  setBusy(true);setError('');setNotice('')
-  try{const expected=Object.fromEntries(fields.map(k=>[k,item[k]]));await createBackendRecord(endpoint+'/'+encodeURIComponent(show(item.id))+'/details',{...form,expected});const q=new URLSearchParams({outlet,search});setData(await readBackendPayload(endpoint+'?'+q.toString()));const result=await readBackendPayload(endpoint+'/'+encodeURIComponent(show(item.id))+'/details');setDetail(result);setForm(old=>({...old,reason:''}));setNotice('Menu change saved with audit evidence. Refresh the selling menu before entering new orders.')}catch(e){setError(errorMessage(e))}finally{setBusy(false)}
+  if(!item||!editable||!changed||form.reason.trim().length<12||saveLock.current)return
+  if(!window.confirm('Save these menu changes? Existing order prices will remain unchanged.'))return
+  saveLock.current=true;setSaving(true);setDetailError('');setNotice('')
+  const current=captureSessionGuard(),seq=detailSeq.current,id=show(item.id)
+  try{
+   const expected=Object.fromEntries(menuFields.map(k=>[k,item[k]]))
+   const result=await createBackendRecord(detailPath(id),{...form,expected})
+   if(!current()||seq!==detailSeq.current)return
+   const updated=(result as {item?:Row[]}).item?.[0]
+   if(updated){setDetail(old=>old?{...old,item:[updated]}:old);setForm(formFor(updated));setData(old=>old?{...old,menu_items:old.menu_items.map(row=>show(row.id)===id?updated:row)}:old)}
+   else{setDetail(null)}
+   setNotice('Menu changes saved. Existing order prices are unchanged.')
+   try{
+    const fresh=await readBackendPayload<Details>(detailPath(id))
+    if(!fresh?.item?.[0])throw Error('Missing refreshed item')
+    if(current()&&seq===detailSeq.current){setDetail(fresh);setForm(formFor(fresh.item[0]))}
+   }catch{if(current()&&seq===detailSeq.current){setDetail(null);setDetailError('Changes were saved, but the refreshed details are unavailable. Reopen the item before making another change.')}}
+   if(current())void load()
+  }catch(e){if(current()&&seq===detailSeq.current)setDetailError(errorMessage(e))}
+  finally{saveLock.current=false;if(current()&&seq===detailSeq.current)setSaving(false)}
  }
- const all=loaded?data.menu_items||[]:[]
- const categories=Array.from(new Set(all.map(row=>show(row.category)||'Uncategorized'))).sort()
- const rows=all.filter(row=>(!category||(show(row.category)||'Uncategorized')===category)&&(!status||(status==='hidden'?row.hidden===true:row.status===status)))
- const costing=detail.costing?.[0]
- return <section className="hs-workspace hs-pos-management">
-  <header className="hs-panel hs-menu-heading"><h1>Points of Sale Management</h1><p>Menu items, categories, selling prices and recipe-cost targets · UGX</p></header>
-  <section className="hs-panel"><div className="hs-panel-body hs-menu-controls">
-   <label>Point of sale<select disabled={busy} value={outlet} onChange={e=>{setOutlet(e.target.value);setLoaded(false);setDetail({});setCategory('');setPage(0)}}><option value="">All property outlets</option>{(data.outlets||[]).map(o=><option key={show(o.id)} value={show(o.id)}>{show(o.name)}</option>)}</select></label>
-   <label>Search menu<input disabled={busy} value={search} maxLength={180} onChange={e=>{setSearch(e.target.value);setLoaded(false);setDetail({})}} placeholder="Name, category or code"/></label>
-   <label>Category<select disabled={busy} value={category} onChange={e=>{setCategory(e.target.value);setPage(0)}}><option value="">All categories</option>{categories.map(c=><option key={c}>{c}</option>)}</select></label>
-   <label>Status<select disabled={busy} value={status} onChange={e=>{setStatus(e.target.value);setPage(0)}}>{['','draft','published','archived','hidden'].map(s=><option key={s} value={s}>{s||'All statuses'}</option>)}</select></label>
-   <button className="hs-button hs-button-primary" disabled={busy} onClick={()=>void load()}>{busy?'Loading…':'Search / Refresh'}</button>
-   <a className="hs-button" href="/recipes">New Menu Item / Recipe Costing</a>
-  </div></section>
-  {error&&<p role="alert" className="hs-menu-error">{error}</p>}{notice&&<p role="status">{notice}</p>}
-  <section className="hs-panel"><div className="hs-panel-head"><h2>Menu register</h2><span>{rows.length} items</span></div><div className="hs-table-wrap"><table className="hs-table"><thead><tr>{['Menu item','Category','P.O.S','Price','Currency','Status','Visibility','Action'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{rows.slice(page*50,(page+1)*50).map(row=><tr key={show(row.id)}><td>{show(row.name)}<small> · {show(row.code)}</small></td><td>{show(row.category)||'Uncategorized'}</td><td>{show(row.outlet_name)}</td><td>{show(row.selling_price)}</td><td>UGX</td><td>{show(row.status)}</td><td>{row.hidden?'Hidden':'Visible'}</td><td><button className="hs-button" disabled={busy} onClick={()=>void getDetail(show(row.id))}>View / Edit</button></td></tr>)}</tbody></table></div>{!rows.length&&<p className="hs-empty">Load the menu register or choose different filters.</p>}<div className="hs-menu-controls hs-panel-body"><button className="hs-button" disabled={busy||page===0} onClick={()=>setPage(p=>p-1)}>Previous</button><button className="hs-button" disabled={busy||(page+1)*50>=rows.length} onClick={()=>setPage(p=>p+1)}>Next</button></div></section>
-  {item&&<section className="hs-panel"><div className="hs-panel-head"><h2>{show(item.name)}</h2><span>{show(item.status)}</span></div><form className="hs-panel-body hs-menu-controls" onSubmit={e=>{e.preventDefault();void save()}}>
-   <label>Menu category<input required={false} maxLength={80} disabled={busy||!canEdit} value={form.category} onChange={e=>setForm(o=>({...o,category:e.target.value}))}/></label>
-   <label>Description<input maxLength={250} disabled={busy||!canEdit} value={form.description} onChange={e=>setForm(o=>({...o,description:e.target.value}))}/></label>
-   <label>Price UGX<input required type="number" min="0" step=".01" disabled={busy||!canEdit} value={form.selling_price} onChange={e=>setForm(o=>({...o,selling_price:e.target.value}))}/></label>
-   <label><input type="checkbox" disabled={busy||!canEdit} checked={form.hidden} onChange={e=>setForm(o=>({...o,hidden:e.target.checked}))}/> Hide from selling menu</label>
-   <div className="hs-menu-cost"><strong>Auto Menu Pricing · preview</strong><p>Current WAC ingredient cost per serving: {show(costing?.cost)||'Unavailable'} UGX · Target cost {show(item.target_food_cost_percent)}%</p><p>Suggested price: {show(costing?.suggested_price)||'Unavailable'} UGX</p><p>{show(costing?.notice)}</p><button type="button" className="hs-button" disabled={busy||!canEdit||!costing?.suggested_price} onClick={()=>setForm(o=>({...o,selling_price:show(costing.suggested_price)}))}>Use suggestion for review</button></div>
-   <label>Approved change reason<input required minLength={12} maxLength={250} disabled={busy||!canEdit} value={form.reason} onChange={e=>setForm(o=>({...o,reason:e.target.value}))}/></label>
-   <button className="hs-button hs-button-primary" disabled={busy||!canEdit||item.status==='archived'||form.reason.trim().length<12}>Confirm & Save</button>
-  </form><div className="hs-panel-body"><h3>Change history (latest 100)</h3>{(detail.history||[]).map(h=><p key={show(h.id)}>{show(h.created_at)} · {show(h.operator)} · {show(h.reason)} · {JSON.stringify(h.previous)} → {JSON.stringify(h.current)}</p>)}</div></section>}
-  <p>Existing recipe costing remains the source for new menu items, ingredients and publishing. Hide does not delete a recipe or stop settlement of existing orders. Price suggestions do not change the tax policy or automatically publish prices.</p>
+ const reset=()=>{setOutlet('');setSearch('');setQuery('');setCategory('');setStatus('');setPage(0)}
+ const changeForm=<K extends keyof Form>(key:K,value:Form[K])=>setForm(old=>({...old,[key]:value}))
+ return <section className="axis-menu-management" aria-label="Points of Sale Management">
+  <header className="amm-heading"><div className="amm-heading-main"><span className="amm-heading-icon"><Icon name="restaurant_menu" size={25}/></span><div><p className="amm-eyebrow">Food & beverage / Catalogue</p><h1>Points of Sale Management</h1><p className="amm-subtitle">Manage menu items, selling prices and outlet availability.</p></div></div><a className="amm-button amm-primary" href="/recipes"><Icon name="add" size={17}/>New menu item / recipe</a></header>
+  <div className="amm-metrics" aria-label="Catalogue summary">{[
+   ['restaurant_menu','Menu items',summary.total,''],
+   ['check_circle','Available to sell',summary.available,'available'],
+   ['edit_note','Draft recipes',summary.draft,'draft'],
+   ['visibility_off','Hidden items',summary.hidden,'hidden'],
+  ].map(([icon,label,value,key])=><button type="button" key={String(label)} className="amm-metric" aria-pressed={status===key} onClick={()=>{setStatus(String(key));setPage(0)}} disabled={loading||!data}><span className="amm-metric-icon"><Icon name={String(icon)} size={19}/></span><span><small>{label}</small><strong>{data&&!loading?value:'—'}</strong></span></button>)}</div>
+  <section className="amm-panel amm-catalogue">
+   <div className="amm-panel-head"><div><h2>Menu catalogue</h2><p>All prices in UGX · {data&&!loading?rows.length+' matching items':'Catalogue data'}</p></div><button type="button" className="amm-button" disabled={loading||saving} onClick={()=>void load()}><Icon name="refresh" size={16}/>Refresh</button></div>
+   <div className="amm-filters">
+    <label className="amm-search"><span>Search menu</span><span className="amm-search-input"><Icon name="search" size={17}/><input value={search} maxLength={180} onChange={e=>setSearch(e.target.value)} placeholder="Item name, code or category"/></span></label>
+    <label>Outlet<select value={outlet} onChange={e=>{setOutlet(e.target.value);setCategory('');setPage(0)}}><option value="">All property outlets</option>{(data?.outlets??[]).map(o=><option key={show(o.id)} value={show(o.id)}>{show(o.name)}</option>)}</select></label>
+    <label>Category<select value={category} onChange={e=>{setCategory(e.target.value);setPage(0)}}><option value="">All categories</option>{categories.map(c=><option key={c}>{c}</option>)}</select></label>
+    <label>Status<select value={status} onChange={e=>{setStatus(e.target.value);setPage(0)}}>{[['','All statuses'],['available','Available'],['draft','Draft'],['published','Published'],['archived','Archived'],['hidden','Hidden']].map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+    <button type="button" className="amm-button amm-quiet" onClick={reset}><Icon name="filter_alt_off" size={16}/>Clear</button>
+   </div>
+   {error&&<div className="amm-feedback amm-error" role="alert">{error} <button type="button" onClick={()=>void load()} className="amm-button">Try again</button></div>}
+   <div className="amm-table-wrap" aria-busy={loading}><table className="amm-table"><thead><tr>{['Menu item','Outlet','Category','Selling price','Status',''].map((label,i)=><th key={i} scope="col">{label||'Action'}</th>)}</tr></thead><tbody>{!loading&&rows.slice(safePage*pageSize,(safePage+1)*pageSize).map(row=><tr key={show(row.id)} className={selected===show(row.id)?'is-selected':''}><td><div className="amm-item"><span className="amm-item-icon"><Icon name="restaurant" size={18}/></span><div><strong>{show(row.name)}</strong><small>{show(row.code)||'No code'}</small></div></div></td><td>{show(row.outlet_name)}</td><td>{menuCategory(row)}</td><td className="amm-price">{price(row.selling_price)}</td><td><span className="amm-status" data-status={statusLabel(row).toLowerCase()}>{titleCase(statusLabel(row))}</span></td><td><button type="button" className="amm-button amm-edit" disabled={saving} onClick={()=>void getDetail(show(row.id))}><Icon name={canEdit?'edit':'visibility'} size={15}/>{canEdit?'Edit':'View'}</button></td></tr>)}</tbody></table></div>
+   {loading?<div className="amm-empty" role="status"><span className="amm-spinner"/><strong>Loading menu catalogue…</strong></div>:!error&&!rows.length?<div className="amm-empty"><Icon name="restaurant_menu" size={30}/><strong>{all.length?'No matching menu items':'No menu items found'}</strong><p>{all.length?'Try clearing the filters.':'Choose another outlet, search again or create a recipe.'}</p><button type="button" className="amm-button" onClick={reset}>Clear filters</button></div>:null}
+   <footer className="amm-pagination"><span>{!loading&&rows.length?show(safePage*pageSize+1)+'–'+show(Math.min((safePage+1)*pageSize,rows.length))+' of '+rows.length:'0 items'}</span><div><button type="button" className="amm-button" aria-label="Previous page" disabled={loading||safePage===0} onClick={()=>setPage(safePage-1)}><Icon name="chevron_left" size={16}/>Previous</button><span>{safePage+1} / {maxPage+1}</span><button type="button" className="amm-button" aria-label="Next page" disabled={loading||safePage>=maxPage} onClick={()=>setPage(safePage+1)}>Next<Icon name="chevron_right" size={16}/></button></div></footer>
+  </section>
+  {selected&&<section ref={editorRef} className="amm-panel amm-editor" aria-label="Menu item editor"><header className="amm-panel-head"><div><h2>{item?show(item.name):'Menu item details'}</h2><p>{item?show(item.outlet_name)+' · '+show(item.code):'Review item and pricing'}</p></div><button type="button" className="amm-button" disabled={saving} onClick={()=>{if(!changed||window.confirm('Discard unsaved menu changes?'))closeEditor()}}><Icon name="close" size={17}/>Close</button></header>
+   {detailError&&<p className="amm-feedback amm-error" role="alert">{detailError}</p>}{notice&&<p className="amm-feedback amm-success" role="status">{notice}</p>}
+   {detailLoading&&<div className="amm-empty" role="status">Loading item details…</div>}
+   {!detailLoading&&!item&&<div className="amm-empty"><button type="button" className="amm-button" onClick={()=>void getDetail(selected)}>Reload item</button></div>}
+   {item&&<><form onSubmit={e=>{e.preventDefault();void save()}}><div className="amm-editor-grid"><div className="amm-fields"><h3>Menu details</h3><label>Category<input maxLength={80} disabled={!editable} value={form.category} onChange={e=>changeForm('category',e.target.value)}/></label><label>Description<textarea maxLength={250} disabled={!editable} value={form.description} onChange={e=>changeForm('description',e.target.value)} placeholder="Optional menu description"/></label><label>Selling price (UGX)<input required type="number" min="0" step=".01" disabled={!editable} value={form.selling_price} onChange={e=>changeForm('selling_price',e.target.value)}/></label><label className="amm-toggle"><input type="checkbox" disabled={!editable} checked={form.hidden} onChange={e=>changeForm('hidden',e.target.checked)}/><span>Hide from selling menu<small>Existing orders remain valid.</small></span></label></div>
+    <aside className="amm-cost"><h3>Pricing guidance</h3><dl><div><dt>Ingredient cost / serving</dt><dd>{costing?.cost!=null?'UGX '+price(costing.cost):'Unavailable'}</dd></div><div><dt>Target food cost</dt><dd>{show(item.target_food_cost_percent)}%</dd></div><div><dt>Suggested selling price</dt><dd className="amm-suggested">{costing?.suggested_price!=null?'UGX '+price(costing.suggested_price):'Unavailable'}</dd></div></dl><p>{show(costing?.notice)}</p><button type="button" className="amm-button" disabled={!editable||costing?.suggested_price==null} onClick={()=>changeForm('selling_price',show(costing?.suggested_price))}>Use suggested price</button></aside>
+    </div><div className="amm-save"><label>Approved change reason<textarea required minLength={12} maxLength={250} disabled={!editable} value={form.reason} onChange={e=>changeForm('reason',e.target.value)} placeholder="Explain why this change is required (at least 12 characters)"/></label><div><button className="amm-button amm-primary" disabled={!editable||!changed||form.reason.trim().length<12}>{saving?'Saving…':'Save changes'}</button>{!editable&&!saving&&<small>{item.status==='archived'?'Archived recipe · read only':'Read-only access'}</small>}</div></div></form>
+    <details className="amm-history"><summary>Change history <span>{detail?.history?.length??0} records</span></summary>{!detail?.history?.length&&<p>No recorded menu changes.</p>}{detail?.history?.map(h=><article key={show(h.id)}><header><strong>{show(h.operator)}</strong><small>{new Date(show(h.created_at)).toLocaleString('en-UG',{timeZone:'Africa/Kampala'})}</small></header><p>{show(h.reason)}</p><dl>{menuChanges(h.previous,h.current).map(c=><div key={c.key}><dt>{fieldLabel[c.key]}</dt><dd><span>{fieldValue(c.key,c.before)}</span><Icon name="arrow_forward" size={14}/><strong>{fieldValue(c.key,c.after)}</strong></dd></div>)}</dl></article>)}</details></>}
+  </section>}
+  <footer className="amm-footnote"><Icon name="info" size={16}/>Recipe costing remains the source for ingredients and publishing. Suggested prices require review and do not change tax policy.</footer>
  </section>
 }
