@@ -2,9 +2,10 @@ import { itemStatus, type EntityKey, type Line, type Row } from './data'
 import { isTransportFailure, supplierQuotationMatches } from '../features/shared/mutationRecovery'
 import { ApiHttpError, explainReadFailure } from '../features/shared/httpError'
 import { resolveBackendResourcePath } from '../features/shared/backendResources'
+import { AsyncReadFlight } from '../features/shared/refreshCoordinator'
 
 type ApiRecord = Record<string, unknown>
-type ApiListResult = { rows: ApiRecord[]; error: string | null }
+type ApiListResult = { rows: ApiRecord[]; error: string | null; status?: number }
 
 export type ApiStatus = 'idle' | 'loading' | 'live' | 'offline'
 
@@ -170,6 +171,9 @@ export type HotelInput = Omit<
 const TOKEN_KEY = 'hms_token'
 const USER_KEY = 'hms_user'
 const inFlightMutations = new Map<string, Promise<unknown>>()
+const identityReads = new AsyncReadFlight<AuthUser>()
+let sessionGeneration = 0
+export function getSessionGeneration(){return sessionGeneration}
 const API_TIMEOUT_MS = 20_000
 
 async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
@@ -225,6 +229,8 @@ export function getToken(): string | null {
 }
 
 function setToken(value: string | null, remember = true): void {
+  sessionGeneration += 1
+  identityReads.clear()
   writeAuthValue(TOKEN_KEY, value, remember)
 }
 
@@ -387,7 +393,13 @@ export async function login(username: string, password: string, remember = true)
   return body.user
 }
 
-export async function fetchCurrentUser(): Promise<AuthUser> {
+export function fetchCurrentUser(): Promise<AuthUser> {
+  const token=getToken(),generation=sessionGeneration
+  if(!token)return Promise.reject(new ApiHttpError('401: Sign in again.',401))
+  return identityReads.run(generation,()=>readCurrentIdentity(token,generation))
+}
+
+async function readCurrentIdentity(token:string,generation:number): Promise<AuthUser> {
   const response = await fetchWithTimeout(`${apiRoot()}/auth/me/`, {
     headers: { Accept: 'application/json', ...authHeaders() },
   })
@@ -400,13 +412,14 @@ export async function fetchCurrentUser(): Promise<AuthUser> {
     )
   }
   const user = await response.json() as AuthUser
+  if(generation!==sessionGeneration||token!==getToken())throw new Error('Session changed during verification.')
   let remember = true
   try { remember = Boolean(localStorage.getItem(TOKEN_KEY)) } catch { /* storage unavailable */ }
   setStoredUser(user, remember)
-  const token = getToken()
-  if (token) {
+  if(generation===sessionGeneration&&token===getToken()) {
     try { await registerServerSession(token, remember) } catch { /* existing client session remains valid */ }
   }
+  if(generation!==sessionGeneration||token!==getToken())throw new Error('Session changed during verification.')
   return user
 }
 
@@ -625,7 +638,7 @@ async function safeRead(path: string): Promise<ApiListResult> {
   try {
     return { rows: await readList(path), error: null }
   } catch (error) {
-    return { rows: [], error: errorMessage(error) }
+    return { rows: [], error: errorMessage(error), status: error instanceof ApiHttpError ? error.status : undefined }
   }
 }
 
@@ -1240,11 +1253,11 @@ export async function fetchBackendData(): Promise<BackendDataResult> {
   const errors = entries
     .filter(([, result]) => result.error)
     .map(([key, result]) => `${key}: ${result.error}`)
-  if (errors.length === entries.length) {
-    if (errors.every((error) => /\b401\b/.test(error))) {
-      throw new Error('401')
-    }
-    throw new Error(`Backend data could not be fully loaded. ${errors.join(' ')}`)
+  if(entries.some(([,result])=>result.status===401))throw new ApiHttpError('401: Your session has expired.',401)
+  // Permission-denied resources are intentionally absent, not an operational
+  // failure. A failed authorized read must never become a verified zero.
+  if(entries.some(([,result])=>result.error&&result.status!==403)||errors.length===entries.length){
+    throw new Error('Backend snapshot incomplete. '+errors.join(' '))
   }
 
   const raw = Object.fromEntries(entries.map(([key, result]) => [key, result.rows])) as Record<keyof typeof endpoints, ApiRecord[]>
@@ -1263,6 +1276,7 @@ export async function fetchBackendData(): Promise<BackendDataResult> {
     return [idOf(row), fullName || text(row.designation, shortId(row.id))]
   }))
   const employeeBranches = new Map(raw.employees.map((row) => [idOf(row), text(row.branch)]))
+  const employeesByDepartment=countBy(raw.employees,'department')
   const storeBranches = new Map(raw.stores.map((row) => [idOf(row), text(row.branch)]))
 
   const balanceByItem = firstBy(raw.balances, 'item')
@@ -1290,7 +1304,7 @@ export async function fetchBackendData(): Promise<BackendDataResult> {
       id: idOf(row),
       name: text(row.name, shortId(row.id)),
       description: text(row.description),
-      employeeCount: raw.employees.filter((employee) => text(employee.department) === idOf(row)).length,
+      employeeCount: employeesByDepartment.get(idOf(row)) || 0,
       status: activeStatus(row.is_active),
     })),
     employees: raw.employees.map((row) => ({

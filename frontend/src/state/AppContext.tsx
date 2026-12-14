@@ -11,6 +11,7 @@ import {
   fetchCurrentUser,
   getStoredUser,
   getToken,
+  getSessionGeneration,
   login as apiLogin,
   logout as apiLogout,
   saveBackendRecord,
@@ -21,6 +22,7 @@ import type { AccentName, Density, Mode } from '../lib/theme'
 import { canAccessModule, canAccessRoute, canSwitchModules, canViewReport, operationsLandingFor } from '../lib/access'
 import { labelForRoute, pathForRoute, routeFromPath } from '../lib/navigation'
 import { isUnauthorizedError } from '../features/shared/httpError'
+import { RefreshCoordinator } from '../features/shared/refreshCoordinator'
 
 export type Screen = 'login' | 'launchpad' | 'app'
 export type Tab = 'overview' | 'procurement' | 'inventory'
@@ -59,6 +61,8 @@ interface AppState {
   toast: string | null
   workflowAlert: WorkflowAlert | null
   apiStatus: ApiStatus
+  apiRefreshing: boolean
+  apiSyncedAt: number | null
   activeModule: ActiveModule
   apiMessage: string | null
   authMessage: string | null
@@ -218,6 +222,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [dataVersion, forceTick] = useState(0)
   const bumpData = useCallback(() => forceTick((n) => n + 1), [])
   const didInitialSync = useRef(false)
+  const refreshCoordinator=useRef(new RefreshCoordinator())
+  const loadedGeneration=useRef<number|null>(null)
+  const identityRef=useRef<User|null>(null)
   const logoutRequest = useRef<Promise<void> | null>(null)
   const saveFormRequest = useRef<Promise<void> | null>(null)
   const deleteRequest = useRef<Promise<void> | null>(null)
@@ -256,6 +263,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     toast: null,
     workflowAlert: null,
     apiStatus: 'idle',
+    apiRefreshing:false,
+    apiSyncedAt:null,
     activeModule: initialRoute.startsWith('hr-') ? 'hr' : 'operations',
     apiMessage: null,
     authMessage: null,
@@ -305,6 +314,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const endSession = useCallback((authMessage: string | null = null) => {
     clearLastActivity()
+    refreshCoordinator.current.reset()
+    loadedGeneration.current=null
+    identityRef.current=null
     const request = apiLogout()
     logoutRequest.current = request
     void request.finally(() => {
@@ -330,6 +342,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       toast: null,
       workflowAlert: null,
       apiStatus: 'idle',
+      apiRefreshing:false,
+      apiSyncedAt:null,
       apiMessage: null,
       authMessage,
       procurementDraftId: null,
@@ -399,9 +413,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ) return
 
       sessionCheckInFlight = true
+      const generation=getSessionGeneration(),token=getToken()
       void fetchCurrentUser()
         .catch((error) => {
-          if (isUnauthorizedError(error)) {
+          if (generation===getSessionGeneration()&&token===getToken()&&isUnauthorizedError(error)) {
             endSession('Your session is no longer valid. Sign in again, then retry your last action.')
           }
         })
@@ -430,7 +445,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [endSession, state.screen])
 
-  const applyBackendData = useCallback((incoming: Partial<Record<EntityKey, Row[]>>) => {
+  const applyBackendData = useCallback((incoming: Partial<Record<EntityKey, Row[]>>,identity:User) => {
     const next = emptyData()
     entityKeys.forEach((key) => {
       next[key] = incoming[key] || []
@@ -440,8 +455,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const backendBranches = next.branches || []
       const branchExists = backendBranches.some((branch) => branch.name === current.currentBranch)
       const employeeBranch = backendBranches.find((branch) =>
-        (user.branchId && String(branch.id) === user.branchId) ||
-        (user.branchName && branch.name === user.branchName),
+        (identity.branchId && String(branch.id) === identity.branchId) ||
+        (identity.branchName && branch.name === identity.branchName),
       )
       const branchScopedEntities: EntityKey[] = [
         'locations', 'employees', 'balances', 'ledgers', 'batches', 'reorderRules',
@@ -465,30 +480,49 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     })
     bumpData()
-  }, [bumpData, user.branchId, user.branchName])
+  }, [bumpData])
 
-  const refreshData = useCallback(async (silent = false) => {
-    patch({ apiStatus: 'loading', apiMessage: null })
-    try {
-      const authenticatedUser = toUser(await fetchCurrentUser())
-      setUser((current) => JSON.stringify(current) === JSON.stringify(authenticatedUser) ? current : authenticatedUser)
-      const result = await fetchBackendData()
-      applyBackendData(result.data)
-      const rowsLoaded = Object.values(result.data).reduce((sum, rows) => sum + (rows?.length || 0), 0)
-      const operationalWarning = result.warnings.find((warning) => !/\b(401|403)\b/.test(warning))
-      patch({ apiStatus: 'live', apiMessage: operationalWarning || `Backend connected; ${rowsLoaded} accessible records loaded` })
-    } catch (error) {
-      const message = errorMessage(error)
-      if (isUnauthorizedError(error) || /\b401\b|session is no longer valid/i.test(message)) {
-        endSession('Your session is no longer valid. Sign in again, then retry your last action.')
-        return
+  const refreshData = useCallback((silent = false):Promise<void> => {
+    const token=getToken(),generation=getSessionGeneration()
+    if(!token)return Promise.resolve()
+    const current=()=>token===getToken()&&generation===getSessionGeneration()
+    return refreshCoordinator.current.request(async()=>{
+      if(!current())return
+      const hasSnapshot=loadedGeneration.current===generation
+      patch(hasSnapshot?{apiRefreshing:true}:{apiStatus:'loading',apiRefreshing:true,apiMessage:null})
+      try {
+        const authenticatedUser=toUser(await fetchCurrentUser())
+        if(!current())return
+        const prior=identityRef.current
+        // Never retain a snapshot when role/property/permission scope changes.
+        const scope=(u:User)=>JSON.stringify([u.id,u.role,u.branchId,u.departmentId,u.isSuperuser,[...u.permissions].sort()])
+        if(prior&&scope(prior)!==scope(authenticatedUser)){
+          loadedGeneration.current=null
+          dataRef.current=emptyData();bumpData()
+          patch({apiStatus:'loading',apiSyncedAt:null,currentBranch:''})
+        }
+        identityRef.current=authenticatedUser
+        setUser(old=>JSON.stringify(old)===JSON.stringify(authenticatedUser)?old:authenticatedUser)
+        const result=await fetchBackendData()
+        if(!current())return
+        applyBackendData(result.data,authenticatedUser)
+        loadedGeneration.current=generation
+        const rowsLoaded=Object.values(result.data).reduce((sum,rows)=>sum+(rows?.length||0),0)
+        patch({apiStatus:'live',apiMessage:`Backend connected; ${rowsLoaded} accessible records loaded`,apiSyncedAt:Date.now(),apiRefreshing:false})
+      }catch(error){
+        if(!current())return
+        const message=errorMessage(error)
+        if(isUnauthorizedError(error)||/\b401\b|session is no longer valid/i.test(message)){
+          endSession('Your session is no longer valid. Sign in again, then retry your last action.')
+          return
+        }
+        loadedGeneration.current=null
+        dataRef.current=emptyData();bumpData()
+        patch({apiStatus:'offline',apiMessage:message,apiSyncedAt:null,apiRefreshing:false,currentBranch:''})
+        if(!silent)showWorkflowAlert('Backend unavailable',message)
       }
-      dataRef.current = emptyData()
-      bumpData()
-      patch({ apiStatus: 'offline', apiMessage: message, currentBranch: '' })
-      if (!silent) showWorkflowAlert('Backend unavailable', message)
-    }
-  }, [applyBackendData, bumpData, endSession, patch, showWorkflowAlert])
+    })
+  }, [applyBackendData,bumpData,endSession,patch,showWorkflowAlert])
 
   useEffect(() => {
     if (state.screen === 'app' && !didInitialSync.current) {
@@ -672,6 +706,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (logoutRequest.current) await logoutRequest.current
       const authed = await apiLogin(username, password, remember)
       const signedInUser = toUser(authed)
+      refreshCoordinator.current.reset()
+      loadedGeneration.current=null
+      identityRef.current=signedInUser
       writeLastActivity(Date.now())
       setUser(signedInUser)
       didInitialSync.current = false

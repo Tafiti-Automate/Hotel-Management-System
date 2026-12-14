@@ -221,7 +221,7 @@ export default function Header() {
       </button>
 
       <div className="neo-header-actions">
-        <span className={`neo-sync-state is-${app.apiStatus}`} title={`API status: ${app.apiStatus}`}><i />{app.apiStatus === 'live' ? 'Live' : app.apiStatus === 'loading' ? 'Syncing' : app.apiStatus === 'offline' ? 'Offline' : 'Connecting'}</span>
+        <span className={`neo-sync-state is-${app.apiRefreshing?'loading':app.apiStatus}`} role="status" title={app.apiSyncedAt? 'Last confirmed snapshot: '+new Date(app.apiSyncedAt).toLocaleTimeString():`API status: ${app.apiStatus}`}><i />{app.apiRefreshing?'Syncing':app.apiStatus==='live'?'Live':app.apiStatus==='loading'?'Syncing':app.apiStatus==='offline'?'Offline':'Connecting'}</span>
         <span className="neo-cost-center-chip" title="Active department / cost center"><Icon name="account_tree" size={14} />{contextName}</span>
         <span className={'neo-fiscal-chip' + (period?.status === 'closed' ? ' is-closed' : '')} title="Current fiscal period"><Icon name="calendar_month" size={14} />{periodLabel}</span>
 

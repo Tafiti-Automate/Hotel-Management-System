@@ -73,7 +73,7 @@ export default function DashboardV2() {
       </div>
       <div className="neo-dashboard-intro-actions">
         <button type="button" className="neo-dashboard-refresh" onClick={() => void app.refreshData()}><Icon name="refresh" size={16} />Refresh</button>
-        <span className={`neo-dashboard-live is-${app.apiStatus}`}><i />{app.apiStatus === 'live' ? 'Live data' : app.apiStatus === 'loading' ? 'Syncing' : app.apiStatus === 'offline' ? 'Offline' : 'Connecting'}</span>
+        <span className={`neo-dashboard-live is-${app.apiRefreshing?'loading':app.apiStatus}`} role="status"><i />{app.apiRefreshing?'Refreshing confirmed snapshot':app.apiStatus==='live'?'Live data':app.apiStatus==='loading'?'Syncing':app.apiStatus==='offline'?'Offline':'Connecting'}</span>
       </div>
     </section>
 
