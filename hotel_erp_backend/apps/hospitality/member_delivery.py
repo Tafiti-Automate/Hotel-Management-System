@@ -205,7 +205,7 @@ def validate_membership_post(journal):
 def delivery_checks(branch,outlet_ids):
     return POSCheck.objects.filter(branch_id=branch,outlet__branch_id=branch,outlet_id__in=outlet_ids)
 def delivery_row(r):
-    return dict(id=str(r.pk),check=r.check.reference,outlet=r.check.outlet.name,client=r.client.name,address=r.address,status=r.status,driver=r.driver,created=r.created_at.isoformat(),
+    return dict(id=str(r.pk),check=r.pos_check.reference,outlet=r.pos_check.outlet.name,client=r.client.name,address=r.address,status=r.status,driver=r.driver,created=r.created_at.isoformat(),
         dispatched=r.dispatched_at.isoformat() if r.dispatched_at else None,delivered=r.delivered_at.isoformat() if r.delivered_at else None,note=r.note)
 class DeliveryCentre(APIView):
     permission_classes=[IsAuthenticated]
@@ -222,7 +222,7 @@ class DeliveryCentre(APIView):
         if not outlets.exists():clients=clients.none()
         return response(dict(clients=[dict(id=str(c.pk),name=c.name,phone=c.phone,address=c.address) for c in bounded(clients)],
           checks=[dict(id=str(c.pk),name=c.reference+' · '+c.outlet.name+' · '+c.status) for c in bounded(checks.filter(status__in=('open','settled'),reservation__isnull=True,pos_reservation__isnull=True,table__isnull=True,table_reference='',delivery_order__isnull=True).select_related('outlet').order_by('-created_at'))],
-          orders=[delivery_row(r) for r in bounded(DeliveryOrder.objects.filter(check__in=checks,client__branch_id=branch).select_related('check__outlet','client').order_by('-created_at'))]))
+          orders=[delivery_row(r) for r in bounded(DeliveryOrder.objects.filter(pos_check__in=checks,client__branch_id=branch).select_related('pos_check__outlet','client').order_by('-created_at'))]))
     @transaction.atomic
     def post(self,request):
         employee=scope(request,DELIVERY_ROLES);branch=employee.branch_id
@@ -240,13 +240,13 @@ class DeliveryCentre(APIView):
             check=lookup(delivery_checks(branch,outlets.values('pk')).select_for_update(of=('self',)),v['check'],'Assigned POS check not found.')
             if check.status not in ('open','settled') or check.reservation_id or check.pos_reservation_id or check.table_id or check.table_reference:
                 raise ValidationError('Use a separate walk-in POS check without a room or table booking.')
-            if DeliveryOrder.objects.filter(check=check).exists():raise ValidationError('Delivery already registered for this check.')
+            if DeliveryOrder.objects.filter(pos_check=check).exists():raise ValidationError('Delivery already registered for this check.')
             client=lookup(DeliveryClient.objects.filter(branch_id=branch),v['client'],'Delivery client not found.')
-            row=DeliveryOrder.objects.create(check=check,client=client,address=v.get('address') or client.address,created_by=employee,updated_by=employee)
+            row=DeliveryOrder.objects.create(pos_check=check,client=client,address=v.get('address') or client.address,created_by=employee,updated_by=employee)
         elif action in ('dispatch','deliver','cancel'):
             v=validated(DeliveryAction,request)
-            row=lookup(DeliveryOrder.objects.select_for_update(of=('self',)).filter(check__in=delivery_checks(branch,outlets.values('pk')),client__branch_id=branch),v['id'],'Assigned delivery not found.')
-            check=POSCheck.objects.select_for_update().get(pk=row.check_id)
+            row=lookup(DeliveryOrder.objects.select_for_update(of=('self',)).filter(pos_check__in=delivery_checks(branch,outlets.values('pk')),client__branch_id=branch),v['id'],'Assigned delivery not found.')
+            check=POSCheck.objects.select_for_update().get(pk=row.pos_check_id)
             if action=='dispatch':
                 if row.status!='pending' or not v.get('driver'):raise ValidationError('Pending delivery and driver name required.')
                 if check.reservation_id or check.pos_reservation_id or check.table_id or check.table_reference:

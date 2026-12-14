@@ -219,8 +219,8 @@ def build_rows(report,branch,dates,outlet):
         if report=='delivery-client':
             return [dict(name=r.name,phone=r.phone,address=r.address,created=r.created_at.isoformat()) for r in bounded(DeliveryClient.objects.filter(branch_id=branch).order_by('name','pk'))]
         sales={r['id']:r for r in native_sales(branch,dates,outlet) if r['method'] in ('cash','credit_sale')}
-        q=DeliveryOrder.objects.filter(check_id__in=sales.keys(),client__branch_id=branch,status='delivered').select_related('client').order_by('created_at','pk')
-        return [dict(sales[str(r.check_id)],client=r.client.name,status=r.status) for r in bounded(q)]
+        q=DeliveryOrder.objects.filter(pos_check_id__in=sales.keys(),client__branch_id=branch,status='delivered').select_related('client').order_by('created_at','pk')
+        return [dict(sales[str(r.pos_check_id)],client=r.client.name,status=r.status) for r in bounded(q)]
     if report=='members':
         return [dict(number=r.membership_number,name=r.customer.name,active='Yes' if r.is_active else 'No',created=r.created_at.isoformat()) for r in bounded(POSMembership.objects.filter(branch_id=branch).select_related('customer').order_by('membership_number'))]
     raise NotFound('Unknown report.')

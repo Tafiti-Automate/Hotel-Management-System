@@ -799,7 +799,7 @@ class DeliveryClient(models.Model):
 
 class DeliveryOrder(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    check = models.OneToOneField('hospitality.POSCheck', on_delete=models.PROTECT, related_name='delivery_order')
+    pos_check = models.OneToOneField('hospitality.POSCheck', on_delete=models.PROTECT, related_name='delivery_order')
     client = models.ForeignKey('hospitality.DeliveryClient', on_delete=models.PROTECT)
     address = models.CharField(max_length=500)
     status = models.CharField(max_length=20, default='pending')
