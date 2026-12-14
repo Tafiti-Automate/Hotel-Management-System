@@ -74,7 +74,7 @@ def summary(check,draft):
     cash,charge=settlement(check)
     electronic=getattr(check,"electronic_receipt",None)
     settled=cash or charge or electronic
-    method="cash" if cash else charge.method if charge else electronic.evidence.channel if electronic else ""
+    method="cash" if cash else charge.method if charge else ("mixed" if electronic.cash_amount else electronic.evidence.channel) if electronic else ""
     reversal=getattr(cash,"reversal",None) if cash else None
     refunded=reversal is not None and reversal.status=="paid"
     total=settled.gross if settled else draft if check.status=="open" else None
@@ -86,7 +86,7 @@ def summary(check,draft):
         "customer":check.customer_name,"pos":check.outlet.name,"table_no":check.table_name,
         "cashier":employee_name(settled.session.cashier) if settled else None,"status":check.status,
         "total":money(total),"total_basis":"recorded settlement" if settled else "current provisional order" if total is not None else "unavailable",
-        "cash":money(cash.gross) if cash else None,"card":money(electronic.gross) if method=="card" else None,"phone":money(electronic.gross) if method=="mobile_money" else None,"bank_transfer":money(electronic.gross) if method=="bank_transfer" else None,
+        "cash":money(cash.gross) if cash else money(electronic.cash_amount) if electronic and electronic.cash_amount else None,"card":money(electronic.gross-electronic.cash_amount) if electronic and electronic.evidence.channel=="card" else None,"phone":money(electronic.gross-electronic.cash_amount) if electronic and electronic.evidence.channel=="mobile_money" else None,"bank_transfer":money(electronic.gross-electronic.cash_amount) if electronic and electronic.evidence.channel=="bank_transfer" else None,
         **{key:money(charge.gross) if charge and method==key else None for key in METHODS},
         "refund":money(reversal.amount) if refunded else None,
         "refund_date":reversal.journal.business_date.isoformat() if refunded else None,
@@ -154,7 +154,7 @@ class POSReportDetail(FinancialBase):
         if cash:
             receipt=[{"receipt_no":cash.receipt_number,"business_date":cash.business_date.isoformat(),"check":check.reference,"outlet":check.outlet.name,"gross":money(cash.gross),"net":money(cash.net),"tax":money(cash.tax),"tendered":money(cash.tendered),"change":money(cash.change),"journal_status":cash.journal.status,"refund":data["refund"],"refund_date":data["refund_date"],"footer":check.footer_snapshot}]
         electronic=getattr(check,"electronic_receipt",None)
-        if electronic:receipt=[{"receipt_no":electronic.receipt_number,"business_date":electronic.business_date.isoformat(),"check":check.reference,"outlet":check.outlet.name,"gross":money(electronic.gross),"net":money(electronic.net),"tax":money(electronic.tax),"channel":electronic.evidence.channel,"journal_status":electronic.journal.status}]
+        if electronic:receipt=[{"receipt_no":electronic.receipt_number,"business_date":electronic.business_date.isoformat(),"check":check.reference,"outlet":check.outlet.name,"gross":money(electronic.gross),"net":money(electronic.net),"tax":money(electronic.tax),"channel":electronic.evidence.channel,"cash_amount":money(electronic.cash_amount),"electronic_amount":money(electronic.gross-electronic.cash_amount),"journal_status":electronic.journal.status}]
         return response({"order":[data],"receipt":receipt,"items":[{"item":line.item_name_snapshot,"quantity":str(line.quantity),"unit_price":money(line.unit_price_snapshot),"discount":money(line.discount_amount),"line_total":money(line.line_total),"status":"voided" if line.voided_at else "active","kot":line.kitchen_ticket.ticket_number if line.kitchen_ticket_id else None,"kitchen_note":line.order_note} for line in lines]})
 
 class POSCashiersReport(FinancialBase):

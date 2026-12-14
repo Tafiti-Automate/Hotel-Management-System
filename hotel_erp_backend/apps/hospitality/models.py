@@ -485,6 +485,7 @@ class POSElectronicEvidence(models.Model):
     reference = models.CharField(max_length=100)
     fingerprint = models.CharField(max_length=64)
     amount = models.DecimalField(max_digits=15, decimal_places=2)
+    planned_cash_amount = models.DecimalField(max_digits=15,decimal_places=2,default=0)
     business_date = models.DateField()
     status = models.CharField(max_length=16, choices=[("pending", "Pending review"), ("matched", "Statement matched"), ("rejected", "Rejected"), ("settled", "Settlement recorded")], default="pending")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -497,6 +498,7 @@ class POSElectronicEvidence(models.Model):
             models.UniqueConstraint(fields=("channel", "reference"), name="pos_evidence_unique_reference"),
             models.UniqueConstraint(fields=("pos_check",), condition=models.Q(status__in=("pending", "matched")), name="pos_evidence_active_check"),
             models.CheckConstraint(condition=models.Q(amount__gt=0), name="pos_evidence_amount_positive"),
+            models.CheckConstraint(condition=models.Q(planned_cash_amount__gte=0),name="pos_evidence_cash_nonnegative"),
         ]
 
 
@@ -931,6 +933,9 @@ class POSElectronicReceipt(models.Model):
     session = models.ForeignKey('hospitality.CashierSession',on_delete=models.PROTECT,related_name='electronic_receipts')
     journal = models.OneToOneField('finance.LedgerJournal',on_delete=models.PROTECT)
     clearing_account = models.ForeignKey('finance.LedgerAccount',on_delete=models.PROTECT)
+    cash_amount = models.DecimalField(max_digits=15,decimal_places=2,default=0)
+    cash_account = models.ForeignKey('finance.LedgerAccount',on_delete=models.PROTECT,null=True,blank=True,related_name='mixed_pos_cash_receipts')
+    cashflow = models.OneToOneField('finance.CashFlow',on_delete=models.PROTECT,null=True,blank=True,related_name='mixed_pos_receipt')
     receipt_number = models.CharField(max_length=50,unique=True)
     business_date = models.DateField()
     gross = models.DecimalField(max_digits=15,decimal_places=2)
@@ -939,7 +944,7 @@ class POSElectronicReceipt(models.Model):
     cogs = models.DecimalField(max_digits=18,decimal_places=2)
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
-        constraints = [models.CheckConstraint(condition=models.Q(gross__gt=0,net__gte=0,tax__gte=0,cogs__gte=0),name='pos_electronic_receipt_positive'), models.CheckConstraint(condition=models.Q(gross=models.F('net')+models.F('tax')),name='pos_electronic_tax_balance')]
+        constraints = [models.CheckConstraint(condition=models.Q(gross__gt=0,net__gte=0,tax__gte=0,cogs__gte=0),name='pos_electronic_receipt_positive'), models.CheckConstraint(condition=models.Q(gross=models.F('net')+models.F('tax')),name='pos_electronic_tax_balance'), models.CheckConstraint(condition=models.Q(cash_amount__gte=0,cash_amount__lt=models.F('gross')),name='pos_electronic_cash_range'), models.CheckConstraint(condition=models.Q(cash_amount=0,cash_account__isnull=True,cashflow__isnull=True)|models.Q(cash_amount__gt=0,cash_account__isnull=False,cashflow__isnull=False),name='pos_electronic_cash_links')]
 
     def save(self,*args,**kwargs):
         if not self._state.adding:raise ValidationError('Electronic receipt is immutable.')

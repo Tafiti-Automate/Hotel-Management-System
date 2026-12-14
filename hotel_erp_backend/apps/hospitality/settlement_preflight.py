@@ -50,7 +50,7 @@ def money_amount(value):
 
 
 def validate_tender(method, total, amount, reference=""):
-    if method not in ("cash", "electronic"):
+    if method not in ("cash", "electronic", "mixed"):
         raise ValidationError({"method": "Only cash and electronic preflight are supported."})
     amount = money_amount(amount)
     if not total.is_finite() or total <= 0 or total > MAX_AMOUNT:
@@ -64,15 +64,17 @@ def validate_tender(method, total, amount, reference=""):
         if reference:
             raise ValidationError({"reference": "Cash tender does not use an electronic reference."})
     else:
-        if amount != total:
+        if method=="mixed":
+            if not 0<amount<total:raise ValidationError({"amount":"Electronic portion must be positive and less than the bill."})
+        elif amount != total:
             raise ValidationError({"amount": "Electronic payment must match the full bill."})
         if not 3 <= len(reference) <= 100 or any(ord(c) < 32 for c in reference):
             raise ValidationError({"reference": "Enter a valid electronic transaction reference (3–100 characters)."})
-    return amount, amount - total, reference
+    return amount, Decimal("0.00") if method=="mixed" else amount - total, reference
 
 
 @transaction.atomic
-def preflight_settlement(user, check, *, method, amount, reference, fingerprint):
+def preflight_settlement(user, check, *, method, amount, reference, fingerprint, channel=None):
     employee = require_property(user, check.branch_id)
     if not user.groups.filter(name="Cashier").exists() or not user.has_perm("hospitality.change_poscheck"):
         raise PermissionDenied("Only an assigned cashier can prepare settlement.")
@@ -100,6 +102,9 @@ def preflight_settlement(user, check, *, method, amount, reference, fingerprint)
         raise ValidationError("At least one active menu item is required.")
     validate_fee_for_settlement(check)
     total = sum((line.line_total for line in active), Decimal("0.00")) + extra_amount(check)
+    if method=="mixed":
+        from apps.hospitality.electronic_evidence import mixed_enabled
+        if not mixed_enabled(check.outlet_id,channel):raise ValidationError("Mixed tender is not enabled for this outlet and channel.")
     tender, change, reference = validate_tender(method, total, amount, reference)
     session = CashierSession.objects.select_for_update().filter(
         branch_id=check.branch_id, outlet_id=check.outlet_id,
@@ -148,12 +153,12 @@ def preflight_settlement(user, check, *, method, amount, reference, fingerprint)
     # An approved outlet revenue/tax/clearing/COGS mapping and an atomic posting
     # service are not yet configured. Electronic references are not provider proof.
     blockers.append("Finance posting and tax-account mappings are not enabled.")
-    if method == "electronic":
+    if method in ("electronic","mixed"):
         blockers.append("Electronic payment has not been verified by a payment provider.")
     return {
         "check": str(check.pk), "method": method, "currency": "UGX",
         "bill_total": format(total, ".2f"), "tendered": format(tender, ".2f"),
-        "change": format(change, ".2f"), "reference": reference,
+        "change": format(change, ".2f"), "cash_due":format(total-tender if method=="mixed" else Decimal("0.00"),".2f"), "reference": reference,
         "cashier_session": str(session.pk), "bill_fingerprint": fingerprint,
         "status": "preflight_only", "settlement_enabled": False,
         "blockers": list(dict.fromkeys(blockers)),

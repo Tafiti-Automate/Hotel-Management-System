@@ -66,7 +66,7 @@ def receipt_payload(receipt):
 
 
 @transaction.atomic
-def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method="cash", target_id=None, reason="", evidence_id=None):
+def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method="cash", target_id=None, reason="", evidence_id=None, cash_amount=None, cash_confirmed=False):
     employee = cashier_for_check(user, check)
     Branch.objects.select_for_update().get(pk=check.branch_id)
     check = POSCheck.objects.select_for_update().get(pk=check.pk)
@@ -75,9 +75,11 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
         raise ValidationError("Unsupported settlement method.")
     electronic = method == "electronic"
     noncash = method not in ("cash","electronic")
+    mixed_cash=money_amount(cash_amount) if electronic and cash_amount is not None else ZERO
+    if electronic and mixed_cash>0 and cash_confirmed is not True:raise ValidationError("Confirm actual exact cash received.")
     prior_electronic=POSElectronicReceipt.objects.filter(pos_check=check).select_related("evidence","session","journal").first()
     if prior_electronic:
-        if not electronic or validate_only or str(prior_electronic.evidence_id)!=str(evidence_id) or prior_electronic.session.cashier_id!=employee.pk or prior_electronic.evidence.fingerprint!=fingerprint:
+        if not electronic or validate_only or str(prior_electronic.evidence_id)!=str(evidence_id) or prior_electronic.session.cashier_id!=employee.pk or prior_electronic.evidence.fingerprint!=fingerprint or prior_electronic.cash_amount!=mixed_cash:
             raise ValidationError("Check already settled electronically.")
         return prior_electronic,False
     internal = method in INTERNAL_METHODS
@@ -105,7 +107,7 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
     from apps.hospitality.electronic_evidence import require_unheld
     evidence=None
     if electronic:
-        from apps.hospitality.electronic_evidence import settlement_enabled
+        from apps.hospitality.electronic_evidence import settlement_enabled,mixed_enabled
         from apps.finance.operational_mapping import approved_accounts
         if not evidence_id:raise ValidationError("Select matched electronic evidence.")
         from rest_framework import serializers
@@ -113,6 +115,8 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
         evidence=POSElectronicEvidence.objects.select_for_update().filter(pk=evidence_id,pos_check=check,status="matched",session__cashier=employee).first()
         if not evidence or not evidence.reviewed_by_id or evidence.reviewed_by_id==user.pk or evidence.fingerprint!=fingerprint or evidence.business_date!=timezone.localdate() or not settlement_enabled(check.outlet_id,evidence.channel):
             raise ValidationError("Independently matched same-day evidence and enabled channel required.")
+        if mixed_cash!=evidence.planned_cash_amount or (mixed_cash and not mixed_enabled(check.outlet_id,evidence.channel)):
+            raise ValidationError("Exact approved cash remainder and mixed tender opt-in required.")
         if check.order_lines.filter(kitchen_cancellations__status="pending").exists():
             raise ValidationError("Resolve pending kitchen cancellations.")
         mapping=approved_accounts(check.branch_id,"pos_"+evidence.channel,check.outlet_id)
@@ -161,7 +165,8 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
             customer, folio, receivable_code = resolve_target(check, cfg, method, target_id, gross)
         change = ZERO
     elif electronic:
-        tendered,change,_=validate_tender("electronic",gross,evidence.amount,evidence.reference)
+        tendered,change,_=validate_tender("mixed" if mixed_cash else "electronic",gross,evidence.amount,evidence.reference)
+        if tendered+mixed_cash!=gross:raise ValidationError("Cash and electronic funds must exactly cover the bill.")
     else:
         tendered, change, _ = validate_tender("cash", gross, tendered)
     today = timezone.localdate()
@@ -229,7 +234,7 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
             # Expense at stock cost, no revenue or tax posting.
             expected = {"receivable":("expense",False),"inventory":("asset",False)}
     if electronic and isinstance(account_codes,dict):
-        expected.pop("cash")
+        if not mixed_cash:expected.pop("cash")
         expected["clearing"]=("asset",False)
         account_codes={**account_codes,"clearing":clearing_code}
     if not isinstance(account_codes, dict) or any(not isinstance(account_codes.get(k), str) for k in expected):
@@ -246,20 +251,21 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
         accounts[key] = account
     # PaymentMethod is global master data. Pilot requires an explicitly chosen
     # active cash method and does not create or guess payment methods.
-    if method=="cash":
+    if method=="cash" or mixed_cash:
         cash_name = cfg.get("cash_payment_method")
         if not isinstance(cash_name, str) or not cash_name.strip():
             raise ValidationError("Configure the cash payment method.")
         payment_method = PaymentMethod.objects.filter(name=cash_name, is_active=True).first()
         if not payment_method:
             raise ValidationError("Configured cash payment method is unavailable.")
-    activity = "operating" if method=="cash" else ""
+    activity = "operating" if method=="cash" or mixed_cash else ""
     if internal:
         if cogs<=ZERO:
             raise ValidationError("Internal consumption requires positive valued ingredient cost.")
         rows=[(accounts["receivable"],cogs,ZERO),(accounts["inventory"],ZERO,cogs)]
     else:
-        rows = [(accounts["clearing" if electronic else "receivable" if noncash else "cash"], gross, ZERO)]
+        rows = [(accounts["clearing" if electronic else "receivable" if noncash else "cash"], gross-mixed_cash, ZERO)]
+        if mixed_cash:rows.append((accounts["cash"],mixed_cash,ZERO))
         if fee and fee["revenue_account"]!=accounts["revenue"].code:
             fee_account=LedgerAccount.objects.select_for_update().filter(branch_id=check.branch_id,code=fee["revenue_account"],is_active=True,kind="revenue",is_cash=False).first()
             if not fee_account:
@@ -295,8 +301,12 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
         cash_activity=activity, prepared_by=user)
     LedgerLine.objects.bulk_create([LedgerLine(journal=journal, account=a, debit=d, credit=c) for a,d,c in rows])
     if electronic:
+        mixed_flow=None
+        if mixed_cash:
+            mixed_flow=CashFlow.objects.create(store_id=check.outlet_id,amount=mixed_cash,transaction_type=CashFlowType.INFLOW,
+                reference=receipt_number,payment_method=payment_method,note="Exact cash portion of verified mixed POS settlement.",created_by=user)
         receipt=POSElectronicReceipt.objects.create(pos_check=check,evidence=evidence,session=session,journal=journal,
-            clearing_account=accounts["clearing"],receipt_number=receipt_number,business_date=today,gross=gross,net=net,tax=tax,cogs=cogs)
+            clearing_account=accounts["clearing"],cash_amount=mixed_cash,cash_account=accounts.get("cash") if mixed_cash else None,cashflow=mixed_flow,receipt_number=receipt_number,business_date=today,gross=gross,net=net,tax=tax,cogs=cogs)
         evidence.status="settled";evidence.save(update_fields=["status"])
     elif noncash:
         receipt = POSAccountCharge.objects.create(pos_check=check, session=session, journal=journal,

@@ -39,6 +39,7 @@ def blocked(key,title,group,notice):
 sales_note='Native posted receipts and charges only; excludes house use and complimentary from revenue reports. Before refunds; use the separate refund payout report for posted refunds by business date. External imports and unsettled electronic evidence excluded.'
 for key,title in [('sales-summary','POS Sales Summary Report'),('payment-mode','POS Payment Mode'),('cashier-analysis','Cashier Analysis Report'),('waiter-analysis','Waiters Analysis Report'),('table-analysis','Table Sales Analysis Report'),('cashier-daily','POS Cashier Daily Sales Summary'),('waiter-daily','POS Waiter Daily Sales Summary')]:
     add(key,title,'Sales & performance',GROUP,sales_note+' Grouping uses recorded current assignment; not an attribution of historical staff changes.')
+add('tender-breakdown','POS Tender Breakdown','Payments & settlement',cols('group:Payment method','bills:Receipts or charges:integer','gross:Allocated amount UGX:money'),'Posted settlements only. Mixed receipts count in each actual tender used; receipt counts must not be added as unique bill counts. Before refunds.')
 for key,title,group in [
     ('cash','Cash Sales Report','Payments & settlement'),('credit_sale','Credit Sales','Payments & settlement'),
     ('room_charge','Charge to Room Report','Hotel & reservations'),('event_charge','Charge to Event Report','Hotel & reservations'),
@@ -55,7 +56,7 @@ add('discounts','POS Discounts','Exceptions & audit',cols('date:Recorded at','ou
 add('cancelled','Cancelled Orders and Items','Exceptions & audit',cols('date:Cancelled at','outlet:Outlet','check:Check','item:Item / bill','actor:Employee','reason:Reason'),'Recorded line voids and bill cancellation events; separate audit events may refer to the same bill.')
 add('returns','Returned Items / Cash Refund Evidence','Exceptions & audit',cols('date:Request date','payout:Payout date','outlet:Outlet','check:Check','reference:Refund reference','amount:Refund UGX:money','status:Status','reason:Reason'),'Full native cash refund requests by request date; not item-level returns or restocked goods.')
 add('refund-payouts','POS Cash Refund Payouts','Payments & settlement',cols('date:Refund business date','outlet:Outlet','check:Original check','reference:Refund reference','amount:Refund UGX:money','tax:Refund tax UGX:money','net:Refund net UGX:money'),'Paid native cash refunds with posted GL only, grouped by refund journal business date; not item-level returns.')
-add('close-day','POS Close Day Report','Payments & settlement',cols('date:Business date','outlet:Outlet','closed:Closed at','cash:Cash sales UGX:money','refunds:Cash refunds UGX:money','account:Account sales UGX:money','variance:Cash variance UGX:money','note:Sign-off'),'Immutable saved close-day snapshots only. Not a hotel night audit.')
+add('close-day','POS Close Day Report','Payments & settlement',cols('date:Business date','outlet:Outlet','closed:Closed at','cash:Cash sales UGX:money','electronic:Electronic sales UGX:money','refunds:Cash refunds UGX:money','account:Account sales UGX:money','variance:Cash variance UGX:money','note:Sign-off'),'Immutable saved close-day snapshots only. Not a hotel night audit.')
 add('till-custody','Cashier Session Reconciliation','Payments & settlement',cols('outlet:Outlet','cashier:Cashier','opened:Opened at','status:Status','opening:Opening float UGX:money','sales:Cash sales UGX:money','refunds:Refunds UGX:money','expected:Expected cash UGX:money','counted:Counted cash UGX:money','variance:Variance UGX:money'),'Sessions opened within the selected dates; not a daily sales report.')
 add('menus','POS Menus / Item Report','Menu & cost control',cols('outlet:Outlet','code:Code','name:Menu item','category:Category','price:Selling price UGX:money','status:Recipe status','hidden:Hidden'),'Current catalogue; date filters do not apply.',current=True)
 add('menu-input','Menu Input Report','Menu & cost control',cols('outlet:Outlet','recipe:Recipe','ingredient:Ingredient / subrecipe','quantity:Recipe quantity:quantity','unit:Unit','base:Gross base quantity:quantity'),'Current recipe ingredient definitions; quantities are per recipe yield.',current=True)
@@ -103,11 +104,11 @@ def native_sales(branch,dates,outlet):
         s=cash or charge or electronic
         if not s or s.journal.status!='posted' or not dates[0]<=s.business_date<=dates[1]:
             continue
-        method='cash' if cash else charge.method if charge else electronic.evidence.channel
+        method='cash' if cash else charge.method if charge else 'mixed' if electronic.cash_amount else electronic.evidence.channel
         rows.append(dict(id=str(check.pk),date=s.business_date.isoformat(),outlet=check.outlet.name,
             check=check.reference,reference=cash.receipt_number if cash else charge.reference if charge else electronic.receipt_number,customer=check.customer_name,
             method=method,cashier=employee_name(s.session.cashier)+' ('+s.session.cashier.user.get_username()+')',waiter=employee_name(check.assigned_waiter)+' ('+check.assigned_waiter.user.get_username()+')' if check.assigned_waiter_id else 'Unassigned',
-            table=check.table_name,member=bool(check.membership_id),gross=s.gross,tax=s.tax,net=s.net,cogs=s.cogs,journal=s.journal.status))
+            table=check.table_name,member=bool(check.membership_id),cash_portion=electronic.cash_amount if electronic else cash.gross if cash else ZERO,electronic_channel=electronic.evidence.channel if electronic else '',electronic_portion=electronic.gross-electronic.cash_amount if electronic else ZERO,gross=s.gross,tax=s.tax,net=s.net,cogs=s.cogs,journal=s.journal.status))
     return rows
 
 def aggregate_sales(rows,key):
@@ -125,9 +126,16 @@ def build_rows(report,branch,dates,outlet):
         'table-analysis':lambda r:r['outlet']+' / '+r['table'],
         'cashier-daily':lambda r:r['date']+' / '+r['cashier'],'waiter-daily':lambda r:r['date']+' / '+r['waiter']}
     methods=('cash','credit_sale','room_charge','event_charge','meal_plan','house_use','complimentary')
-    if report in sale_groups or report in methods or report in ('sales-costing','item-sales','item-analysis','member-transactions'):
+    if report in sale_groups or report in methods or report in ('sales-costing','item-sales','item-analysis','member-transactions','tender-breakdown'):
         all_rows=native_sales(branch,dates,outlet)
         sales=[r for r in all_rows if r['method'] not in INTERNAL]
+        if report=='tender-breakdown':
+            buckets=defaultdict(lambda:dict(bills=0,gross=ZERO))
+            for row in sales:
+                parts=[('cash',row['cash_portion']),(row['electronic_channel'],row['electronic_portion'])] if row['electronic_channel'] else [(row['method'],row['gross'])]
+                for key,value in parts:
+                    if value>0:buckets[key]['bills']+=1;buckets[key]['gross']+=value
+            return [dict(group=k,**val) for k,val in sorted(buckets.items())]
         if report in sale_groups:
             # Payment modes retain internal value as separate detail reports, not sales.
             return aggregate_sales(sales,sale_groups[report])
@@ -165,7 +173,7 @@ def build_rows(report,branch,dates,outlet):
         return [dict(date=r.requested_at.isoformat(),payout=r.paid_at.isoformat() if r.paid_at else '',outlet=r.receipt.pos_check.outlet.name,check=r.receipt.pos_check.reference,reference=r.reference,amount=r.amount,status=r.status,reason=r.reason) for r in bounded(q)]
     if report=='close-day':
         q=outlet_filter(POSDayClosure.objects.filter(outlet__branch_id=branch,business_date__range=dates),'outlet_id',outlet).select_related('outlet').order_by('-business_date','pk')
-        return [dict(date=r.business_date.isoformat(),outlet=r.outlet.name,closed=r.closed_at.isoformat(),cash=r.snapshot.get('cash_sales'),refunds=r.snapshot.get('cash_refunds'),account=r.snapshot.get('account_sales'),variance=r.snapshot.get('cash_variance'),note=r.note) for r in bounded(q)]
+        return [dict(date=r.business_date.isoformat(),outlet=r.outlet.name,closed=r.closed_at.isoformat(),cash=r.snapshot.get('cash_sales'),electronic=r.snapshot.get('electronic_sales','0.00'),refunds=r.snapshot.get('cash_refunds'),account=r.snapshot.get('account_sales'),variance=r.snapshot.get('cash_variance'),note=r.note) for r in bounded(q)]
     if report=='till-custody':
         q=outlet_filter(CashierSession.objects.filter(branch_id=branch,outlet__branch_id=branch,opened_at__date__range=dates),'outlet_id',outlet).select_related('outlet','cashier__user').order_by('-opened_at','pk')
         rows=[]
@@ -234,7 +242,7 @@ def present(meta,rows):
 
 def report_totals(meta,rows):
     # Do not add quantities across different items or current catalogue prices.
-    keys={'sales-summary','payment-mode','cashier-analysis','waiter-analysis','table-analysis','cashier-daily','waiter-daily','cash','credit_sale','room_charge','event_charge','meal_plan','house_use','complimentary','sales-costing','refund-payouts','item-sales','item-analysis','member-transactions','member-payments','member-debtors','delivery-sales'}
+    keys={'sales-summary','payment-mode','tender-breakdown','cashier-analysis','waiter-analysis','table-analysis','cashier-daily','waiter-daily','cash','credit_sale','room_charge','event_charge','meal_plan','house_use','complimentary','sales-costing','refund-payouts','item-sales','item-analysis','member-transactions','member-payments','member-debtors','delivery-sales'}
     if not rows or meta['id'] not in keys:return {}
     return {key:str(sum((Decimal(str(r[key])) for r in rows),ZERO)) for key,_,kind in meta['columns'] if (kind=='money' or key=='bills') and all(r.get(key) is not None for r in rows)}
 

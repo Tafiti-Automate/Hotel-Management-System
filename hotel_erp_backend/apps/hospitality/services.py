@@ -419,7 +419,10 @@ def close_cashier_session(user, session, closing_count, note):
             raise PermissionDenied("Only the owning cashier can close their till.")
         if locked.cash_receipts.filter(reversal__status__in=("pending","approved")).exists():
             raise ValidationError("Resolve pending or approved cash reversals before closing the till.")
-        if locked.cash_receipts.exists() or locked.reservation_deposits.exists():
+        from apps.hospitality.models import POSElectronicEvidence
+        if POSElectronicEvidence.objects.filter(session=locked,status__in=("pending","matched")).exists():
+            raise ValidationError("Resolve electronic payment evidence before closing the till.")
+        if locked.cash_receipts.exists() or locked.reservation_deposits.exists() or locked.electronic_receipts.filter(cash_amount__gt=0).exists():
             from apps.hospitality.till_reconciliation import till_summary
             expected = Decimal(till_summary(locked)["expected_cash"])
             if closing_count != expected and len(note) < 8:

@@ -86,7 +86,7 @@ def report(branch,day):
     for c in closures:
         closed_ids.add(c.outlet_id)
         s=c.snapshot
-        if Decimal(s.get('electronic_sales','0'))!=amount(electronic.filter(pos_check__outlet_id=c.outlet_id),'gross') or Decimal(s.get('cash_sales','0'))!=amount(cash.filter(pos_check__outlet_id=c.outlet_id),'gross') or Decimal(s.get('account_sales','0'))!=amount(sales.filter(pos_check__outlet_id=c.outlet_id),'gross') or Decimal(s.get('cash_refunds','0'))!=amount(refunds.filter(receipt__pos_check__outlet_id=c.outlet_id),'amount') or Decimal(s.get('cash_deposits','0'))!=amount(deposits.filter(session__outlet_id=c.outlet_id),'amount'):
+        if Decimal(s.get('electronic_sales','0'))!=(amount(electronic.filter(pos_check__outlet_id=c.outlet_id),'gross')-amount(electronic.filter(pos_check__outlet_id=c.outlet_id),'cash_amount')) or Decimal(s.get('cash_sales','0'))!=(amount(cash.filter(pos_check__outlet_id=c.outlet_id),'gross')+amount(electronic.filter(pos_check__outlet_id=c.outlet_id),'cash_amount')) or Decimal(s.get('account_sales','0'))!=amount(sales.filter(pos_check__outlet_id=c.outlet_id),'gross') or Decimal(s.get('cash_refunds','0'))!=amount(refunds.filter(receipt__pos_check__outlet_id=c.outlet_id),'amount') or Decimal(s.get('cash_deposits','0'))!=amount(deposits.filter(session__outlet_id=c.outlet_id),'amount'):
             blockers.append('Outlet closure totals differ from native source records: '+c.outlet.name)
         outlet_rows.append(dict(outlet=c.outlet.name,status='closed',id=str(c.pk),fingerprint=s.get('fingerprint',''),cash=s.get('cash_sales','0.00'),variance=s.get('cash_variance','0.00')))
     for outlet in StoreLocation.objects.filter(pk__in=outlet_ids-closed_ids).order_by('pk'):
@@ -132,7 +132,7 @@ def report(branch,day):
     line_state=[[str(pk),str(a),money(d),money(c)] for pk,a,d,c in lines.order_by('pk').values_list('pk','account_id','debit','credit')]
     data=dict(business_date=day.isoformat(),next_audit_date=next_date(branch).isoformat(),status='open',blockers=blockers,can_submit=not blockers,
         accommodation_gross=money(amount(nights,'gross')),accommodation_net=money(net_room),pos_net=money(net_pos),
-        pos_cash_sales=money(amount(cash,'gross')),pos_electronic_sales=money(amount(electronic,'gross')),pos_account_sales=money(amount(sales,'gross')),pos_refunds=money(amount(refunds,'amount')),
+        pos_cash_sales=money(amount(cash,'gross')+amount(electronic,'cash_amount')),pos_electronic_sales=money(amount(electronic,'gross')-amount(electronic,'cash_amount')),pos_account_sales=money(amount(sales,'gross')),pos_refunds=money(amount(refunds,'amount')),
         room_charge_subset=money(amount(pos.filter(method='room_charge'),'gross')),
         output_tax=money(amount(nights,'tax')+amount(cash,'tax')+amount(electronic,'tax')+amount(sales,'tax')-amount(refunds,'receipt__tax')),
         deposits_received=money(amount(deposits,'amount')),deposit_applications=money(amount(allocations,'amount')+amount(settlements.filter(deposit__isnull=False),'amount')),

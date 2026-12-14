@@ -698,7 +698,7 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
             result = preflight_settlement(
                 request.user, check, method=request.data.get("method"),
                 amount=request.data.get("amount"), reference=request.data.get("reference", ""),
-                fingerprint=request.data.get("bill_fingerprint"),
+                fingerprint=request.data.get("bill_fingerprint"),channel=request.data.get("channel"),
             )
         response = Response(result)
         response["Cache-Control"] = "no-store"
@@ -708,7 +708,7 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
     def electronic_evidence(self, request, pk=None):
         row, created = submit_evidence(request.user, self.get_object(),
             channel=request.data.get("channel"), reference=request.data.get("reference"),
-            amount=request.data.get("amount"), fingerprint=request.data.get("bill_fingerprint"))
+            amount=request.data.get("amount"), fingerprint=request.data.get("bill_fingerprint"),mixed=request.data.get("mixed",False))
         response = Response(evidence_payload(row), status=201 if created else 200)
         response["Cache-Control"] = "no-store"
         return response
@@ -810,7 +810,7 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
         from apps.hospitality.electronic_receipt import payload
         try:
             row,created=settle_cash(request.user,self.get_object(),amount=None,method="electronic",
-                evidence_id=request.data.get("evidence"),fingerprint=request.data.get("bill_fingerprint"))
+                evidence_id=request.data.get("evidence"),fingerprint=request.data.get("bill_fingerprint"),cash_amount=request.data.get("cash_amount"),cash_confirmed=request.data.get("cash_confirmed",False))
         except DjangoValidationError as exc:raise ValidationError(exc.messages) from exc
         response=Response(payload(row),status=201 if created else 200);response["Cache-Control"]="no-store";return response
 

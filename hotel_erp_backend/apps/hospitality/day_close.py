@@ -68,9 +68,9 @@ def report(outlet,day):
     block(sum(1 for x in summaries if x["counted_cash"] is None),"till(s) without physical count")
     block(sum(1 for x in summaries if x["variance"] not in (None,"0.00","-0.00") and len(x["note"].strip())<8),"unexplained till variance(s)")
     result={"outlet_id":str(outlet.pk),"outlet":outlet.name,"business_date":day.isoformat(),
-        "status":"open","can_close":not blockers,"blockers":blockers,"cash_sales":money(amount(cash,"gross")),
+        "status":"open","can_close":not blockers,"blockers":blockers,"cash_sales":money(amount(cash,"gross")+amount(electronic,"cash_amount")),
         "cash_refunds":money(amount(refund,"amount")),"cash_deposits":money(amount(deposits,"amount")),
-        "electronic_sales":money(amount(electronic,"gross")),"account_sales":money(amount(sale_accounts,"gross")),"net_sales_excluding_tax":money(amount(cash,"net")+amount(electronic,"net")+amount(sale_accounts,"net")-amount(refund,"receipt__net")),
+        "electronic_sales":money(amount(electronic,"gross")-amount(electronic,"cash_amount")),"account_sales":money(amount(sale_accounts,"gross")),"net_sales_excluding_tax":money(amount(cash,"net")+amount(electronic,"net")+amount(sale_accounts,"net")-amount(refund,"receipt__net")),
         "net_tax":money(amount(cash,"tax")+amount(electronic,"tax")+amount(sale_accounts,"tax")-amount(refund,"receipt__tax")),
         "ingredient_cost":money(amount(cash,"cogs")+amount(electronic,"cogs")+amount(account,"cogs")),
         "internal_consumption_cost":money(amount(account.filter(method__in=("house_use","complimentary")),"cogs")),
