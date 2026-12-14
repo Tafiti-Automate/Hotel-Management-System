@@ -253,3 +253,75 @@ def test_minibar_supply_requires_completed_assigned_outlet_and_matching_recipe(o
     assert InventoryBalance.objects.get(store=c['outlet_a'],item=item).quantity_in_stock==5
     assert get(gm,'minibar').data['supplies'][0]['recipe']=='Minibar water'
     assert HotelSupplyEvidence.objects.count()==1
+
+
+@pytest.mark.django_db
+def test_event_credit_link_is_independent_scoped_and_blocks_unsafe_cancellation(operational_context):
+    from apps.finance.ledger_models import LedgerAccount
+    from apps.hospitality.models import POSSettlementAuthorization
+    c=operational_context
+    front,operator=c['staff']('Front Office Manager','event-billing-front',c['a'])
+    gm,reviewer=c['staff']('General Manager','event-billing-gm',c['a'])
+    _,finance=c['staff']('Financial Manager','event-billing-fin',c['a'])
+    remote,_=c['staff']('General Manager','event-billing-remote',c['b'])
+    facility=record(send(front,'events',action='facility',name='Event venue',kind='banquet',capacity=50))
+    start=timezone.now()+timedelta(days=2)
+    end=start+timedelta(hours=1)
+    day=timezone.localtime(start).date()
+    last=timezone.localtime(end-timedelta(microseconds=1)).date()
+    payload=dict(action='create',facility=facility,title='Client event',customer=str(c['guest'].pk),
+                 contact_reference='EV-001',start_at=start.isoformat(),end_at=end.isoformat(),attendees=20,quote='50000')
+    key=record(send(front,'events',**payload))
+    account=LedgerAccount.objects.create(branch=c['a'],code='EVENT-AR',name='Event receivable',kind='asset',report_group='Receivables')
+    auth=POSSettlementAuthorization.objects.create(branch=c['a'],outlet=c['outlet_a'],method='event_charge',
+        label='EV-001 catering credit',customer=c['guest'],account=account,limit=50000,starts_on=day,ends_on=last,
+        evidence='Approved event credit',status='approved',prepared_by=finance.user,approved_by=reviewer.user)
+    body=dict(action='link_event_credit',id=key,authorization=str(auth.pk))
+    assert send(front,'events',**body).status_code==403
+    assert send(remote,'events',**body).status_code==400
+    assert len(get(gm,'events').data['options']['event_credits'])==1
+    before=LedgerJournal.objects.count()
+    row=ok(send(gm,'events',**body))
+    assert row['billing_status']=='event_credit_approved'
+    assert row['posted_event_charges']=='0.00'
+    assert send(gm,'events',**body).status_code==400
+    assert get(gm,'events').data['options']['event_credits']==[]
+    assert send(front,'events',action='cancel',id=key).status_code==400
+    auth.status='closed';auth.save(update_fields=['status'])
+    assert ok(send(front,'events',action='cancel',id=key))['status']=='cancelled'
+    assert LedgerJournal.objects.count()==before
+
+
+@pytest.mark.django_db
+def test_recreation_membership_requires_posted_full_payment(operational_context):
+    from apps.hospitality.models import POSMembership,MembershipPlan,MembershipInvoice,MembershipReceipt
+    from apps.finance.ledger_models import LedgerAccount
+    c=operational_context
+    front,operator=c['staff']('Front Office Manager','recreation-billing-front',c['a'])
+    member=POSMembership.objects.create(branch=c['a'],customer=c['guest'],membership_number='WELL-001')
+    plan=MembershipPlan.objects.create(branch=c['a'],name='Wellness plan',fee=100000,duration_days=30)
+    today=timezone.localdate()
+    period=FiscalPeriod.objects.create(branch=c['a'],name='Wellness period',start_date=today-timedelta(days=1),end_date=today+timedelta(days=31))
+    ar=LedgerAccount.objects.create(branch=c['a'],code='MEM-AR',name='Membership receivable',kind='asset',report_group='Receivables')
+    deferred=LedgerAccount.objects.create(branch=c['a'],code='MEM-DEF',name='Membership liability',kind='liability',report_group='Liabilities')
+    journal=LedgerJournal.objects.create(branch=c['a'],period=period,source_key='wellness-invoice-fixture',
+        business_date=today,evidence='Posted invoice fixture',status='posted',prepared_by=operator.user)
+    invoice=MembershipInvoice.objects.create(member=member,plan=plan,plan_name=plan.name,amount=100000,
+        start=today,end=today+timedelta(days=29),due=today,receivable=ar,deferred=deferred,journal=journal)
+    facility=record(send(front,'recreation',action='facility',name='Wellness pool',kind='pool',capacity=20))
+    start=timezone.now()+timedelta(hours=1);end=start+timedelta(hours=1)
+    key=record(send(front,'recreation',action='create',facility=facility,title='Member swim',customer=str(c['guest'].pk),
+        contact_reference='WELL-001',start_at=start.isoformat(),end_at=end.isoformat(),attendees=1,quote='0'))
+    body=dict(action='link_membership',id=key,invoice=str(invoice.pk))
+    assert send(front,'recreation',**body).status_code==400
+    receipt_journal=LedgerJournal.objects.create(branch=c['a'],period=period,source_key='wellness-receipt-fixture',
+        business_date=today,evidence='Receipt fixture',status='draft',prepared_by=operator.user)
+    MembershipReceipt.objects.create(invoice=invoice,branch=c['a'],reference='WELL-PAY',amount=100000,method='bank',journal=receipt_journal)
+    assert send(front,'recreation',**body).status_code==400
+    receipt_journal.status='posted';receipt_journal.save(update_fields=['status'])
+    before=LedgerJournal.objects.count()
+    assert ok(send(front,'recreation',**body))['billing_status']=='membership_paid'
+    assert send(front,'recreation',**body).status_code==400
+    member.is_active=False;member.save(update_fields=['is_active'])
+    assert get(front,'recreation').data['records'][0]['billing_status']=='membership_review_required'
+    assert LedgerJournal.objects.count()==before

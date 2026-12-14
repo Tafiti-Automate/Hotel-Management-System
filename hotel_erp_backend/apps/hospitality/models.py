@@ -1159,8 +1159,11 @@ class FacilityBooking(models.Model):
     quote = models.DecimalField(max_digits=18,decimal_places=2,default=0)
     service_note = models.CharField(max_length=500,blank=True)
     billing_reference = models.CharField(max_length=120,blank=True)
+    customer = models.ForeignKey('customers.Customer', on_delete=models.PROTECT, null=True, blank=True)
+    event_authorization = models.OneToOneField('hospitality.POSSettlementAuthorization', on_delete=models.PROTECT, null=True, blank=True)
+    membership_invoice = models.ForeignKey('hospitality.MembershipInvoice', on_delete=models.PROTECT, null=True, blank=True)
     class Meta:
-        constraints=[models.CheckConstraint(condition=models.Q(end_at__gt=models.F('start_at'),attendees__gt=0,quote__gte=0),name='hotel_facility_booking_valid')]
+        constraints=[models.CheckConstraint(condition=models.Q(end_at__gt=models.F('start_at'),attendees__gt=0,quote__gte=0),name='hotel_facility_booking_valid'), models.CheckConstraint(condition=(models.Q(event_authorization__isnull=True,membership_invoice__isnull=True)|models.Q(customer__isnull=False,event_authorization__isnull=False,membership_invoice__isnull=True)|models.Q(customer__isnull=False,event_authorization__isnull=True,membership_invoice__isnull=False)),name='hotel_facility_one_billing_link')]
 
 
 class LostProperty(models.Model):

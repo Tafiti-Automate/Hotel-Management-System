@@ -10,10 +10,12 @@ from rest_framework.exceptions import PermissionDenied,ValidationError,NotFound
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from apps.departments.models import Branch
+from apps.customers.models import Customer
+from django.db.models import Sum, F
 from apps.finance.asset_models import FixedAsset
 from apps.materials_control.models import Recipe, OutletAssignment
 from apps.inventory.models import DepartmentConsumption, StockIssue, StockTransferItem
-from .models import (MaintenanceWorkOrder,LaundryBatch,MinibarObservation,HotelFacility,FacilityBooking,LostProperty,Room,GuestFolio,POSOrderLine,POSAccountCharge,HotelSupplyEvidence)
+from .models import (MaintenanceWorkOrder,LaundryBatch,MinibarObservation,HotelFacility,FacilityBooking,LostProperty,Room,GuestFolio,POSOrderLine,POSAccountCharge,HotelSupplyEvidence,PropertyGuest,POSMembership,POSSettlementAuthorization,MembershipInvoice)
 from .services import assigned_employee
 from .housekeeping import event
 GM='General Manager';FO='Front Office Manager';HK='Housekeeping Supervisor';REC='Receptionist';FB='F&B Manager'
@@ -68,7 +70,24 @@ def serial(row,module):
         fields('quantity','reason');d.update(room=row.room.number,recipe=row.recipe.name,folio=str(row.folio_id),charge_reference=row.charge.reference if row.charge_id else '')
     elif module in FACILITY_KINDS:
         fields('title','contact_reference','start_at','end_at','attendees','actual_attendees','quote','service_note','billing_reference')
-        d.update(facility=row.facility.name,kind=row.facility.kind)
+        d.update(facility=row.facility.name,kind=row.facility.kind,
+                 customer=row.customer.name if row.customer_id else '',
+                 customer_id=str(row.customer_id or ''),
+                 event_authorization=str(row.event_authorization_id or ''),
+                 membership_invoice=str(row.membership_invoice_id or ''),
+                 billing_status='unlinked')
+        if row.event_authorization_id:
+            a=row.event_authorization
+            posted=a.charges.filter(journal__status='posted',journal__branch_id=row.branch_id,
+                                    pos_check__branch_id=row.branch_id,pos_check__outlet_id=a.outlet_id,
+                                    customer_id=row.customer_id,method='event_charge')
+            d.update(billing_status='event_credit_'+a.status,authorized_limit=str(a.limit),
+                     posted_event_charges=str(posted.aggregate(total=Sum('gross'))['total'] or Decimal('0.00')),
+                     authorization_label=a.label)
+        elif row.membership_invoice_id:
+            d.update(billing_status='membership_paid' if membership_covers(row,row.membership_invoice) else 'membership_review_required',
+                     membership_plan=row.membership_invoice.plan_name)
+
     else:
         fields('description','location','custody_location','found_at','claim_reference');d['room']=row.room.number if row.room_id else ''
     return d
@@ -159,6 +178,29 @@ def record_supply(request,module,emp,roles,v,note):
         row=HotelSupplyEvidence.objects.create(branch_id=emp.branch_id,created_by=request.user,transfer_line=source,recipe=recipe,note=note)
     return Response(dict(id=str(row.pk)),status=201)
 
+def booking_customers(branch):
+    return Customer.objects.filter(is_active=True).filter(
+        Q(pk__in=PropertyGuest.objects.filter(branch_id=branch).values('customer_id')) |
+        Q(pk__in=POSMembership.objects.filter(branch_id=branch,is_active=True).values('customer_id')))
+
+def booking_dates(row):
+    return timezone.localtime(row.start_at).date(),timezone.localtime(row.end_at-timedelta(microseconds=1)).date()
+
+def membership_covers(row, invoice):
+    start,end=booking_dates(row)
+    today=timezone.localdate()
+    if not row.customer_id or not (
+        invoice.member.branch_id==row.branch_id and invoice.member.customer_id==row.customer_id
+        and invoice.member.is_active and invoice.member.customer.is_active
+        and invoice.plan.branch_id==row.branch_id and invoice.journal.branch_id==row.branch_id
+        and invoice.journal.status=='posted' and invoice.journal.business_date<=today
+        and invoice.start<=start and invoice.end>=end
+    ):
+        return False
+    paid=invoice.receipts.filter(branch_id=row.branch_id,journal__branch_id=row.branch_id,
+                                 journal__status='posted',journal__business_date__lte=today).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+    return paid==invoice.amount
+
 def create(request,module,branch,roles,v,note):
     require_write(module,roles);user=request.user
     if module=='maintenance':
@@ -182,7 +224,8 @@ def create(request,module,branch,roles,v,note):
         start,end=time(v.get('start_at')),time(v.get('end_at'));attendees=integer(v.get('attendees'),1)
         if end<=start or start<timezone.now() or attendees>facility.capacity:raise ValidationError('Future valid interval and capacity required.')
         if slots(facility.bookings).filter(start_at__lt=end,end_at__gt=start).exists():raise ValidationError('Facility already booked for overlapping interval.')
-        return FacilityBooking.objects.create(**base(user,branch,note,'reserved'),facility=facility,title=clean_text(v.get('title'),150),contact_reference=clean_text(v.get('contact_reference'),100),start_at=start,end_at=end,attendees=attendees,quote=money(v.get('quote',0)),service_note=clean_text(v.get('service_note') or 'No additional arrangements',500))
+        customer=get(booking_customers(branch),v['customer'],'Registered customer in this property required.') if v.get('customer') else None
+        return FacilityBooking.objects.create(**base(user,branch,note,'reserved'),facility=facility,customer=customer,title=clean_text(v.get('title'),150),contact_reference=clean_text(v.get('contact_reference'),100),start_at=start,end_at=end,attendees=attendees,quote=money(v.get('quote',0)),service_note=clean_text(v.get('service_note') or 'No additional arrangements',500))
     found=time(v.get('found_at'))
     if found>timezone.now():raise ValidationError('Found date cannot be in the future.')
     return LostProperty.objects.create(**base(user,branch,note,'held'),room=room_for(branch,v.get('room')),description=clean_text(v.get('description'),300),location=clean_text(v.get('location'),150),custody_location=clean_text(v.get('custody_location'),150),found_at=found)
@@ -258,17 +301,51 @@ def update(request,module,branch,roles,row,action,v,note):
             row.charge=charge;row.line=line;row.status='charged'
         else:raise ValidationError('Unsupported minibar action.')
     elif module in FACILITY_KINDS:
-        require_write(module,roles)
-        if action=='arrive':
+        if action=='link_event_credit':
+            require_manager(roles);state(row,'reserved')
+            if module!='events' or not row.customer_id or row.event_authorization_id or row.membership_invoice_id:
+                raise ValidationError('An unlinked event booking with a registered customer is required.')
+            from .settlement_authorizations import validate_authorization
+            a=get(POSSettlementAuthorization.objects.select_for_update().filter(branch_id=branch,
+                method='event_charge',status='approved',customer_id=row.customer_id,approved_by__isnull=False),
+                v.get('authorization'),'Independently approved event credit for this customer required.')
+            start,end=booking_dates(row)
+            if a.approved_by_id==a.prepared_by_id or a.starts_on!=start or a.ends_on!=end:
+                raise ValidationError('Event credit approval must be independent and cover exactly the booking dates.')
+            validate_authorization(a)
+            if a.charges.exists() or FacilityBooking.objects.filter(event_authorization=a).exists():
+                raise ValidationError('Event credit must be unused and not attached to another booking.')
+            row.event_authorization=a
+        elif action=='link_membership':
+            require_write(module,roles);state(row,'reserved')
+            if module!='recreation' or not row.customer_id or row.event_authorization_id or row.membership_invoice_id:
+                raise ValidationError('An unlinked recreation booking with a registered customer is required.')
+            invoice=get(MembershipInvoice.objects.filter(member__branch_id=branch,member__customer_id=row.customer_id,
+                journal__branch_id=branch,journal__status='posted'),v.get('invoice'),'Posted property membership invoice required.')
+            if not membership_covers(row,invoice):
+                raise ValidationError('Active membership and fully posted payment covering the booking dates required.')
+            row.membership_invoice=invoice
+        elif action=='assign_customer':
+            require_write(module,roles);state(row,'reserved')
+            if row.customer_id:raise ValidationError('The registered customer is already assigned.')
+            row.customer=get(booking_customers(branch),v.get('customer'),'Registered customer in this property required.')
+        elif action=='arrive':
+            require_write(module,roles)
             state(row,'reserved')
             if not row.start_at<=timezone.now()<row.end_at:raise ValidationError('Arrival must be within the booked interval.')
+            if row.membership_invoice_id and not membership_covers(row,row.membership_invoice):raise ValidationError('Linked membership no longer covers this visit.')
+            if row.event_authorization_id and row.event_authorization.status!='approved':raise ValidationError('Linked event credit is no longer approved.')
             if row.facility.bookings.filter(status='in_use').exclude(pk=row.pk).exists():raise ValidationError('Previous session has not released the facility.')
             row.actual_attendees=integer(v.get('actual_attendees'),1)
             if row.actual_attendees>row.facility.capacity:raise ValidationError('Actual attendees exceed capacity.')
             row.status='in_use'
         elif action=='complete':
-            state(row,'in_use');row.billing_reference=clean_text(v.get('billing_reference'),120) if v.get('billing_reference') else '';row.status='completed'
-        elif action=='cancel':state(row,'reserved');row.status='cancelled'
+            require_write(module,roles);state(row,'in_use');row.billing_reference=clean_text(v.get('billing_reference'),120) if v.get('billing_reference') else '';row.status='completed'
+        elif action=='cancel':
+            require_write(module,roles);state(row,'reserved')
+            if row.event_authorization_id and (row.event_authorization.status!='closed' or row.event_authorization.charges.exists()):
+                raise ValidationError('Finance must close unused event credit before cancellation; existing charges require separate resolution.')
+            row.status='cancelled'
         else:raise ValidationError('Unsupported booking action.')
     else:
         if action=='verify_claim':
@@ -305,11 +382,22 @@ class SupportingDepartment(APIView):
         if module in FACILITY_KINDS:
             options['facilities']=[dict(id=str(r.pk),label=r.name+' · '+str(r.capacity)+' capacity') for r in facility_options(branch,module).order_by('name')]
             options['facility_register']=[dict(id=str(r.pk),name=r.name,kind=r.kind,capacity=r.capacity) for r in facility_options(branch,module).order_by('name')]
+        if module in FACILITY_KINDS and can_write(module,roles):
+            options['booking_customers']=[dict(id=str(c.pk),label=c.name) for c in booking_customers(branch).order_by('name','pk')[:500]]
+        if module=='events' and GM in roles:
+            options['event_credits']=[dict(id=str(a.pk),label=a.label+' · '+a.customer.name+' · '+a.starts_on.isoformat()+' to '+a.ends_on.isoformat())
+                for a in POSSettlementAuthorization.objects.filter(branch_id=branch,method='event_charge',status='approved',
+                    approved_by__isnull=False,customer__is_active=True,charges__isnull=True,facilitybooking__isnull=True)
+                    .exclude(prepared_by=F('approved_by')).select_related('customer').order_by('-created_at','pk')[:500]]
+        if module=='recreation' and can_write(module,roles):
+            options['membership_invoices']=[dict(id=str(i.pk),label=i.member.membership_number+' · '+i.member.customer.name+' · '+i.plan_name+' · '+i.start.isoformat()+' to '+i.end.isoformat())
+                for i in MembershipInvoice.objects.filter(member__branch_id=branch,member__is_active=True,member__customer__is_active=True,
+                    journal__branch_id=branch,journal__status='posted',plan__branch_id=branch).select_related('member__customer').order_by('-end','pk')[:500]]
         supplies=[]
         if module in ('laundry','minibar'):
             supplies,options['supply_sources']=supply_payload(module,emp,roles)
         # Lost property custody evidence stays within the authorized custody roles and GM.
-        related={'maintenance':('room','asset'),'laundry':(),'minibar':('room','recipe','charge'),'events':('facility',),'recreation':('facility',),'lost-property':('room',)}[module]
+        related={'maintenance':('room','asset'),'laundry':(),'minibar':('room','recipe','charge'),'events':('facility','customer','event_authorization'),'recreation':('facility','customer','membership_invoice__member__customer','membership_invoice__plan','membership_invoice__journal'),'lost-property':('room',)}[module]
         rows=(q.select_related(*related) if related else q).order_by('-created_at','pk')[:500]
         counts={s:q.filter(status=s).count() for s in q.order_by().values_list('status',flat=True).distinct()}
         response=Response(dict(records=[serial(r,module) for r in rows],count=q.count(),counts=counts,options=options,supplies=supplies,can_write=can_write(module,roles),manager=GM in roles,front_manager=FO in roles))
