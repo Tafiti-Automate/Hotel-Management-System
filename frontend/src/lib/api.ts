@@ -1971,3 +1971,9 @@ export async function decideRequisition(
 
   await sendJson(`approvals/${idOf(approval)}/${decision}`, 'POST', { comments })
 }
+
+
+// Incident actions use the same authenticated mutation transport as other admin operations.
+export function incidentAction(path:string,body:Row):Promise<unknown>{
+ return sendJson(path,'POST',body)
+}

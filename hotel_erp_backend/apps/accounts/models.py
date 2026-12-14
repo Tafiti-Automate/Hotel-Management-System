@@ -48,3 +48,29 @@ class EmployeeAccessRequest(models.Model):
     class Meta:
         ordering = ("-requested_at",)
         constraints = [models.UniqueConstraint(fields=("employee",), condition=models.Q(status__in=("pending","approved")), name="unique_open_employee_access_request")]
+
+
+
+class SystemIncident(models.Model):
+    """Installation-wide IT incident; not a financial transaction."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    title = models.CharField(max_length=120)
+    category = models.CharField(max_length=24, choices=[(x, x.title()) for x in ("application", "payment", "backup", "scheduled_job", "deployment", "security", "maintenance")])
+    severity = models.CharField(max_length=12, choices=[(x, x.title()) for x in ("critical", "high", "medium", "low")])
+    status = models.CharField(max_length=16, default="open", choices=[(x, x.title()) for x in ("open", "acknowledged", "resolved")])
+    source_key = models.CharField(max_length=64, blank=True, default="")
+    description = models.CharField(max_length=500)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    acknowledged_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
+    acknowledgement_note = models.CharField(max_length=500, blank=True)
+    resolved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolution_note = models.CharField(max_length=500, blank=True)
+
+    class Meta:
+        ordering = ("-created_at", "-pk")
+        constraints = [
+            models.UniqueConstraint(fields=("source_key",), condition=models.Q(status__in=("open", "acknowledged")) & ~models.Q(source_key=""), name="unique_active_system_incident_source"),
+        ]

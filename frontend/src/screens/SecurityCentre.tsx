@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { readBackendPayload, captureSessionGuard } from '../lib/api'
 import { Icon } from '../components/Icon'
+import IncidentRegister from './IncidentRegister'
 
 interface Overview {
  as_of: string; scope: string; sessions: number; session_distribution: {label:string; count:number}[];
@@ -61,6 +62,7 @@ export default function SecurityCentre(){
    <p className="security-note">Electronic evidence awaiting review: {health?.payment_attention?.evidence_pending??'Unavailable'}. Counts may overlap; investigate in Finance. Do not automatically retry collections.</p>
    <div className="security-bottom">{Object.entries(health?.external_monitoring??{}).map(([key,value])=><div className="security-backup-row" key={key}><span>{label(key)}</span><strong>{value}</strong></div>)}</div>
   </section>
+  <IncidentRegister/>
   <div className="security-middle">
    <section className="security-panel security-charts"><div><h2>Failed login attempts (7 days)</h2>{data?<div className="security-bars" aria-label="Daily recorded login failures">{data.failed_login_trend.map(row=><div key={row.date}><strong>{row.count}</strong><span style={{height:row.count/max*120}}/><small>{row.date.slice(5)}</small></div>)}</div>:<p>Data unavailable</p>}</div><div><h2>Session distribution</h2><div className="security-donut" style={{background:data?.sessions?'conic-gradient(#36514B 0% '+split+'%, #D4A62A '+split+'% 100%)':'var(--border)'}}><span><strong>{data?.sessions??'—'}</strong><small>API credentials</small></span></div>{data?.session_distribution.map(row=><p className="security-legend" key={row.label}>{label(row.label)} <strong>{row.count}</strong></p>)}</div></section>
    <section className="security-panel"><h2>Recent suspicious activities</h2><p className="security-note">5 or more recorded failures from one IP in 24 hours. Signals require investigation.</p><div className="security-scroll"><table><thead><tr><th>Last seen</th><th>Masked IP</th><th>Attempts</th><th>Severity</th><th>Status</th></tr></thead><tbody>{data?.suspicious.map((row,i)=><tr key={i}><td>{format(row.last_seen)}</td><td>{row.source}</td><td>{row.count}</td><td><span className="security-chip" data-tone={row.severity==='high'?'danger':'warning'}>{row.severity}</span></td><td>Needs review</td></tr>)}</tbody></table>{data?.suspicious.length===0&&<p>No matching recorded signals.</p>}{!data&&<p>Data unavailable.</p>}</div></section>
