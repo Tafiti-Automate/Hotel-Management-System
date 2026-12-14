@@ -184,7 +184,8 @@ class MembershipCentre(APIView):
                 if v['business_date']<invoice.journal.business_date:raise ValidationError('Payment date cannot precede invoice.')
                 if amount(invoice.receipts.all())+v['amount']>invoice.amount:raise ValidationError('Payment exceeds unallocated balance, including pending receipts.')
                 reference=v['reference'].strip().upper()
-                from .models import FolioSettlement, POSElectronicEvidence
+                from .models import FolioSettlement, POSElectronicEvidence, ElectronicClearingPayout
+                if ElectronicClearingPayout.objects.filter(branch_id=branch,reference__iexact=reference).exists():raise ValidationError('Reference already used for an electronic clearing payout.')
                 if POSElectronicEvidence.objects.filter(pos_check__branch_id=branch,reference__iexact=reference,status__in=('pending','matched','settled')).exists():raise ValidationError('Reference already recorded as POS electronic evidence.')
                 if FolioSettlement.objects.filter(branch_id=branch,reference__iexact=reference,deposit__isnull=True).exists():raise ValidationError('Reference already used for a guest payment.')
                 if MembershipReceipt.objects.filter(branch_id=branch,reference=reference).exists():raise ValidationError('Payment reference already used.')

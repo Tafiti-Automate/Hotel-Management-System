@@ -99,7 +99,8 @@ def submit_evidence(user, pos_check, *, channel, reference, amount, fingerprint,
             return previous, False
         raise ValidationError("This transaction reference is already recorded; contact Finance.")
     if channel=="bank_transfer":
-        from .models import MembershipReceipt,FolioSettlement
+        from .models import MembershipReceipt,FolioSettlement,ElectronicClearingPayout
+        if ElectronicClearingPayout.objects.filter(branch_id=pos_check.branch_id,reference__iexact=reference).exists():raise ValidationError('Reference already used for an electronic clearing payout.')
         if MembershipReceipt.objects.filter(branch_id=pos_check.branch_id,reference__iexact=reference).exists() or FolioSettlement.objects.filter(branch_id=pos_check.branch_id,reference__iexact=reference,deposit__isnull=True).exists():
             raise ValidationError("Reference already used for a guest or membership payment.")
     require_unheld(pos_check)

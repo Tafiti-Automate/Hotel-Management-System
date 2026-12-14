@@ -233,6 +233,7 @@ export function canAccessRoute(user: AccessUser, route: string): boolean {
   if (route === 'employee-access-requests') return user.isSuperuser||['system administrator','hr manager'].includes(role)
   if (route === 'pos-menu-management') return !user.isSuperuser && role==='cost controller' && user.permissions.includes('materials_control.view_recipe')
   if (route === 'usage-groups') return !user.isSuperuser && role === 'cost controller'
+  if (route === 'electronic-clearing') return !user.isSuperuser && ['financial manager','general manager'].includes(role)
   if (route === 'account-mapping') return !user.isSuperuser && ['financial manager','general manager'].includes(role)
   if (route === 'chart-centre') return !user.isSuperuser && ['financial manager','general manager'].includes(role)
   if (route === 'hotel-night-audit') return !user.isSuperuser && ['financial manager','general manager','front office manager'].includes(role)

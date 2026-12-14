@@ -104,7 +104,8 @@ def settle(request,employee,v):
         reference=v['reference'].strip().upper()
         if FolioSettlement.objects.filter(branch_id=branch,reference=reference,deposit__isnull=True).exists():
             raise ValidationError('Bank reference already used for a guest payment.')
-        from .models import MembershipReceipt
+        from .models import MembershipReceipt,ElectronicClearingPayout
+        if ElectronicClearingPayout.objects.filter(branch_id=branch,reference__iexact=reference).exists():raise ValidationError('Reference already used for an electronic clearing payout.')
         if MembershipReceipt.objects.filter(branch_id=branch,reference__iexact=reference).exists():
             raise ValidationError('Reference already used for a membership payment.')
         if POSElectronicEvidence.objects.filter(pos_check__branch_id=branch,channel='bank_transfer',reference__iexact=reference,status__in=('pending','matched','settled')).exists():

@@ -989,3 +989,41 @@ class POSItemReturn(models.Model):
     payout_note = models.CharField(max_length=250,blank=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['snapshot'],condition=models.Q(status__in=('pending','approved','paid')),name='pos_one_active_item_return'), models.CheckConstraint(condition=models.Q(status='paid',journal__isnull=False,cashflow__isnull=False,paid_by__isnull=False,paid_at__isnull=False,approved_by__isnull=False)|(~models.Q(status='paid')&models.Q(journal__isnull=True,cashflow__isnull=True,paid_by__isnull=True,paid_at__isnull=True)),name='pos_item_return_payout_valid')]
+
+
+class ElectronicClearingPayout(models.Model):
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    branch = models.ForeignKey('departments.Branch',on_delete=models.PROTECT)
+    channel = models.CharField(max_length=20,choices=[('mobile_money','Mobile money'),('card','Card'),('bank_transfer','Bank transfer')])
+    reference = models.CharField(max_length=100)
+    business_date = models.DateField()
+    clearing_account = models.ForeignKey('finance.LedgerAccount',on_delete=models.PROTECT,related_name='electronic_payout_clearing')
+    bank_account = models.ForeignKey('finance.LedgerAccount',on_delete=models.PROTECT,related_name='electronic_payout_bank')
+    fee_account = models.ForeignKey('finance.LedgerAccount',on_delete=models.PROTECT,related_name='electronic_payout_fees',null=True,blank=True)
+    gross = models.DecimalField(max_digits=18,decimal_places=2)
+    bank_amount = models.DecimalField(max_digits=18,decimal_places=2)
+    fee = models.DecimalField(max_digits=18,decimal_places=2)
+    evidence = models.CharField(max_length=500)
+    journal = models.OneToOneField('finance.LedgerJournal',on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['branch','reference'],name='pos_payout_unique_reference'), models.CheckConstraint(condition=models.Q(gross__gt=0,bank_amount__gt=0,fee__gte=0,gross=models.F('bank_amount')+models.F('fee')),name='pos_payout_amount_balance'), models.CheckConstraint(condition=models.Q(fee=0,fee_account__isnull=True)|models.Q(fee__gt=0,fee_account__isnull=False),name='pos_payout_fee_account')]
+    def save(self,*args,**kwargs):
+        if not self._state.adding:raise ValidationError('Clearing evidence is immutable.')
+        return super().save(*args,**kwargs)
+    def delete(self,*args,**kwargs):
+        raise ValidationError('Clearing evidence cannot be deleted.')
+
+
+class ElectronicClearingAllocation(models.Model):
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    payout = models.ForeignKey('hospitality.ElectronicClearingPayout',on_delete=models.PROTECT,related_name='allocations')
+    receipt = models.OneToOneField('hospitality.POSElectronicReceipt',on_delete=models.PROTECT,related_name='clearing_allocation')
+    amount = models.DecimalField(max_digits=18,decimal_places=2)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(amount__gt=0),name='pos_payout_allocation_positive')]
+    def save(self,*args,**kwargs):
+        if not self._state.adding:raise ValidationError('Clearing evidence is immutable.')
+        return super().save(*args,**kwargs)
+    def delete(self,*args,**kwargs):
+        raise ValidationError('Clearing evidence cannot be deleted.')

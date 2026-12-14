@@ -81,3 +81,62 @@ def test_matched_electronic_receipt_posts_stock_once_without_till_cash(operation
     from apps.finance.pos_report_centre import build_rows
     breakdown={r['group']:r['gross'] for r in build_rows('tender-breakdown',branch.pk,(today,today),outlet.pk)}
     assert breakdown==({channel:D('7800'),'cash':D('4000')} if mixed else {channel:D('11800')})
+
+    # Verify bank payout accounting separately from POS sale and physical till.
+    bank=LedgerAccount.objects.create(branch=branch,code='bank',name='Bank',kind='asset',is_cash=True,report_group='Bank')
+    fee=LedgerAccount.objects.create(branch=branch,code='fees',name='Provider charges',kind='expense',report_group='Fees')
+    root='/api/v1/financial-reports/electronic-clearing/'
+    other,_=c['staff']('Financial Manager','clearing-outside',c['b'])
+    gross=D('7800' if mixed else '11800')
+    payload=dict(receipts=[str(receipt.pk)],reference='BANK-PAYOUT-1',business_date=today.isoformat(),bank_account='bank',fee_account='fees',bank_amount=str(gross-D('100')),fee='100',evidence='Verified bank credit and payout statement',verified=True)
+    assert c['bartender'].get(root).status_code==403
+    assert gm.post(root,payload,format='json').status_code==403
+    assert other.post(root,payload,format='json').status_code==400
+    assert fm.post(root,dict(payload,bank_amount='1'),format='json').status_code==400
+    assert fm.post(root,dict(payload,verified=False),format='json').status_code==400
+    assert fm.post(root,dict(payload,receipts=payload['receipts']*2),format='json').status_code==400
+    assert D(fm.get(root).data['totals']['unallocated'])==gross
+    response=fm.post(root,payload,format='json');assert response.status_code==201,response.data
+    assert fm.post(root,payload,format='json').status_code==400
+    assert fm.post(root,dict(payload,reference='SECOND-PAYOUT'),format='json').status_code==400
+    assert D(fm.get(root).data['totals']['pending'])==gross
+    assert other.get(root+response.data['id']+'/').status_code==404
+    journal=LedgerJournal.objects.get(pk=response.data['journal_id'])
+    assert journal.lines.get(account=bank).debit==gross-D('100')
+    assert journal.lines.get(account=fee).debit==D('100')
+    assert journal.lines.get(account__code='clear').credit==gross
+    assert journal.lines.count()==3
+    approve_journal(actor=manager.user,branch_id=branch.pk,journal_id=journal.pk)
+    post_journal(actor=finance.user,branch_id=branch.pk,journal_id=journal.pk)
+    summary=fm.get(root).data
+    assert D(summary['totals']['reconciled'])==gross and D(summary['totals']['pending'])==0
+    assert D(summary['balances'][0]['posted_gl'])==0 and D(summary['balances'][0]['difference'])==0
+    assert CashFlow.objects.count()==before+int(mixed)
+    bal.refresh_from_db();assert bal.quantity_in_stock==9
+    assert till_summary(session)['expected_cash']==('9000.00' if mixed else '5000.00')
+
+    # One payout can cover multiple receipts from the same original channel/account.
+    if channel=='mobile_money' and not mixed:
+        more=[]
+        with override_settings(POS_CASH_SETTLEMENT_CONFIG=cfg,POS_ELECTRONIC_EVIDENCE_OUTLETS=str(outlet.pk)):
+            for i in (2,3):
+                extra=POSCheck.objects.create(branch=branch,outlet=outlet,reference=f'ELECTRONIC-EXTRA-{i}',opened_by=c['bar_person'])
+                POSOrderLine.objects.create(pos_check=extra,recipe=recipe,client_reference=f'extra-line-{i}',item_name_snapshot=recipe.name,quantity=1,unit_price_snapshot=11800,line_total=11800,entered_by=c['bar_person'])
+                endpoint=f'/api/v1/hospitality-pos-checks/{extra.pk}/'
+                fp=cashier.get(endpoint+'bill-preview/').data['bill_fingerprint']
+                evidence=cashier.post(endpoint+'electronic-evidence/',dict(channel=channel,reference=f'PAY-TEST-{i:03}',amount='11800',bill_fingerprint=fp),format='json')
+                assert evidence.status_code==201,evidence.data
+                matched=fm.post(f"/api/v1/financial-reports/electronic-evidence/{evidence.data['id']}/review/",dict(decision='matched',note='Verified external statement line'),format='json')
+                assert matched.status_code==200,matched.data
+                result=cashier.post(endpoint+'settle-electronic/',dict(evidence=evidence.data['id'],bill_fingerprint=fp),format='json')
+                assert result.status_code==201,result.data
+                extra_receipt=POSElectronicReceipt.objects.get(pos_check=extra)
+                approve_journal(actor=manager.user,branch_id=branch.pk,journal_id=extra_receipt.journal_id)
+                post_journal(actor=finance.user,branch_id=branch.pk,journal_id=extra_receipt.journal_id)
+                more.append(str(extra_receipt.pk))
+        payout=fm.post(root,dict(payload,receipts=more,reference='BANK-BATCH-2',bank_amount='23600',fee='0',fee_account=''),format='json')
+        assert payout.status_code==201,payout.data
+        assert payout.data['receipt_count']==2
+        approve_journal(actor=manager.user,branch_id=branch.pk,journal_id=payout.data['journal_id'])
+        post_journal(actor=finance.user,branch_id=branch.pk,journal_id=payout.data['journal_id'])
+        assert D(fm.get(root).data['balances'][0]['posted_gl'])==0
