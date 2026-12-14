@@ -50,7 +50,9 @@ try {
     await color(page,'.neo-workspace','background-color',rgb(mode==='dark'?'172626':'EAF1F1'))
     if(viewport.label==='desktop') {
       await color(page,'.neo-nav-item','border-top-left-radius','6px')
-      await color(page,'.application-root','--axis-motion-drawer','180ms')
+      const duration=await page.locator('.application-root').evaluate(el=>getComputedStyle(el).getPropertyValue('--axis-motion-drawer').trim())
+      const durationMs=duration.endsWith('ms')?parseFloat(duration):duration.endsWith('s')?parseFloat(duration)*1000:NaN
+      assert.ok(Math.abs(durationMs-180)<0.01,'Drawer motion duration must equal 180ms, got '+duration)
       const timings=await page.evaluate(()=>{const navigation=performance.getEntriesByType('navigation')[0];return {domContentLoaded:navigation?.domContentLoadedEventEnd,load:navigation?.loadEventEnd}})
       console.log('Synthetic navigation timing',mode,JSON.stringify(timings))
     }
