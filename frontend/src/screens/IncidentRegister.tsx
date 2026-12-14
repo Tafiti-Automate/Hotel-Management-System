@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { captureSessionGuard, incidentAction, readBackendPayload } from '../lib/api'
 
 type Incident = {id:string;title:string;category:string;severity:string;status:string;source:string;description:string;created_at:string;created_by:string;acknowledged_by:string|null;acknowledgement_note:string;resolved_by:string|null;resolution_note:string}
-type Overview = {counts:{open:number;acknowledged:number;resolved:number;critical_active:number};total:number;limit:number;results:Incident[]}
+type JobRun = {id:string;status:string;started_at:string;finished_at:string|null;error_code:string;result:{created?:number}}
+type Maintenance = {status:string;last_success:string|null;expected_interval_minutes:number;runs:JobRun[]}
+type Overview = {maintenance?:Maintenance;counts:{open:number;acknowledged:number;resolved:number;critical_active:number};total:number;limit:number;results:Incident[]}
 const categories=['application','payment','backup','scheduled_job','deployment','security','maintenance']
 const severities=['critical','high','medium','low']
 const readable=(value:string)=>value.replace(/_/g,' ')
@@ -52,6 +54,12 @@ export default function IncidentRegister(){
    <button type="button" disabled={busy||loading} onClick={()=>void run('system-incidents/scan/',{},'Payment scan complete.')}>Scan payment exceptions</button>
    <label>Show <select value={status} disabled={busy} onChange={e=>{setSelected(null);setData(null);setStatus(e.target.value)}}><option value="active">Active</option><option value="resolved">Resolved</option></select></label>
   </div>
+  <details><summary>Scheduled maintenance history</summary>
+   <p className="security-note">Payment exception scan · expected every 5 minutes. Scheduler must be configured externally. Last success: {data?.maintenance?.last_success?new Date(data.maintenance.last_success).toLocaleString('en-UG',{timeZone:'Africa/Kampala'}):'Unverified'}.</p>
+   <p><strong>{data?.maintenance?.status??'Unverified'}</strong></p>
+   <div className="security-scroll"><table><thead><tr><th>Started (Kampala)</th><th>Status</th><th>New incidents</th><th>Result</th></tr></thead><tbody>{data?.maintenance?.runs.map(run=><tr key={run.id}><td>{new Date(run.started_at).toLocaleString('en-UG',{timeZone:'Africa/Kampala'})}</td><td>{run.status}</td><td>{run.result?.created??'—'}</td><td>{run.error_code|| (run.finished_at?'Completed':'Awaiting completion')}</td></tr>)}</tbody></table></div>
+   {!data?.maintenance?.runs.length&&<p>No verified scheduled executions.</p>}
+  </details>
   <details><summary>Report an incident</summary>
    <form className="incident-form" onSubmit={e=>{e.preventDefault();submit()}}>
     <label>Title<input required minLength={4} maxLength={120} value={form.title} disabled={busy} onChange={e=>setForm({...form,title:e.target.value})}/></label>

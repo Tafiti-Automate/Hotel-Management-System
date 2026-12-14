@@ -74,3 +74,20 @@ class SystemIncident(models.Model):
         constraints = [
             models.UniqueConstraint(fields=("source_key",), condition=models.Q(status__in=("open", "acknowledged")) & ~models.Q(source_key=""), name="unique_active_system_incident_source"),
         ]
+
+
+class SystemJobRun(models.Model):
+    """Durable evidence of a scheduler invocation, not proof of infrastructure uptime."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    job = models.CharField(max_length=48)
+    slot = models.DateTimeField()
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    status = models.CharField(max_length=12, default="running", choices=[(x, x.title()) for x in ("running", "succeeded", "failed")])
+    started_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    result = models.JSONField(default=dict, blank=True)
+    error_code = models.CharField(max_length=48, blank=True)
+
+    class Meta:
+        ordering = ("-started_at", "-pk")
+        constraints = [models.UniqueConstraint(fields=("job", "slot"), name="unique_system_job_slot")]

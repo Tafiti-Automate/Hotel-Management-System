@@ -9,7 +9,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.models import SystemIncident
+from apps.accounts.models import SystemIncident, SystemJobRun
 from apps.accounts.views import IsHotelSystemAdministrator
 from apps.audit_logs.services import record_audit
 from apps.hospitality.models import POSProviderAttempt
@@ -72,7 +72,26 @@ class IncidentRegister(IncidentBase):
             qs = qs.filter(status="resolved")
         else:
             raise ValidationError("Choose active or resolved incidents.")
-        return Response({"counts": counts, "total": qs.count(), "limit": 100,
+        runs = list(SystemJobRun.objects.filter(job="payment_exception_scan")[:20])
+        now = timezone.now()
+        latest = runs[0] if runs else None
+        last_success = SystemJobRun.objects.filter(job="payment_exception_scan", status="succeeded").first()
+        state = "Unverified"
+        if latest:
+            if latest.status == "running":
+                state = "Overdue" if latest.started_at < now-timedelta(minutes=10) else "Running"
+            elif latest.status == "failed":
+                state = "Failed"
+            elif not last_success or last_success.finished_at < now-timedelta(minutes=15):
+                state = "Overdue"
+            else:
+                state = "Recently succeeded"
+        history = {"status": state, "last_success": last_success.finished_at if last_success else None,
+                   "expected_interval_minutes": 5, "runs": [
+                       {"id": str(run.pk), "status": run.status, "slot": run.slot, "started_at": run.started_at,
+                        "finished_at": run.finished_at, "result": run.result, "error_code": run.error_code}
+                       for run in runs]}
+        return Response({"counts": counts, "total": qs.count(), "limit": 100, "maintenance": history,
                          "results": [payload(row) for row in qs.select_related("created_by","acknowledged_by","resolved_by")[:100]]})
 
     @transaction.atomic
@@ -117,29 +136,33 @@ class IncidentTransition(IncidentBase):
         return Response(payload(row))
 
 
-class IncidentScan(IncidentBase):
-    @transaction.atomic
-    def post(self, request):
-        counts = POSProviderAttempt.objects.aggregate(
-            unknown=Count("pk", filter=Q(status="unknown")),
-            mismatch=Count("pk", filter=Q(status="mismatch")),
-            overdue=Count("pk", filter=Q(status="pending", created_at__lt=timezone.now()-timedelta(minutes=15))),
+@transaction.atomic
+def scan_payment_exceptions(actor):
+    counts = POSProviderAttempt.objects.aggregate(
+        unknown=Count("pk", filter=Q(status="unknown")),
+        mismatch=Count("pk", filter=Q(status="mismatch")),
+        overdue=Count("pk", filter=Q(status="pending", created_at__lt=timezone.now()-timedelta(minutes=15))),
+    )
+    created_count = 0
+    for signal, title, severity in (
+        ("unknown", "Uncertain electronic collections", "high"),
+        ("mismatch", "Electronic payment verification mismatches", "high"),
+        ("overdue", "Electronic payments pending over 15 minutes", "medium"),
+    ):
+        if not counts[signal]:
+            continue
+        row, created = SystemIncident.objects.filter(status__in=("open","acknowledged")).get_or_create(
+            source_key="payment_"+signal,
+            defaults={"title": title, "severity": severity, "category": "payment",
+                      "description": "Observed payment exception signal. Review Finance evidence and authenticated provider status. Do not resend collections.",
+                      "created_by": actor},
         )
-        created_count = 0
-        for signal, title, severity in (
-            ("unknown", "Uncertain electronic collections", "high"),
-            ("mismatch", "Electronic payment verification mismatches", "high"),
-            ("overdue", "Electronic payments pending over 15 minutes", "medium"),
-        ):
-            if not counts[signal]:
-                continue
-            row, created = SystemIncident.objects.filter(status__in=("open","acknowledged")).get_or_create(
-                source_key="payment_"+signal,
-                defaults={"title": title, "severity": severity, "category": "payment",
-                          "description": "Observed payment exception signal. Review Finance evidence and authenticated provider status. Do not resend collections.",
-                          "created_by": request.user},
-            )
-            if created:
-                audit(row, request.user, "detected")
-                created_count += 1
-        return Response({"created": created_count, "observed": counts})
+        if created:
+            audit(row, request.user, "detected")
+            created_count += 1
+    return {"created": created_count, "observed": counts}
+
+
+class IncidentScan(IncidentBase):
+    def post(self, request):
+        return Response(scan_payment_exceptions(request.user))
