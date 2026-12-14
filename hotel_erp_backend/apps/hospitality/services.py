@@ -297,6 +297,8 @@ def transition_reservation(user, reservation, operation):
         room = Room.objects.select_for_update().get(pk=booked.room_id)
         if not room.is_active or room.status != Room.STATUS_VACANT or room.housekeeping_status not in ("clean", "inspected"):
             raise ValidationError({"room": "Room must be vacant, active and clean or inspected."})
+        from .housekeeping import require_ready
+        require_ready(room)
         if Reservation.objects.filter(room_id=room.pk, status=Reservation.STATUS_CHECKED_IN).exclude(pk=booked.pk).exists():
             raise ValidationError({"room": "This room already has a checked-in guest."})
         booked.status = Reservation.STATUS_CHECKED_IN
@@ -465,6 +467,9 @@ def change_room_condition(user, room, condition, reason):
     with transaction.atomic():
         Branch.objects.select_for_update().get(pk=room.branch_id)
         locked = Room.objects.select_for_update().get(pk=room.pk, branch_id=room.branch_id)
+        from .housekeeping import has_active,cancel_for_maintenance
+        if has_active(locked) and condition!='out_of_order':
+            raise ValidationError('Use the active housekeeping task and independent inspection workflow.')
         before_status = locked.status
         before_housekeeping = locked.housekeeping_status
         if condition == "out_of_order":
@@ -474,6 +479,7 @@ def change_room_condition(user, room, condition, reason):
                 status__in=(Reservation.STATUS_RESERVED, Reservation.STATUS_CHECKED_IN)
             ).exists():
                 raise ValidationError({"condition": "Move or cancel all active reservations before taking this room out of order."})
+            cancel_for_maintenance(locked,user,reason)
             locked.status = Room.STATUS_OUT_OF_ORDER
             locked.housekeeping_status = "dirty"
         elif condition == "return_to_service":
@@ -537,6 +543,9 @@ def move_reservation_room(user, reservation, target_room_id, reason):
             raise ValidationError({"target_room": "Destination must be an active, vacant room of an active type."})
         if booked.adults + booked.children > target.room_type.capacity:
             raise ValidationError({"target_room": "Destination capacity is insufficient for this reservation."})
+        if booked.status == Reservation.STATUS_CHECKED_IN:
+            from .housekeeping import require_ready
+            require_ready(target)
         if booked.status == Reservation.STATUS_CHECKED_IN and target.housekeeping_status not in ("clean", "inspected"):
             raise ValidationError({"target_room": "Checked-in guests may move only into a clean or inspected room."})
         if Reservation.objects.filter(
@@ -555,6 +564,8 @@ def move_reservation_room(user, reservation, target_room_id, reason):
             source.status = Room.STATUS_VACANT
             source.housekeeping_status = "dirty"
             source.save(update_fields=("status", "housekeeping_status", "updated_at"))
+            from .housekeeping import turnover
+            turnover(source,user,'Occupied guest moved to another room.')
             target.status = Room.STATUS_OCCUPIED
             target.save(update_fields=("status", "updated_at"))
         booked.room = target

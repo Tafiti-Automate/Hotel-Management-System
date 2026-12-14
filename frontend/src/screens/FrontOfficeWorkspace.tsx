@@ -162,6 +162,7 @@ export default function FrontOfficeWorkspace({ section }: { section: string }) {
     </header>
     {!property && <div className="hs-notice hs-notice-error" role="alert">This account has no assigned property. Contact the administrator.</div>}
     {limitations[section] && <div className="hs-notice hs-notice-info" role="status">{limitations[section]}</div>}
+    {section==='front-office-housekeeping'&&<button className="hs-button" onClick={()=>go('housekeeping-centre','Housekeeping Management')}>Open Housekeeping Management</button>}
     {section==='front-office-night-audit'&&<button className="hs-button" onClick={()=>go('hotel-night-audit','Hotel Night Audit')}>Open Hotel Night Audit</button>}
     {['front-office-folios','front-office-departures'].includes(section)&&<button className="hs-button" onClick={()=>go('accommodation-billing','Accommodation Billing')}>Open Accommodation Billing & Checkout</button>}
     {loading && <div className="hs-notice hs-notice-info" role="status">Loading property records…</div>}

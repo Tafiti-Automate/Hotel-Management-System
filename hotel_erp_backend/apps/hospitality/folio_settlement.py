@@ -185,4 +185,6 @@ def checkout(request,employee,v):
     folio.status='closed';folio.save(update_fields=['status','updated_at'])
     r.status='checked_out';r.save(update_fields=['status','updated_at'])
     room.status='vacant';room.housekeeping_status='dirty';room.save(update_fields=['status','housekeeping_status','updated_at'])
+    from .housekeeping import turnover
+    turnover(room,request.user,'Guest checkout completed.')
     return record

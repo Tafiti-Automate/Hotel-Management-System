@@ -98,6 +98,8 @@ def test_agreed_rate_nightly_charges_and_posted_folio(operational_context,mapped
     r.refresh_from_db();folio.refresh_from_db();c['room_a'].refresh_from_db()
     assert r.status=='checked_out' and folio.status=='closed'
     assert c['room_a'].status=='vacant' and c['room_a'].housekeeping_status=='dirty'
+    from apps.hospitality.models import HousekeepingTask
+    assert HousekeepingTask.objects.filter(room=c['room_a'],kind='turnover',status='unassigned').count()==1
     assert GuestCheckout.objects.filter(folio=folio).count()==1
     assert send(c['front'],**dict(close,note='Different confirmation note')).status_code==400
     assert send(fm,**dict(bankpay,reference='BANK-AFTER-CLOSE')).status_code==400

@@ -236,6 +236,7 @@ export function canAccessRoute(user: AccessUser, route: string): boolean {
   if (route === 'electronic-clearing') return !user.isSuperuser && ['financial manager','general manager'].includes(role)
   if (route === 'account-mapping') return !user.isSuperuser && ['financial manager','general manager'].includes(role)
   if (route === 'chart-centre') return !user.isSuperuser && ['financial manager','general manager'].includes(role)
+  if (route === 'housekeeping-centre') return !user.isSuperuser && ['housekeeper','housekeeping supervisor','front office manager','receptionist','general manager'].includes(role)
   if (route === 'hotel-night-audit') return !user.isSuperuser && ['financial manager','general manager','front office manager'].includes(role)
   if (route === 'accommodation-billing') return !user.isSuperuser && ['financial manager','general manager','front office manager','receptionist'].includes(role)
   if (route === 'membership-centre') return !user.isSuperuser && ['financial manager','general manager','front office manager','receptionist'].includes(role)
@@ -308,6 +309,8 @@ export function operationsLandingFor(user: AccessUser): { route: string; crumb: 
     receptionist: { route: 'front-desk-reservations', crumb: 'Reception desk' },
     'reservations agent': { route: 'front-desk-reservations', crumb: 'Reservations desk' },
     'front office manager': { route: 'front-office-dashboard', crumb: 'Front Office Dashboard' },
+    housekeeper: { route: 'housekeeping-centre', crumb: 'My cleaning assignments' },
+    'housekeeping supervisor': { route: 'housekeeping-centre', crumb: 'Housekeeping Management' },
     bartender: { route: 'bar-pos', crumb: 'Bar POS' },
     waiter: { route: 'bar-pos', crumb: 'Restaurant orders' },
     cashier: { route: 'bar-pos', crumb: 'Cashier POS register' },

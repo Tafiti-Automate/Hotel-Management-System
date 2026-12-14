@@ -206,6 +206,9 @@ class RoomViewSet(RoomMasterDataMixin, viewsets.ModelViewSet):
         room_type = proposed.get("room_type", current.room_type)
         if not room_type.is_active or room_type.branch_id != current.branch_id:
             raise ValidationError({"room_type": "Choose an active room type belonging to this property."})
+        from .housekeeping import has_active
+        if has_active(current) and (proposed.get('is_active') is False or any(field in proposed and proposed[field]!=getattr(current,field) for field in ('number','room_type'))):
+            raise ValidationError('Resolve active housekeeping assignment before changing room master data.')
         reservations = current.reservations
         if reservations.exists() and any(
             field in proposed and proposed[field] != getattr(current, field)

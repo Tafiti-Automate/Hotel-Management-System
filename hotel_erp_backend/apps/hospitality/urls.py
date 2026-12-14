@@ -3,6 +3,7 @@ from .menu_management import MenuManagement, MenuManagementDetail
 from .member_delivery import MembershipCentre, DeliveryCentre
 from .accommodation_billing import AccommodationBilling
 from .night_audit import NightAudit
+from .housekeeping import HousekeepingCentre
 from rest_framework.routers import DefaultRouter
 
 from apps.hospitality.views import (
@@ -25,6 +26,7 @@ router.register("hospitality-pos-checks", POSCheckViewSet, basename="hospitality
 router.register("hospitality-kitchen-tickets", KitchenOrderTicketViewSet, basename="hospitality-kitchen-ticket")
 
 urlpatterns = [path('hospitality-guests/register/', GuestRegistrationView.as_view(), name='hospitality-guest-register'),
+    path('hospitality-housekeeping/',HousekeepingCentre.as_view()),
     path('hospitality-night-audit/',NightAudit.as_view()),
     path('hospitality-accommodation-billing/',AccommodationBilling.as_view()),
     path('hospitality-membership-centre/',MembershipCentre.as_view()),
