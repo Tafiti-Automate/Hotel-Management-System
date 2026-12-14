@@ -16,6 +16,7 @@ from .operational_mapping import MappingCentre, MappingDecision
 from .receivables import CustomerReceivables
 from .customer_receipts import CustomerCreditReceipts
 from .supplier_balances import SupplierBalances
+from .bank_statements import BankStatementCentre, BankStatementDetail, BankStatementAction
 from .financial_reports import FinancialStatements, FinancialAccounts, FinancialJournals, FinancialJournalAction, FinancialAssets, FinancialAssetReceipts, FinancialAssetAcquisitions, FinancialAssetDepreciation, FinancialPOSReports, FinancialReconciliations, FinancialReconciliationConfirm
 
 from apps.finance.views import (
@@ -80,6 +81,9 @@ urlpatterns = router.urls + [
     path('financial-reports/customer-receivables/', CustomerReceivables.as_view()),
     path('financial-reports/customer-credit-receipts/', CustomerCreditReceipts.as_view()),
     path('financial-reports/supplier-balances/', SupplierBalances.as_view()),
+    path('financial-reports/bank-statements/', BankStatementCentre.as_view()),
+    path('financial-reports/bank-statements/<uuid:batch_id>/', BankStatementDetail.as_view()),
+    path('financial-reports/bank-statements/<uuid:batch_id>/action/', BankStatementAction.as_view()),
     path('financial-reports/statements/', FinancialStatements.as_view()),
     path('financial-reports/pos-reports/', FinancialPOSReports.as_view()),
     path('financial-reports/pos-report-centre/', POSReportCatalogue.as_view()),

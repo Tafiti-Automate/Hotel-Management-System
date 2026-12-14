@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react'
 import DetailedPOSSalesReport from './DetailedPOSSalesReport'
+import BankStatementCentre from './BankStatementCentre'
 import { readBackendPayload, readBackendRecords, createBackendRecord, runBackendAction, errorMessage, downloadHotelProfitability } from '../lib/api'
 import { useApp } from '../state/AppContext'
 import { roleKey } from '../lib/access'
@@ -27,6 +28,7 @@ const sections = [
   ['customer_receivables','Customer Receivables & Charge Age'],
   ['customer_credit_receipts','Customer Credit & Event Receipts'],
   ['supplier_balances','Supplier Outstanding Balances'],
+  ['bank_statements','Bank Statement Reconciliation'],
   ['electronic_evidence', 'POS Electronic Payment Evidence'],
   ['pos_authorizations', 'POS Settlement Authorizations'],
   ['cash_reversals','POS Returns / Reversed Sale'],
@@ -41,7 +43,7 @@ const sections = [
 const reportGroups = [
   ['Financial statements', ['profit_and_loss','balance_sheet','cash_flow_indirect','cash_flow']],
   ['Hotel performance', ['hotel_profitability','hotel_department_profitability','hotel_budgets','room_statistics']],
-  ['General ledger', ['trial_balance','accounts','journals','reconciliations','customer_receivables','customer_credit_receipts','supplier_balances']],
+  ['General ledger', ['trial_balance','accounts','journals','reconciliations','customer_receivables','customer_credit_receipts','supplier_balances','bank_statements']],
   ['Revenue & settlement', ['pos_summary','pos_sales','pos_detailed','pos_kot','electronic_evidence','pos_authorizations','cash_reversals','item_returns','deposits','day_close']],
   ['Fixed assets', ['fixed_assets','asset_register','asset_reconciliation','asset_receipt_evidence']],
 ] as const
@@ -208,8 +210,8 @@ export default function FinancialReports() {
     <header className="fr-heading"><div><span>Finance / Reporting</span><h1>Financial Reports</h1><p>Property: {app.user.branchName || 'Assigned property'} · UGX · Reported from posted, property-scoped evidence.</p></div></header>
     <p className="fr-reconciliation-note" role="status">Statements draw automatically from posted internal journals. POS reports are operational evidence only; reconciliation remains required before revenue, cash, receivables, assets or opening balances are finalized.</p>
     <div className="fr-controls">
-      <label>Report <select value={section} disabled={busy} onChange={e=>selectReport(e.target.value)}>{reportGroups.map(([group,keys])=><optgroup key={group} label={group}>{sections.filter(([key])=>(keys as readonly string[]).includes(key)&&(!['customer_receivables','customer_credit_receipts','supplier_balances'].includes(key)||['financial manager','general manager'].includes(role))).map(([k,v])=><option key={k} value={k}>{v}</option>)}</optgroup>)}</select></label>
-      {section!=='pos_sales'&&<>{!['customer_receivables','customer_credit_receipts','supplier_balances'].includes(section)&&<label>{profitability?'MTD from (automatic)':'From'} <input type="date" value={profitability?(selectedPeriod?.start || ''):start} readOnly={profitability} disabled={busy} onChange={e=>{setStart(e.target.value);setData({});setError('')}} /></label>}
+      <label>Report <select value={section} disabled={busy} onChange={e=>selectReport(e.target.value)}>{reportGroups.map(([group,keys])=><optgroup key={group} label={group}>{sections.filter(([key])=>(keys as readonly string[]).includes(key)&&(!['customer_receivables','customer_credit_receipts','supplier_balances','bank_statements'].includes(key)||['financial manager','general manager'].includes(role))).map(([k,v])=><option key={k} value={k}>{v}</option>)}</optgroup>)}</select></label>
+      {!['pos_sales','bank_statements'].includes(section)&&<>{!['customer_receivables','customer_credit_receipts','supplier_balances'].includes(section)&&<label>{profitability?'MTD from (automatic)':'From'} <input type="date" value={profitability?(selectedPeriod?.start || ''):start} readOnly={profitability} disabled={busy} onChange={e=>{setStart(e.target.value);setData({});setError('')}} /></label>}
       {!['customer_credit_receipts','supplier_balances'].includes(section)&&<label>{section==='customer_receivables'?'As of':profitability?'Reporting date':'To'} <input type="date" value={end} disabled={busy} max={profitability?reportingToday():undefined} min={profitability?'1901-01-01':undefined} onChange={e=>changeEnd(e.target.value)} /></label>}
       <button type="button" className="fr-load-primary" disabled={busy||(profitability&&!selectedPeriod)} onClick={()=>void refresh()}>{busy?'Loading…':'Load report'}</button>
       <button type="button" disabled={!rows.length||busy} onClick={exportCsv}>Export CSV</button>
@@ -217,6 +219,7 @@ export default function FinancialReports() {
       <button type="button" disabled={!rows.length||busy} onClick={()=>window.print()}>Print</button></> }
     </div>
     {section==='pos_sales'&&<DetailedPOSSalesReport/>}
+    {section==='bank_statements'&&<BankStatementCentre/>}
     {error && <p className="fr-error" role="alert">{error}</p>}
     <StatementPreview section={section} rows={rows} start={start} end={end}/>
     {section==='customer_credit_receipts'&&<section className="fr-action-form"><h2>Allocate verified bank receipt</h2><p>One external bank reference per charge allocation. Drafts reserve outstanding amounts; only posted receipts reduce receivables. Confirm the deposit on the actual statement and no prior GL posting. This is not a payment gateway.</p>{role==='financial manager'&&<form onSubmit={e=>{e.preventDefault();void mutate(async()=>{await createBackendRecord(root+'/customer-credit-receipts',creditReceipt);setCreditReceipt({charge:'',amount:'',reference:'',bank_account:'',evidence:'',verified:false})})}}><label>Outstanding charge<select required value={creditReceipt.charge} onChange={e=>setCreditReceipt(old=>({...old,charge:e.target.value}))}><option value="">Select charge</option>{(data.credit_targets||[]).map(r=><option key={String(r.id)} value={String(r.id)}>{cell(r.reference)} · {cell(r.customer)} · available UGX {cell(r.available)}</option>)}</select></label><label>Bank cash-equivalent ledger<select required value={creditReceipt.bank_account} onChange={e=>setCreditReceipt(old=>({...old,bank_account:e.target.value}))}><option value="">Select account</option>{(data.credit_banks||[]).map(r=><option key={String(r.code)} value={String(r.code)}>{cell(r.code)} · {cell(r.name)}</option>)}</select></label><label>Verified bank reference<input required maxLength={100} value={creditReceipt.reference} onChange={e=>setCreditReceipt(old=>({...old,reference:e.target.value}))}/></label><label>Amount UGX<input required type="number" min="0.01" step="0.01" value={creditReceipt.amount} onChange={e=>setCreditReceipt(old=>({...old,amount:e.target.value}))}/></label><label>Bank statement evidence<textarea required minLength={12} maxLength={500} value={creditReceipt.evidence} onChange={e=>setCreditReceipt(old=>({...old,evidence:e.target.value}))}/></label><label><input type="checkbox" required checked={creditReceipt.verified} onChange={e=>setCreditReceipt(old=>({...old,verified:e.target.checked}))}/> Verified funds and checked for prior posting</label><button disabled={busy||!creditReceipt.verified}>Prepare allocation</button></form>}{rows.filter(r=>(role==='general manager'&&r.status==='draft')||(role==='financial manager'&&r.status==='approved')).map(r=><article key={String(r.id)}><p>{cell(r.reference)} · {cell(r.customer)} · UGX {cell(r.amount)} · {cell(r.status)}</p><button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/journals',String(r.journal),role==='general manager'?'approve':'post'))}>{role==='general manager'?'Independently approve':'Post approved receipt'}</button></article>)}</section>}
@@ -303,6 +306,6 @@ export default function FinancialReports() {
     </form>}
     {data.notices?.map((n,i)=><p key={i} className="fr-reconciliation-note">{cell(n.label)}</p>)}
     {rows.length>0 && !['profit_and_loss','hotel_profitability','hotel_department_profitability','hotel_budgets','balance_sheet','cash_flow_indirect','cash_flow','fixed_assets'].includes(section) && <div className="fr-data-table"><table><thead><tr>{columns.map(c=><th key={c}>{c.replace(/_/g,' ')}</th>)}{section==='journals'&&<th>Action</th>}</tr></thead><tbody>{rows.map((r,i)=><tr key={String(r.id||i)}>{columns.map(c=><td key={c}>{c==='status' ? <span className={['variance','stale'].includes(String(r[c]))?'fr-status-bad':r[c]==='confirmed'?'fr-status-good':''}>{cell(r[c]).replace(/_/g,' ')}</span> : cell(r[c])}</td>)}{section==='journals'&&<td>{role==='general manager'&&r.status==='draft'&&<button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/journals',String(r.id),'approve'))}>Approve</button>}{role==='financial manager'&&r.status==='approved'&&<button disabled={busy} onClick={()=>void mutate(()=>runBackendAction(root+'/journals',String(r.id),'post'))}>Post</button>}</td>}</tr>)}</tbody></table></div>}
-    {section!=='pos_sales' && !rows.length && !busy && <p className="fr-empty">No report loaded or no records available for the selected period.</p>}
+    {!['pos_sales','bank_statements'].includes(section) && !rows.length && !busy && <p className="fr-empty">No report loaded or no records available for the selected period.</p>}
   </section>
 }

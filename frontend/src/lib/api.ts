@@ -1796,6 +1796,14 @@ export async function deleteBackendPath(path: string, id: string): Promise<void>
   await sendJson(`${path}/${id}`, 'DELETE')
 }
 
+export async function uploadBankStatement<T>(file: File, values: Record<string,string>): Promise<T> {
+  const form=new FormData();form.append('file',file)
+  Object.entries(values).forEach(([k,v])=>form.append(k,v))
+  const response=await fetch(endpointUrl('financial-reports/bank-statements'),{method:'POST',headers:{Accept:'application/json',...authHeaders()},body:form})
+  if(!response.ok){let body:unknown=null;try{body=await response.json()}catch{/* non-JSON */}throw new Error(apiErrorDetail(body,`Upload failed (${response.status}).`))}
+  return response.json() as Promise<T>
+}
+
 export async function uploadChartWorkbook<T>(file: File): Promise<T> {
   const form=new FormData();form.append('file',file)
   const response=await fetch(endpointUrl('financial-reports/chart-centre/upload'),{method:'POST',headers:{Accept:'application/json',...authHeaders()},body:form})
