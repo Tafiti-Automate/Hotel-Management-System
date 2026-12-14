@@ -2,6 +2,7 @@ from django.urls import path
 from apps.hospitality.electronic_finance_api import ElectronicEvidenceRegister, ElectronicEvidenceReview
 from apps.hospitality.authorization_api import SettlementAuthorizationRegister, SettlementAuthorizationAction
 from apps.hospitality.cash_reversal_api import CashReversalRegister, CashReversalDecision
+from apps.hospitality.item_return_api import ItemReturnRegister,ItemReturnDecision
 from apps.hospitality.deposit_api import DepositRegister, DepositOptions, DepositAllocation
 from apps.hospitality.day_close_api import DayCloseRegister, DayCloseAction
 from rest_framework.routers import DefaultRouter
@@ -55,6 +56,8 @@ urlpatterns = router.urls + [
     path('financial-reports/deposits/', DepositRegister.as_view()),
     path('financial-reports/deposits/<uuid:row_id>/options/', DepositOptions.as_view()),
     path('financial-reports/deposits/<uuid:row_id>/allocate/', DepositAllocation.as_view()),
+    path('financial-reports/item-returns/',ItemReturnRegister.as_view()),
+    path('financial-reports/item-returns/<uuid:row_id>/review/',ItemReturnDecision.as_view()),
     path('financial-reports/cash-reversals/', CashReversalRegister.as_view()),
     path('financial-reports/cash-reversals/<uuid:row_id>/review/', CashReversalDecision.as_view()),
     path('financial-reports/pos-authorizations/', SettlementAuthorizationRegister.as_view()),

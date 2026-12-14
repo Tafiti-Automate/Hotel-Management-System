@@ -43,6 +43,9 @@ def report(outlet,day):
     electronic=POSElectronicReceipt.objects.filter(pos_check__in=checks,business_date=day)
     cash=POSCashReceipt.objects.filter(pos_check__in=checks,business_date=day)
     account=POSAccountCharge.objects.filter(pos_check__in=checks,business_date=day)
+    from .models import POSItemReturn
+    items=POSItemReturn.objects.filter(snapshot__receipt__pos_check__in=checks,status="paid",journal__business_date=day)
+    block_items=POSItemReturn.objects.filter(snapshot__receipt__pos_check__in=checks,status__in=("pending","approved"))
     refund=POSCashReversal.objects.filter(receipt__pos_check__in=checks,status="paid",journal__business_date=day)
     deposits=ReservationDeposit.objects.filter(session__in=till,business_date=day)
     allocations=ReservationDepositAllocation.objects.filter(Q(deposit__session__outlet=outlet)|Q(charge__pos_check__outlet=outlet),journal__business_date=day)
@@ -58,7 +61,8 @@ def report(outlet,day):
     block(KOTCancellation.objects.filter(line__pos_check__in=checks,status="pending").count(),"pending kitchen cancellation(s)")
     block(POSElectronicEvidence.objects.filter(pos_check__in=checks,status__in=("pending","matched")).count(),"unresolved electronic payment record(s)")
     block(POSCashReversal.objects.filter(receipt__pos_check__in=checks,status__in=("pending","approved")).count(),"unresolved refund request(s)")
-    block(sum(q.exclude(journal__status="posted").count() for q in (cash,account,electronic,refund,deposits,allocations)),"unposted native journal reference(s)")
+    block(block_items.count(),"unresolved item refund(s)")
+    block(sum(q.exclude(journal__status="posted").count() for q in (cash,account,electronic,refund,items,deposits,allocations)),"unposted native journal reference(s)")
     block(POSImportBatch.objects.filter(outlet=outlet,business_date=day).count(),"external POS import batch(es)")
     if day!=timezone.localdate(): blockers.append("Only the current local business date may be closed.")
     if not enabled(outlet): blockers.append("Native Close Day is not enabled for this outlet.")
@@ -69,9 +73,9 @@ def report(outlet,day):
     block(sum(1 for x in summaries if x["variance"] not in (None,"0.00","-0.00") and len(x["note"].strip())<8),"unexplained till variance(s)")
     result={"outlet_id":str(outlet.pk),"outlet":outlet.name,"business_date":day.isoformat(),
         "status":"open","can_close":not blockers,"blockers":blockers,"cash_sales":money(amount(cash,"gross")+amount(electronic,"cash_amount")),
-        "cash_refunds":money(amount(refund,"amount")),"cash_deposits":money(amount(deposits,"amount")),
-        "electronic_sales":money(amount(electronic,"gross")-amount(electronic,"cash_amount")),"account_sales":money(amount(sale_accounts,"gross")),"net_sales_excluding_tax":money(amount(cash,"net")+amount(electronic,"net")+amount(sale_accounts,"net")-amount(refund,"receipt__net")),
-        "net_tax":money(amount(cash,"tax")+amount(electronic,"tax")+amount(sale_accounts,"tax")-amount(refund,"receipt__tax")),
+        "cash_refunds":money(amount(refund,"amount")+amount(items,"snapshot__gross")),"cash_deposits":money(amount(deposits,"amount")),
+        "electronic_sales":money(amount(electronic,"gross")-amount(electronic,"cash_amount")),"account_sales":money(amount(sale_accounts,"gross")),"net_sales_excluding_tax":money(amount(cash,"net")+amount(electronic,"net")+amount(sale_accounts,"net")-amount(refund,"receipt__net")-amount(items,"snapshot__gross")+amount(items,"snapshot__tax")),
+        "net_tax":money(amount(cash,"tax")+amount(electronic,"tax")+amount(sale_accounts,"tax")-amount(refund,"receipt__tax")-amount(items,"snapshot__tax")),
         "ingredient_cost":money(amount(cash,"cogs")+amount(electronic,"cogs")+amount(account,"cogs")),
         "internal_consumption_cost":money(amount(account.filter(method__in=("house_use","complimentary")),"cogs")),
         "deposit_allocations":money(amount(allocations,"amount")),

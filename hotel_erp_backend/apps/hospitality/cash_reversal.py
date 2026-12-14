@@ -46,8 +46,9 @@ def lock_receipt(user,check):
         raise NotFound("Original cash receipt not found in your till.")
     return check,receipt,employee
 
-def require_original_till(check,receipt,employee):
-    if not enabled(check):
+def require_original_till(check,receipt,employee,*,item=False):
+    from .item_returns import enabled as item_enabled
+    if not (item_enabled(check) if item else enabled(check)):
         raise ValidationError("Full cash reversal is not enabled for this outlet.")
     if check.status!=POSCheck.STATUS_SETTLED or receipt.journal.status!="posted":
         raise ValidationError("The original settled receipt journal must be posted first.")
@@ -63,6 +64,9 @@ def require_original_till(check,receipt,employee):
 def request_reversal(user,check,reason):
     reason=text_note(reason)
     check,receipt,employee=lock_receipt(user,check)
+    from .models import POSItemReturn
+    if POSItemReturn.objects.filter(snapshot__receipt=receipt,status__in=("pending","approved","paid")).exists():
+        raise ValidationError("Item return exists; full refund would duplicate the original sale reversal.")
     prior=POSCashReversal.objects.filter(receipt=receipt).first()
     if prior:
         if prior.requested_by_id!=user.pk or prior.reason!=reason:
@@ -139,6 +143,8 @@ def record_payout(user,check,*,confirmed,note):
         return row,False
     if row.status!="approved" or not row.approved_by_id or row.approved_by_id==user.pk or row.amount!=receipt.gross:
         raise ValidationError("Independent approval for this exact receipt is required.")
+    from .models import POSItemReturn
+    if POSItemReturn.objects.filter(snapshot__receipt=receipt,status__in=("pending","approved","paid")).exists():raise ValidationError("Item return exists; full payout blocked.")
     session=require_original_till(check,receipt,employee)
     from apps.hospitality.till_reconciliation import till_summary
     if Decimal(till_summary(session)["expected_cash"])<row.amount:

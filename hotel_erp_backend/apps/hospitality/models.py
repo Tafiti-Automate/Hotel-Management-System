@@ -952,3 +952,40 @@ class POSElectronicReceipt(models.Model):
 
     def delete(self,*args,**kwargs):
         raise ValidationError('Electronic receipt cannot be deleted.')
+
+
+class POSCashLineSnapshot(models.Model):
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    receipt = models.ForeignKey('hospitality.POSCashReceipt',on_delete=models.PROTECT,related_name='line_snapshots')
+    line = models.OneToOneField('hospitality.POSOrderLine',on_delete=models.PROTECT)
+    name = models.CharField(max_length=180)
+    quantity = models.DecimalField(max_digits=14,decimal_places=4)
+    gross = models.DecimalField(max_digits=17,decimal_places=2)
+    tax = models.DecimalField(max_digits=17,decimal_places=2)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(quantity__gt=0,gross__gt=0,tax__gte=0,tax__lte=models.F('gross')),name='pos_cash_line_snapshot_valid')]
+    def save(self,*args,**kwargs):
+        if not self._state.adding:raise ValidationError('Original sale line evidence is immutable.')
+        return super().save(*args,**kwargs)
+    def delete(self,*args,**kwargs):
+        raise ValidationError('Original sale line evidence cannot be deleted.')
+
+
+class POSItemReturn(models.Model):
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    snapshot = models.ForeignKey('hospitality.POSCashLineSnapshot',on_delete=models.PROTECT,related_name='returns')
+    reference = models.CharField(max_length=50,unique=True)
+    disposition = models.CharField(max_length=20,choices=[('consumed','Consumed'),('damaged','Damaged / discarded'),('not_recovered','Not recovered')])
+    reason = models.CharField(max_length=250)
+    status = models.CharField(max_length=16,default='pending',choices=[('pending','Pending'),('approved','Approved'),('rejected','Rejected'),('paid','Paid')])
+    requested_by = models.ForeignKey('accounts.User',on_delete=models.PROTECT,related_name='+')
+    requested_at = models.DateTimeField(auto_now_add=True)
+    approved_by = models.ForeignKey('accounts.User',on_delete=models.PROTECT,related_name='+',null=True,blank=True)
+    decision_history = models.JSONField(default=list,blank=True)
+    journal = models.OneToOneField('finance.LedgerJournal',on_delete=models.PROTECT,null=True,blank=True)
+    cashflow = models.OneToOneField('finance.CashFlow',on_delete=models.PROTECT,null=True,blank=True)
+    paid_by = models.ForeignKey('accounts.User',on_delete=models.PROTECT,related_name='+',null=True,blank=True)
+    paid_at = models.DateTimeField(null=True,blank=True)
+    payout_note = models.CharField(max_length=250,blank=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['snapshot'],condition=models.Q(status__in=('pending','approved','paid')),name='pos_one_active_item_return'), models.CheckConstraint(condition=models.Q(status='paid',journal__isnull=False,cashflow__isnull=False,paid_by__isnull=False,paid_at__isnull=False,approved_by__isnull=False)|(~models.Q(status='paid')&models.Q(journal__isnull=True,cashflow__isnull=True,paid_by__isnull=True,paid_at__isnull=True)),name='pos_item_return_payout_valid')]

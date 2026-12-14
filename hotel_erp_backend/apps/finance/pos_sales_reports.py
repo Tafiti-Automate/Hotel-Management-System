@@ -77,6 +77,10 @@ def summary(check,draft):
     method="cash" if cash else charge.method if charge else ("mixed" if electronic.cash_amount else electronic.evidence.channel) if electronic else ""
     reversal=getattr(cash,"reversal",None) if cash else None
     refunded=reversal is not None and reversal.status=="paid"
+    from apps.hospitality.models import POSItemReturn
+    from django.db.models import Sum
+    item_rows=POSItemReturn.objects.filter(snapshot__receipt=cash,status="paid") if cash else POSItemReturn.objects.none()
+    item_refunded=item_rows.aggregate(total=Sum("snapshot__gross"))["total"] or ZERO
     total=settled.gross if settled else draft if check.status=="open" else None
     return {"id":str(check.pk),"order_date":check.created_at.isoformat(),
         "settle_date":settled.business_date.isoformat() if settled else None,
@@ -88,9 +92,9 @@ def summary(check,draft):
         "total":money(total),"total_basis":"recorded settlement" if settled else "current provisional order" if total is not None else "unavailable",
         "cash":money(cash.gross) if cash else money(electronic.cash_amount) if electronic and electronic.cash_amount else None,"card":money(electronic.gross-electronic.cash_amount) if electronic and electronic.evidence.channel=="card" else None,"phone":money(electronic.gross-electronic.cash_amount) if electronic and electronic.evidence.channel=="mobile_money" else None,"bank_transfer":money(electronic.gross-electronic.cash_amount) if electronic and electronic.evidence.channel=="bank_transfer" else None,
         **{key:money(charge.gross) if charge and method==key else None for key in METHODS},
-        "refund":money(reversal.amount) if refunded else None,
+        "refund":money((reversal.amount if refunded else ZERO)+item_refunded) if refunded or item_refunded else None,
         "refund_date":reversal.journal.business_date.isoformat() if refunded else None,
-        "refund_journal":reversal.journal.status if refunded else None,
+        "refund_journal":reversal.journal.status if refunded else ("pending posting" if item_rows.exclude(journal__status="posted").exists() else "posted") if item_refunded else None,
         "journal_status":settled.journal.status if settled else None,
         "settlement_method":method or None,
         "recognized_net_before_refunds":money(ZERO if method in ("house_use","complimentary") else settled.net) if settled and settled.journal.status=="posted" else None}

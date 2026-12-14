@@ -417,6 +417,8 @@ def close_cashier_session(user, session, closing_count, note):
             raise ValidationError({"status": "Session is already closed."})
         if locked.cashier_id != employee.pk:
             raise PermissionDenied("Only the owning cashier can close their till.")
+        from .models import POSItemReturn
+        if POSItemReturn.objects.filter(snapshot__receipt__session=locked,status__in=("pending","approved")).exists():raise ValidationError("Resolve pending item refunds before closing till.")
         if locked.cash_receipts.filter(reversal__status__in=("pending","approved")).exists():
             raise ValidationError("Resolve pending or approved cash reversals before closing the till.")
         from apps.hospitality.models import POSElectronicEvidence

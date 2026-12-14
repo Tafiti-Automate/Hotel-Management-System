@@ -49,6 +49,7 @@ def cashier_for_check(user, check):
 
 def receipt_payload(receipt):
     from apps.hospitality.cash_reversal import enabled, payload as reversal_payload
+    from apps.hospitality.item_returns import receipt_returns
     reversal=getattr(receipt,"reversal",None)
     return {
         "receipt_number": receipt.receipt_number, "check": str(receipt.pos_check_id),
@@ -61,6 +62,7 @@ def receipt_payload(receipt):
         "status": "refunded" if reversal and reversal.status=="paid" else "cash_recorded",
         "reversal_enabled": enabled(receipt.pos_check),
         "reversal": reversal_payload(reversal) if reversal else None,
+        **receipt_returns(receipt),
         "notice": "Internal cash receipt, not a fiscal tax invoice.",
     }
 
@@ -187,13 +189,15 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
         raise ValidationError("Finance must explicitly configure tax-inclusive pricing and every recipe tax rate.")
     rates = cfg["recipe_tax_rates"]
     tax = fee_tax
+    line_taxes={}
     demand = defaultdict(lambda: Decimal("0.0000"))
     for line in active:
         if line.recipe.outlet_id != check.outlet_id or line.line_total <= 0:
             raise ValidationError("Invalid order line.")
         if str(line.recipe_id) not in rates:
             raise ValidationError("A menu item has no approved tax rate.")
-        tax += inclusive_tax(line.line_total, rates[str(line.recipe_id)])
+        line_taxes[line.pk]=inclusive_tax(line.line_total, rates[str(line.recipe_id)])
+        tax += line_taxes[line.pk]
         try:
             expanded = expand_recipe_demand(line.recipe, line.quantity, require_published=True)
         except DjangoValidationError as exc:
@@ -320,6 +324,9 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
         receipt = POSCashReceipt.objects.create(pos_check=check, session=session, journal=journal, cashflow=flow,
             receipt_number=receipt_number, fingerprint=fingerprint, business_date=today,
             gross=gross, net=net, tax=tax, tendered=tendered, change=change, cogs=cogs)
+    if method=="cash":
+        from .models import POSCashLineSnapshot
+        POSCashLineSnapshot.objects.bulk_create([POSCashLineSnapshot(receipt=receipt,line=line,name=line.item_name_snapshot,quantity=line.quantity,gross=line.line_total,tax=line_taxes[line.pk]) for line in active])
     for item_id, qty in demand.items():
         bal = balances[item_id]
         consume_ordinary_sale_batches(batches[item_id], qty)

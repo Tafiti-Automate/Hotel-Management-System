@@ -836,6 +836,18 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
         response["Cache-Control"] = "no-store"
         return response
 
+    @action(detail=True, methods=("post",), url_path="request-item-return")
+    def request_item_return(self,request,pk=None):
+        from .item_returns import request_return,payload
+        row,created=request_return(request.user,self.get_object(),request.data.get('snapshot'),request.data.get('disposition'),request.data.get('reason'))
+        return Response(payload(row),status=201 if created else 200)
+
+    @action(detail=True, methods=("post",), url_path="record-item-refund")
+    def record_item_refund(self,request,pk=None):
+        from .item_returns import payout,payload
+        row,created=payout(request.user,self.get_object(),request.data.get('return_id'),request.data.get('confirmed'),request.data.get('note'))
+        return Response(payload(row),status=201 if created else 200)
+
     @action(detail=True, methods=("post",), url_path="request-cash-reversal")
     def request_cash_reversal(self,request,pk=None):
         row,created=request_reversal(request.user,self.get_object(),request.data.get("reason"))

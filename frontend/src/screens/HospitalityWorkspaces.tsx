@@ -178,7 +178,7 @@ type ProvisionalBill = {
   methods: {code: string; label: string; enabled: boolean}[];
 }
 
-type CashReceipt = {receipt_number:string; check:string; business_date:string; currency:string; gross:string; net:string; tax:string; tendered:string; change:string; journal_status:string; notice:string; status?:string; reversal_enabled?:boolean; reversal?:Row|null; pax?:number|null; footer_note?:string}
+type CashReceipt = {receipt_number:string; check:string; business_date:string; currency:string; gross:string; net:string; tax:string; tendered:string; change:string; journal_status:string; notice:string; status?:string; reversal_enabled?:boolean; reversal?:Row|null; item_returns_enabled?:boolean; returnable_lines?:Row[]; item_returns?:Row[]; pax?:number|null; footer_note?:string}
 type TillSummary = {session:string; status:string; opening_float:string; cash_sales:string; cash_refunds?:string; cash_deposits?:string; expected_cash:string; counted_cash:string|null; variance:string|null; receipt_count:number; notice:string}
 
 function printCashReceipt(receipt: CashReceipt,profile?:PrinterProfile) {
@@ -726,6 +726,19 @@ export function BarPosWorkspace() {
     }catch(e){setBillError(errorMessage(e))}
     finally{setBillBusy(false)}
   }
+  const itemReturnAction=async(action:'request-item-return'|'record-item-refund',row:Row,disposition?:string)=>{
+    if(!receipt||receipt.check!==selectedCheck||billBusy||saving)return
+    const payout=action==='record-item-refund'
+    const note=window.prompt(payout?'Record physical payout evidence (12+ characters). Do not pay twice.':'Reason for returning the entire original line (12+ characters)')
+    if(!note||note.trim().length<12)return
+    if(payout&&!window.confirm('Confirm physical cash of UGX '+val(row.amount)+' was returned. Do not pay twice.'))return
+    setBillBusy(true);setBillError('')
+    try{
+      await runBackendAction('hospitality-pos-checks',selectedCheck,action,payout?{return_id:val(row.id),confirmed:true,note:note.trim()}:{snapshot:val(row.id),disposition,reason:note.trim()})
+      setReceipt(await readBackendPayload('hospitality-pos-checks/'+encodeURIComponent(selectedCheck)+'/cash-receipt') as unknown as CashReceipt)
+      setTillSummary(null);setSuccess(payout?'Item refund recorded; original stock consumption retained.':'Item return submitted for independent approval.')
+    }catch(e){setBillError(errorMessage(e))}finally{setBillBusy(false)}
+  }
   const retrieveReceipt = async () => {
     if (!selectedCheck) return
     setBillBusy(true);setBillError('')
@@ -975,7 +988,9 @@ export function BarPosWorkspace() {
           <h3>Recorded cash receipt</h3><p>{receipt.receipt_number}</p><p>Total: UGX {receipt.gross} · Change: UGX {receipt.change}</p><p>Finance journal: {receipt.journal_status}</p>
           <button type="button" className="hs-button" onClick={()=>{try{printCashReceipt(receipt,documentOptions.printers?.receipt)}catch(e){setBillError(errorMessage(e))}}}>Print internal cash receipt</button>
           {receipt.reversal&&<div><h4>Returns / Reversed Sale</h4><p>{val(receipt.reversal.reference)} · {val(receipt.reversal.status)} · UGX {val(receipt.reversal.amount)}</p><Notice message={val(receipt.reversal.notice)} kind="info"/>{receipt.reversal.status==='approved'&&receipt.reversal_enabled&&<button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void cashReversalAction('record-cash-refund')}>Record approved physical refund</button>}</div>}
-          {!receipt.reversal&&receipt.reversal_enabled&&receipt.journal_status==='posted'&&<button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void cashReversalAction('request-cash-reversal')}>Returns / Reversed Sale — request full refund</button>}
+          {!receipt.reversal&&!receipt.item_returns?.some(r=>['pending','approved','paid'].includes(val(r.status)))&&receipt.reversal_enabled&&receipt.journal_status==='posted'&&<button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void cashReversalAction('request-cash-reversal')}>Returns / Reversed Sale — request full refund</button>}
+          {receipt.item_returns_enabled&&receipt.journal_status==='posted'&&<div><h4>Item-level returns</h4><p>Entire original line only. Consumed, damaged or unrecovered items never re-enter stock.</p>{receipt.returnable_lines?.map(row=><div key={val(row.id)}><p>{val(row.name)} × {val(row.quantity)} · UGX {val(row.gross)}</p><div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{(['consumed','damaged','not_recovered'] as const).map(disposition=><button className="hs-button" key={disposition} disabled={billBusy||saving} onClick={()=>void itemReturnAction('request-item-return',row,disposition)}>Return — {disposition.replace('_',' ')}</button>)}</div></div>)}</div>}
+          {receipt.item_returns?.map(row=><div key={val(row.id)}><p>{val(row.item)} · {val(row.quantity)} · UGX {val(row.amount)} · {val(row.status)} · {val(row.disposition)}</p>{row.status==='approved'&&receipt.item_returns_enabled&&<button className="hs-button" disabled={billBusy||saving} onClick={()=>void itemReturnAction('record-item-refund',row)}>Record approved item refund</button>}</div>)}
           <Notice message={receipt.notice} kind="info"/>
         </div>}
 

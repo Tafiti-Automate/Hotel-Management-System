@@ -27,6 +27,7 @@ const sections = [
   ['electronic_evidence', 'POS Electronic Payment Evidence'],
   ['pos_authorizations', 'POS Settlement Authorizations'],
   ['cash_reversals','POS Returns / Reversed Sale'],
+  ['item_returns','Item Return Approval'],
   ['deposits','Reservation Deposits'],
   ['day_close','Close Day / Cashier Handover'],
   ['fixed_assets', 'Fixed Assets Depreciation Schedule'],
@@ -38,7 +39,7 @@ const reportGroups = [
   ['Financial statements', ['profit_and_loss','balance_sheet','cash_flow_indirect','cash_flow']],
   ['Hotel performance', ['hotel_profitability','hotel_department_profitability','hotel_budgets','room_statistics']],
   ['General ledger', ['trial_balance','accounts','journals','reconciliations']],
-  ['Revenue & settlement', ['pos_summary','pos_sales','pos_detailed','pos_kot','electronic_evidence','pos_authorizations','cash_reversals','deposits','day_close']],
+  ['Revenue & settlement', ['pos_summary','pos_sales','pos_detailed','pos_kot','electronic_evidence','pos_authorizations','cash_reversals','item_returns','deposits','day_close']],
   ['Fixed assets', ['fixed_assets','asset_register','asset_reconciliation','asset_receipt_evidence']],
 ] as const
 const assetCategories = [["land","Land & Lease","0"],["building","Buildings","4"],["computers","Computers","20"],["furniture","Furniture","20"],["gym","Gym Equipment","5"],["vehicles","Vehicles","20"],["others","Others","20"],["generators","Generators","10"],["laundry","Laundry Equipment","10"],["kitchen","Kitchen Appliances","10"],["refrigeration","Refrigeration & ACs","10"],["machinery","Machinery","10"],["telephone","Telephones & Mobile Sets","10"],["playground","Playground Equipment","10"],["office","Office Equipment","10"]] as const
@@ -142,6 +143,8 @@ export default function FinancialReports() {
         setData({day_close:await readBackendRecords(root+'/day-close')})
       } else if(section==='deposits') {
         setData({deposits:await readBackendRecords(root+'/deposits')})
+      } else if(section==='item_returns') {
+        setData({item_returns:await readBackendRecords(root+'/item-returns')})
       } else if(section==='cash_reversals') {
         setData({cash_reversals:await readBackendRecords(root+'/cash-reversals')})
       } else if (section === 'pos_authorizations') {
@@ -253,6 +256,7 @@ export default function FinancialReports() {
       if(!window.confirm('Prepare this noncash allocation? No new payment will be collected.'))return
       await runBackendAction(root+'/deposits',String(r.id),'allocate',{charge:String(target.id),amount,note:note.trim(),request_id:crypto.randomUUID()})
     })}>Allocate deposit</button></div>)}</div>}
+    {section==='item_returns'&&role==='general manager'&&<div className="fr-action-form"><h2>Independent item refund review</h2><p>Verify original line, physical disposition and tax evidence. No stock recovery or cash transfer occurs at approval.</p>{rows.filter(r=>r.status==='pending'||r.status==='approved').map(r=><div key={String(r.id)}>{cell(r.receipt)} · {cell(r.item)} × {cell(r.quantity)} · UGX {cell(r.amount)} · {cell(r.disposition)} · {cell(r.reason)} {(['approve','reject'] as const).filter(action=>action==='reject'||r.status==='pending').map(decision=><button type="button" key={decision} disabled={busy} onClick={()=>{const note=window.prompt('Record independent review evidence (12+ characters)');if(note&&note.trim().length>=12)void mutate(()=>runBackendAction(root+'/item-returns',String(r.id),'review',{decision,note:note.trim()}))}}>{decision==='approve'?'Approve item refund':'Reject / revoke'}</button>)}</div>)}</div>}
     {section==='cash_reversals'&&role==='general manager'&&<div className="fr-action-form"><h2>Independent cash refund review</h2><p>Review original receipt, guest evidence and approved tax policy. Approval does not transfer funds; cashier records the physical payout.</p>{rows.filter(r=>r.status==='pending'||r.status==='approved').map(r=><div key={String(r.id)}>{cell(r.receipt)} · UGX {cell(r.amount)} {(['approve','reject'] as const).filter(action=>action==='reject'||r.status==='pending').map(decision=><button type="button" key={decision} disabled={busy} onClick={()=>{const note=window.prompt('Record supporting evidence or rejection reason (12+ characters)');if(note&&note.trim().length>=12)void mutate(()=>runBackendAction(root+'/cash-reversals',String(r.id),'review',{decision,note:note.trim()}))}}>{decision==='approve'?'Approve refund':'Reject / revoke'}</button>)}</div>)}</div>}
     {section==='pos_authorizations' && role==='financial manager' && <form className="fr-action-form" onSubmit={e=>{e.preventDefault();void mutate(()=>createBackendRecord(root+'/pos-authorizations',{...authorization,customer_id:authorization.customer_id||null,funding_journal_id:authorization.funding_journal_id||null}))}}>
       <h2>Prepare settlement authorization</h2>

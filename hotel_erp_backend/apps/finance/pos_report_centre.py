@@ -55,7 +55,7 @@ add('bill-transfers','POS Bill Transfers','Payments & settlement',cols('date:Rec
 add('discounts','POS Discounts','Exceptions & audit',cols('date:Recorded at','outlet:Outlet','check:Check','item:Item','discount:Current line discount UGX:money','status:Check status'),'Current recorded non-void line discounts by order-line creation date. Includes provisional checks, not a posted-ledger discount total.')
 add('cancelled','Cancelled Orders and Items','Exceptions & audit',cols('date:Cancelled at','outlet:Outlet','check:Check','item:Item / bill','actor:Employee','reason:Reason'),'Recorded line voids and bill cancellation events; separate audit events may refer to the same bill.')
 add('returns','Returned Items / Cash Refund Evidence','Exceptions & audit',cols('date:Request date','payout:Payout date','outlet:Outlet','check:Check','reference:Refund reference','amount:Refund UGX:money','status:Status','reason:Reason'),'Full native cash refund requests by request date; not item-level returns or restocked goods.')
-add('refund-payouts','POS Cash Refund Payouts','Payments & settlement',cols('date:Refund business date','outlet:Outlet','check:Original check','reference:Refund reference','amount:Refund UGX:money','tax:Refund tax UGX:money','net:Refund net UGX:money'),'Paid native cash refunds with posted GL only, grouped by refund journal business date; not item-level returns.')
+add('refund-payouts','POS Cash Refund Payouts','Payments & settlement',cols('date:Refund business date','outlet:Outlet','check:Original check','reference:Refund reference','amount:Refund UGX:money','tax:Refund tax UGX:money','net:Refund net UGX:money'),'Paid native cash refunds with posted GL only, grouped by refund journal business date, including original-line refunds.')
 add('close-day','POS Close Day Report','Payments & settlement',cols('date:Business date','outlet:Outlet','closed:Closed at','cash:Cash sales UGX:money','electronic:Electronic sales UGX:money','refunds:Cash refunds UGX:money','account:Account sales UGX:money','variance:Cash variance UGX:money','note:Sign-off'),'Immutable saved close-day snapshots only. Not a hotel night audit.')
 add('till-custody','Cashier Session Reconciliation','Payments & settlement',cols('outlet:Outlet','cashier:Cashier','opened:Opened at','status:Status','opening:Opening float UGX:money','sales:Cash sales UGX:money','refunds:Refunds UGX:money','expected:Expected cash UGX:money','counted:Counted cash UGX:money','variance:Variance UGX:money'),'Sessions opened within the selected dates; not a daily sales report.')
 add('menus','POS Menus / Item Report','Menu & cost control',cols('outlet:Outlet','code:Code','name:Menu item','category:Category','price:Selling price UGX:money','status:Recipe status','hidden:Hidden'),'Current catalogue; date filters do not apply.',current=True)
@@ -71,9 +71,7 @@ add('member-debtors','Membership Debtors','Membership',cols('member:Member','pla
 add('delivery-client','Delivery Client','Delivery operations',cols('name:Client','phone:Phone','address:Address','created:Registered at'),'Current property delivery clients; dates and outlet do not apply.',current=True)
 add('delivery-sales','Delivery Sales','Delivery operations',cols('date:Settlement date','outlet:Outlet','check:Check','client:Client','status:Delivery status','method:Method','gross:Gross UGX:money','tax:Tax UGX:money','net:Net UGX:money'),'Delivered orders with native posted POS settlement; before refunds; not additional revenue.')
 add('member-transactions','Membership Client Transactions','Membership',SALE,'Posted native POS settlements linked to a member, including internal-use charges if recorded. Not subscription payments or a complete member account statement.')
-for key,title,group,notice in [
-    ('item-returns','Item-level Returns','Exceptions & audit','Requires item-level refund and stock disposition workflow.')]:
-    blocked(key,title,group,notice)
+add('item-returns','Item-level Returns','Exceptions & audit',cols('date:Request date','outlet:Outlet','check:Check','reference:Return reference','item:Menu item','quantity:Quantity:quantity','amount:Refund UGX:money','status:Status','disposition:Disposition','journal:Journal status'),'Whole original cash-sale lines; no stock recovery. Request date filter; actual payouts separately reported.')
 
 def bounded(query):
     rows=list(query[:LIMIT+1])
@@ -165,9 +163,17 @@ def build_rows(report,branch,dates,outlet):
     if report=='discounts':
         q=POSOrderLine.objects.filter(pos_check__in=checks,created_at__date__range=dates,discount_amount__gt=0,voided_at__isnull=True).select_related('pos_check__outlet').order_by('-created_at','pk')
         return [dict(date=r.created_at.isoformat(),outlet=r.pos_check.outlet.name,check=r.pos_check.reference,item=r.item_name_snapshot,discount=r.discount_amount,status=r.pos_check.status) for r in bounded(q)]
+    from apps.hospitality.models import POSItemReturn
+    if report=='item-returns':
+        q=POSItemReturn.objects.filter(snapshot__receipt__pos_check__in=checks,requested_at__date__range=dates).select_related('snapshot__receipt__pos_check__outlet','journal').order_by('-requested_at','pk')
+        return [dict(date=r.requested_at.isoformat(),outlet=r.snapshot.receipt.pos_check.outlet.name,check=r.snapshot.receipt.pos_check.reference,reference=r.reference,item=r.snapshot.name,quantity=r.snapshot.quantity,amount=r.snapshot.gross,status=r.status,disposition=r.disposition,journal=r.journal.status if r.journal_id else '') for r in bounded(q)]
     if report=='refund-payouts':
         q=POSCashReversal.objects.filter(receipt__pos_check__in=checks,status='paid',journal__status='posted',journal__branch_id=branch,journal__business_date__range=dates).select_related('receipt__pos_check__outlet','journal').order_by('journal__business_date','pk')
-        return [dict(date=r.journal.business_date.isoformat(),outlet=r.receipt.pos_check.outlet.name,check=r.receipt.pos_check.reference,reference=r.reference,amount=r.amount,tax=r.receipt.tax,net=r.receipt.net) for r in bounded(q)]
+        rows=[dict(date=r.journal.business_date.isoformat(),outlet=r.receipt.pos_check.outlet.name,check=r.receipt.pos_check.reference,reference=r.reference,amount=r.amount,tax=r.receipt.tax,net=r.receipt.net) for r in bounded(q)]
+        q=POSItemReturn.objects.filter(snapshot__receipt__pos_check__in=checks,status='paid',journal__status='posted',journal__branch_id=branch,journal__business_date__range=dates).select_related('snapshot__receipt__pos_check__outlet','journal').order_by('journal__business_date','pk')
+        rows.extend(dict(date=r.journal.business_date.isoformat(),outlet=r.snapshot.receipt.pos_check.outlet.name,check=r.snapshot.receipt.pos_check.reference,reference=r.reference,amount=r.snapshot.gross,tax=r.snapshot.tax,net=r.snapshot.gross-r.snapshot.tax) for r in bounded(q))
+        if len(rows)>LIMIT:raise ValidationError('More than 5,000 refund payouts match. Narrow the filters.')
+        return rows
     if report=='returns':
         q=POSCashReversal.objects.filter(receipt__pos_check__in=checks,requested_at__date__range=dates).select_related('receipt__pos_check__outlet').order_by('-requested_at','pk')
         return [dict(date=r.requested_at.isoformat(),payout=r.paid_at.isoformat() if r.paid_at else '',outlet=r.receipt.pos_check.outlet.name,check=r.receipt.pos_check.reference,reference=r.reference,amount=r.amount,status=r.status,reason=r.reason) for r in bounded(q)]

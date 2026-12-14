@@ -62,11 +62,13 @@ def report(branch,day):
     cash=POSCashReceipt.objects.filter(pos_check__branch_id=branch,business_date=day)
     pos=POSAccountCharge.objects.filter(pos_check__branch_id=branch,business_date=day)
     sales=pos.exclude(method__in=('house_use','complimentary'))
+    from .models import POSItemReturn
+    items=POSItemReturn.objects.filter(snapshot__receipt__pos_check__branch_id=branch,status='paid',journal__business_date=day)
     refunds=POSCashReversal.objects.filter(receipt__pos_check__branch_id=branch,status='paid',journal__business_date=day)
     deposits=ReservationDeposit.objects.filter(session__branch_id=branch,business_date=day)
     allocations=ReservationDepositAllocation.objects.filter(deposit__session__branch_id=branch,journal__business_date=day)
     settlements=FolioSettlement.objects.filter(branch_id=branch,journal__business_date=day)
-    for label,q in [('room nights',nights),('cash receipts',cash),('electronic receipts',electronic),('account charges',pos),('refunds',refunds),('deposits',deposits),('deposit applications',allocations),('folio settlements',settlements)]:
+    for label,q in [('room nights',nights),('cash receipts',cash),('electronic receipts',electronic),('account charges',pos),('refunds',refunds),('item refunds',items),('deposits',deposits),('deposit applications',allocations),('folio settlements',settlements)]:
         block(q.exclude(journal__branch_id=branch,journal__business_date=day,journal__status='posted').count(),label+' lacking matching posted daily journal')
     imports=POSImportBatch.objects.filter(outlet__branch_id=branch,business_date=day)
     block(imports.count(),'external POS import batches require separate reconciliation (unsupported by native audit)')
@@ -74,11 +76,12 @@ def report(branch,day):
     block(checks.filter(status='open').count(),'unresolved POS checks opened by cutoff')
     block(checks.filter(Q(cash_receipt__business_date__gt=day)|Q(account_charge__business_date__gt=day)|Q(electronic_receipt__business_date__gt=day)).count(),'checks settled after cutoff; resolve cross-date activity')
     block(POSElectronicEvidence.objects.filter(pos_check__in=checks,status__in=('pending','matched')).count(),'unresolved electronic payment evidence')
+    block(POSItemReturn.objects.filter(snapshot__receipt__pos_check__in=checks,status__in=('pending','approved')).count(),'pending item refunds')
     block(POSCashReversal.objects.filter(receipt__pos_check__in=checks,status__in=('pending','approved')).count(),'pending cash refund requests')
     tills=CashierSession.objects.filter(branch_id=branch,opened_at__date__lte=day)
     block(tills.filter(Q(status='open')|Q(closed_at__date__gt=day)).count(),'till sessions not closed by cutoff')
     outlet_ids=set()
-    for q,field in [(cash,'pos_check__outlet_id'),(electronic,'pos_check__outlet_id'),(pos,'pos_check__outlet_id'),(refunds,'receipt__pos_check__outlet_id'),(deposits,'session__outlet_id'),(tills.filter(opened_at__date=day),'outlet_id'),(checks.filter(created_at__date=day),'outlet_id')]:
+    for q,field in [(cash,'pos_check__outlet_id'),(electronic,'pos_check__outlet_id'),(pos,'pos_check__outlet_id'),(refunds,'receipt__pos_check__outlet_id'),(items,'snapshot__receipt__pos_check__outlet_id'),(deposits,'session__outlet_id'),(tills.filter(opened_at__date=day),'outlet_id'),(checks.filter(created_at__date=day),'outlet_id')]:
         outlet_ids.update(q.values_list(field,flat=True))
     closures=POSDayClosure.objects.filter(outlet__branch_id=branch,business_date=day).select_related('outlet').order_by('outlet_id')
     outlet_rows=[]
@@ -86,7 +89,7 @@ def report(branch,day):
     for c in closures:
         closed_ids.add(c.outlet_id)
         s=c.snapshot
-        if Decimal(s.get('electronic_sales','0'))!=(amount(electronic.filter(pos_check__outlet_id=c.outlet_id),'gross')-amount(electronic.filter(pos_check__outlet_id=c.outlet_id),'cash_amount')) or Decimal(s.get('cash_sales','0'))!=(amount(cash.filter(pos_check__outlet_id=c.outlet_id),'gross')+amount(electronic.filter(pos_check__outlet_id=c.outlet_id),'cash_amount')) or Decimal(s.get('account_sales','0'))!=amount(sales.filter(pos_check__outlet_id=c.outlet_id),'gross') or Decimal(s.get('cash_refunds','0'))!=amount(refunds.filter(receipt__pos_check__outlet_id=c.outlet_id),'amount') or Decimal(s.get('cash_deposits','0'))!=amount(deposits.filter(session__outlet_id=c.outlet_id),'amount'):
+        if Decimal(s.get('electronic_sales','0'))!=(amount(electronic.filter(pos_check__outlet_id=c.outlet_id),'gross')-amount(electronic.filter(pos_check__outlet_id=c.outlet_id),'cash_amount')) or Decimal(s.get('cash_sales','0'))!=(amount(cash.filter(pos_check__outlet_id=c.outlet_id),'gross')+amount(electronic.filter(pos_check__outlet_id=c.outlet_id),'cash_amount')) or Decimal(s.get('account_sales','0'))!=amount(sales.filter(pos_check__outlet_id=c.outlet_id),'gross') or Decimal(s.get('cash_refunds','0'))!=(amount(refunds.filter(receipt__pos_check__outlet_id=c.outlet_id),'amount')+amount(items.filter(snapshot__receipt__pos_check__outlet_id=c.outlet_id),'snapshot__gross')) or Decimal(s.get('cash_deposits','0'))!=amount(deposits.filter(session__outlet_id=c.outlet_id),'amount'):
             blockers.append('Outlet closure totals differ from native source records: '+c.outlet.name)
         outlet_rows.append(dict(outlet=c.outlet.name,status='closed',id=str(c.pk),fingerprint=s.get('fingerprint',''),cash=s.get('cash_sales','0.00'),variance=s.get('cash_variance','0.00')))
     for outlet in StoreLocation.objects.filter(pk__in=outlet_ids-closed_ids).order_by('pk'):
@@ -125,16 +128,16 @@ def report(branch,day):
     guest_advances=amount(posted_deposits,'amount')-guest_apps
     if guest_ar<0 or guest_advances<0:blockers.append('Negative guest receivable or unapplied advance balance requires reconciliation.')
     net_room=amount(nights,'net')
-    net_pos=amount(cash,'net')+amount(electronic,'net')+amount(sales,'net')-amount(refunds,'receipt__net')
+    net_pos=amount(cash,'net')+amount(electronic,'net')+amount(sales,'net')-amount(refunds,'receipt__net')-amount(items,'snapshot__gross')+amount(items,'snapshot__tax')
     # Include daily GL content and earlier journal status identifiers to catch
     # changes between preparation and approval, even when totals are unchanged.
     journal_state=[[str(pk),status,date.isoformat()] for pk,status,date in journals.order_by('pk').values_list('pk','status','business_date')]
     line_state=[[str(pk),str(a),money(d),money(c)] for pk,a,d,c in lines.order_by('pk').values_list('pk','account_id','debit','credit')]
     data=dict(business_date=day.isoformat(),next_audit_date=next_date(branch).isoformat(),status='open',blockers=blockers,can_submit=not blockers,
         accommodation_gross=money(amount(nights,'gross')),accommodation_net=money(net_room),pos_net=money(net_pos),
-        pos_cash_sales=money(amount(cash,'gross')+amount(electronic,'cash_amount')),pos_electronic_sales=money(amount(electronic,'gross')-amount(electronic,'cash_amount')),pos_account_sales=money(amount(sales,'gross')),pos_refunds=money(amount(refunds,'amount')),
+        pos_cash_sales=money(amount(cash,'gross')+amount(electronic,'cash_amount')),pos_electronic_sales=money(amount(electronic,'gross')-amount(electronic,'cash_amount')),pos_account_sales=money(amount(sales,'gross')),pos_refunds=money(amount(refunds,'amount')+amount(items,'snapshot__gross')),
         room_charge_subset=money(amount(pos.filter(method='room_charge'),'gross')),
-        output_tax=money(amount(nights,'tax')+amount(cash,'tax')+amount(electronic,'tax')+amount(sales,'tax')-amount(refunds,'receipt__tax')),
+        output_tax=money(amount(nights,'tax')+amount(cash,'tax')+amount(electronic,'tax')+amount(sales,'tax')-amount(refunds,'receipt__tax')-amount(items,'snapshot__tax')),
         deposits_received=money(amount(deposits,'amount')),deposit_applications=money(amount(allocations,'amount')+amount(settlements.filter(deposit__isnull=False),'amount')),
         bank_folio_receipts=money(amount(settlements.filter(deposit__isnull=True),'amount')),
         guest_receivables_at_cutoff=money(guest_ar),guest_advances_at_cutoff=money(guest_advances),

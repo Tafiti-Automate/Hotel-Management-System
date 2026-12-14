@@ -8,6 +8,8 @@ def till_summary(session):
     mixed=session.electronic_receipts.aggregate(total=Sum("cash_amount"))["total"] or Decimal("0.00")
     received = (amounts["gross"] or Decimal("0.00"))+mixed
     refunded=session.cash_receipts.filter(reversal__status="paid").aggregate(total=Sum("reversal__amount"))["total"] or Decimal("0.00")
+    from .models import POSItemReturn
+    refunded+=POSItemReturn.objects.filter(snapshot__receipt__session=session,status="paid").aggregate(total=Sum("snapshot__gross"))["total"] or Decimal("0.00")
     deposits=session.reservation_deposits.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
     expected = session.opening_float + received - refunded + deposits
     counted = session.closing_count
