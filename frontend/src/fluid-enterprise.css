@@ -65,3 +65,11 @@
 .application-root.screen-app .axis-audit-query{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 }
 @media print{.axis-virtual-scroll{max-height:none!important;overflow:visible!important}}
+
+@media screen {
+.application-root.screen-app .axis-pos-pending{border:1px dashed var(--border-2);background:var(--surface-2);opacity:.9}
+.application-root.screen-app .axis-pos-key{font-family:var(--font-mono);font-size:11px;color:var(--text-muted);margin-left:6px}
+.application-root.screen-app .hs-selling-product:not(:disabled){transition:background-color 100ms ease,border-color 100ms ease}
+.application-root.screen-app .hs-selling-product:not(:disabled):active{background:var(--accent-soft)!important;border-color:var(--accent)!important}
+@media(prefers-reduced-motion:reduce){.application-root.screen-app .hs-selling-product{transition:none!important}}
+}
