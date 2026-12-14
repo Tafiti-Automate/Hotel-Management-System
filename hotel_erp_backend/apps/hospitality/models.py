@@ -389,7 +389,7 @@ class KitchenOrderTicketLine(BaseModel):
 
 
 class GuestFolio(BaseModel):
-    """Unique accommodation folio container; postings remain disabled."""
+    """Unique accommodation folio for guest room and POS charges."""
     branch = models.ForeignKey("departments.Branch", on_delete=models.PROTECT, related_name="guest_folios")
     reservation = models.OneToOneField(Reservation, on_delete=models.PROTECT, related_name="folio")
     opened_by = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="opened_guest_folios")
@@ -817,3 +817,45 @@ class DeliveryOrder(models.Model):
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(status__in=['pending','dispatched','delivered','cancelled']),name='delivery_order_valid_status')]
 
+
+
+class RoomRatePlan(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    room_type = models.ForeignKey('hospitality.RoomType', on_delete=models.PROTECT)
+    name = models.CharField(max_length=100)
+    gross = models.DecimalField(max_digits=15, decimal_places=2)
+    tax_rate = models.DecimalField(max_digits=5, decimal_places=2)
+    valid_from = models.DateField()
+    valid_to = models.DateField()
+    active = models.BooleanField(default=True)
+    created_by = models.ForeignKey('employees.Employee', on_delete=models.PROTECT, related_name='room_rates_created')
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(gross__gt=0,tax_rate__gte=0,tax_rate__lte=100,valid_to__gte=models.F('valid_from')),name='pms_rate_valid')]
+
+
+class StayRateAgreement(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    reservation = models.OneToOneField('hospitality.Reservation', on_delete=models.PROTECT, related_name='rate_agreement')
+    plan = models.ForeignKey('hospitality.RoomRatePlan', on_delete=models.PROTECT)
+    plan_name = models.CharField(max_length=100)
+    gross = models.DecimalField(max_digits=15, decimal_places=2)
+    tax_rate = models.DecimalField(max_digits=5, decimal_places=2)
+    evidence = models.CharField(max_length=250)
+    agreed_by = models.ForeignKey('employees.Employee', on_delete=models.PROTECT, related_name='stay_rates_agreed')
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(gross__gt=0,tax_rate__gte=0,tax_rate__lte=100),name='pms_agreement_valid')]
+
+
+class AccommodationNight(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    folio = models.ForeignKey('hospitality.GuestFolio', on_delete=models.PROTECT, related_name='accommodation_nights')
+    agreement = models.ForeignKey('hospitality.StayRateAgreement', on_delete=models.PROTECT)
+    night = models.DateField()
+    gross = models.DecimalField(max_digits=15, decimal_places=2)
+    net = models.DecimalField(max_digits=15, decimal_places=2)
+    tax = models.DecimalField(max_digits=15, decimal_places=2)
+    journal = models.OneToOneField('finance.LedgerJournal', on_delete=models.PROTECT, related_name='accommodation_night')
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['folio','night'],name='pms_one_charge_per_night'), models.CheckConstraint(condition=models.Q(gross__gt=0,net__gte=0,tax__gte=0,gross=models.F('net')+models.F('tax')),name='pms_night_balanced')]

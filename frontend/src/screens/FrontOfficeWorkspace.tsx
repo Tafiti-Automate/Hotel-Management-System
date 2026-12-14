@@ -42,7 +42,7 @@ const limitations: Record<string, string> = {
   'front-office-departures': 'Guest check-out is blocked until folio posting, payment settlement and balance validation are supported by Django.',
   'front-office-housekeeping': 'Room condition changes require an audit reason. The system will not change guest occupancy through this screen.',
   'front-office-assignments': 'Room moves are checked under a property lock, then recorded in the immutable audit trail. New bookings still begin at Reservations Desk.',
-  'front-office-folios': 'Folio creation is available after check-in. Accommodation charges, payment postings and settlements are not yet operational.',
+  'front-office-folios': 'Folio creation is available after check-in. Use Accommodation Billing for contracted rates, nightly charge preparation and posted balances. Guest payments and checkout remain restricted.',
   'front-office-cashier': 'Cashier custody and financial reconciliation are not interchangeable. This screen does not calculate a tender variance or post receipts.',
   'front-office-night-audit': 'Night audit closing is not enabled; this is a live exception register, not a certified financial closing.',
   'front-office-config': 'Room types and room master data are managed under Room Management. Other configuration requires authorized backend settings.',

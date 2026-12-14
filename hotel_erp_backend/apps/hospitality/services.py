@@ -47,6 +47,10 @@ def save_reservation(payload, user, instance=None):
                 raise ValidationError({"status": "Only reserved bookings can be edited."})
         else:
             locked = Reservation(branch=branch)
+        if instance and hasattr(locked, 'rate_agreement'):
+            for field in ('customer','room','arrival_date','departure_date'):
+                if field in payload and getattr(locked,field)!=payload[field]:
+                    raise ValidationError("A confirmed rate agreement exists. Finance must resolve the agreement before changing the contracted stay.")
         for field, value in payload.items():
             setattr(locked, field, value)
         locked.status = Reservation.STATUS_RESERVED
