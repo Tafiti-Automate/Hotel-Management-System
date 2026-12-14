@@ -85,8 +85,8 @@ class InvoiceInput(serializers.Serializer):
     start=serializers.DateField()
     due=serializers.DateField()
     business_date=serializers.DateField()
-    receivable=serializers.CharField(max_length=50)
-    deferred=serializers.CharField(max_length=50)
+    receivable=serializers.CharField(max_length=50,required=False,allow_blank=True,default='')
+    deferred=serializers.CharField(max_length=50,required=False,allow_blank=True,default='')
     evidence=serializers.CharField(min_length=12,max_length=500)
 class ReceiptInput(serializers.Serializer):
     invoice=serializers.UUIDField()
@@ -94,7 +94,7 @@ class ReceiptInput(serializers.Serializer):
     amount=serializers.DecimalField(max_digits=15,decimal_places=2,min_value=Decimal('.01'))
     method=serializers.ChoiceField(choices=('bank','mobile_money','card'))
     business_date=serializers.DateField()
-    account=serializers.CharField(max_length=50)
+    account=serializers.CharField(max_length=50,required=False,allow_blank=True,default='')
     evidence=serializers.CharField(min_length=12,max_length=500)
     verified=serializers.BooleanField()
 class DeliveryClientInput(serializers.Serializer):
@@ -171,8 +171,9 @@ class MembershipCentre(APIView):
                 end=v['start']+timedelta(days=plan.duration_days-1)
                 if v['due']<v['business_date'] or v['business_date']>end:raise ValidationError('Verify invoice, coverage and due dates.')
                 if MembershipInvoice.objects.filter(member=member,start__lte=end,end__gte=v['start']).exists():raise ValidationError('Existing membership invoice overlaps this coverage period.')
-                ar=finance_account(branch,v['receivable'],'asset')
-                deferred=finance_account(branch,v['deferred'],'liability')
+                from apps.finance.operational_mapping import resolved_account
+                ar=finance_account(branch,resolved_account(branch,'membership_invoice','receivable',v['receivable']),'asset')
+                deferred=finance_account(branch,resolved_account(branch,'membership_invoice','deferred',v['deferred']),'liability')
                 key=uuid.uuid4()
                 j=create_journal(request.user,branch,'member-invoice:'+str(key),v['business_date'],f'Member {member.membership_number}; {plan.name}; {v["start"]} to {end}; '+v['evidence'],[(ar.code,plan.fee,ZERO),(deferred.code,ZERO,plan.fee)])
                 row=MembershipInvoice.objects.create(id=key,member=member,plan=plan,plan_name=plan.name,amount=plan.fee,start=v['start'],end=end,due=v['due'],receivable=ar,deferred=deferred,journal=j)
@@ -184,7 +185,8 @@ class MembershipCentre(APIView):
                 if amount(invoice.receipts.all())+v['amount']>invoice.amount:raise ValidationError('Payment exceeds unallocated balance, including pending receipts.')
                 reference=v['reference'].strip().upper()
                 if MembershipReceipt.objects.filter(branch_id=branch,reference=reference).exists():raise ValidationError('Payment reference already used.')
-                bank=finance_account(branch,v['account'],'asset',cash=True)
+                from apps.finance.operational_mapping import resolved_account
+                bank=finance_account(branch,resolved_account(branch,'membership_'+v['method'],'cash',v['account']),'asset',cash=True)
                 key=uuid.uuid4()
                 j=create_journal(request.user,branch,'member-receipt:'+str(key),v['business_date'],f'Verified {v["method"]} receipt {reference}; member {invoice.member.membership_number}; '+v['evidence'],[(bank.code,v['amount'],ZERO),(invoice.receivable.code,ZERO,v['amount'])],cash_activity='operating')
                 row=MembershipReceipt.objects.create(id=key,invoice=invoice,branch_id=branch,reference=reference,amount=v['amount'],method=v['method'],journal=j)

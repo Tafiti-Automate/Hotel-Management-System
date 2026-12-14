@@ -9,7 +9,8 @@ from apps.materials_control.models import FiscalPeriod
 from .test_hospitality_api import operational_context
 
 @pytest.mark.django_db
-def test_agreed_rate_nightly_charges_and_posted_folio(operational_context):
+@pytest.mark.parametrize('mapped',[False,True])
+def test_agreed_rate_nightly_charges_and_posted_folio(operational_context,mapped):
     c=operational_context
     fm,finance=c['staff']('Financial Manager','pms-finance',c['a'])
     gm,manager=c['staff']('General Manager','pms-manager',c['a'])
@@ -33,6 +34,14 @@ def test_agreed_rate_nightly_charges_and_posted_folio(operational_context):
     assert send(fm,**agree).status_code==400
     assert c['other'].get(root).data['folios']==[]
     night=dict(action='night',folio=str(folio.pk),through=(today-timedelta(days=1)).isoformat(),receivable='ar',revenue='room',tax_account='tax')
+    if mapped:
+        endpoint='/api/v1/financial-reports/account-mappings/'
+        proposed=fm.post(endpoint,dict(profile='accommodation',accounts={'receivable':'ar','revenue':'room','tax':'tax'},evidence='Approved lodging accounting policy'),format='json')
+        assert proposed.status_code==201,proposed.data
+        approved=gm.post(endpoint+proposed.data['id']+'/approve/',{'note':'Independent lodging account review'},format='json')
+        assert approved.status_code==200,approved.data
+        assert send(fm,**dict(night,revenue='different')).status_code==400
+        for field in ('receivable','revenue','tax_account'):night.pop(field)
     assert send(fm,**dict(night,through=today.isoformat())).status_code==400
     result=send(fm,**night);assert result.status_code==201,result.data
     assert result.data['created']==2

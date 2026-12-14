@@ -54,8 +54,8 @@ class AgreementInput(serializers.Serializer):
 class NightInput(serializers.Serializer):
     folio=serializers.UUIDField()
     through=serializers.DateField()
-    receivable=serializers.CharField(max_length=50)
-    revenue=serializers.CharField(max_length=50)
+    receivable=serializers.CharField(max_length=50,required=False,allow_blank=True,default='')
+    revenue=serializers.CharField(max_length=50,required=False,allow_blank=True,default='')
     tax_account=serializers.CharField(max_length=50,required=False,allow_blank=True,default='')
 def account(branch,code,kind):
     row=LedgerAccount.objects.filter(branch_id=branch,code=code,kind=kind,is_cash=False,is_active=True).first()
@@ -139,9 +139,10 @@ class AccommodationBilling(APIView):
             if len(nights)>366:raise ValidationError('Prepare at most 366 nights at once.')
             opening=LedgerJournal.objects.filter(branch_id=branch,is_opening=True,status='posted').first()
             if not opening or min(nights)<=opening.business_date:raise ValidationError('A verified posted opening balance must precede each night.')
-            ar=account(branch,v['receivable'],'asset');rev=account(branch,v['revenue'],'revenue')
+            from apps.finance.operational_mapping import resolved_account
+            ar=account(branch,resolved_account(branch,'accommodation','receivable',v['receivable']),'asset');rev=account(branch,resolved_account(branch,'accommodation','revenue',v['revenue']),'revenue')
             net,tax=split_tax(agreement.gross,agreement.tax_rate)
-            tax_account=account(branch,v['tax_account'],'liability') if tax else None
+            tax_account=account(branch,resolved_account(branch,'accommodation','tax',v['tax_account']),'liability') if tax else None
             for night in nights:
                 lines=[(ar.code,agreement.gross,ZERO),(rev.code,ZERO,net)]
                 if tax:lines.append((tax_account.code,ZERO,tax))

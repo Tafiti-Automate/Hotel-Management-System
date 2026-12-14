@@ -10,6 +10,7 @@ from .room_statistics_api import RoomStatisticsRegister, RoomStatisticsReview
 from .pos_sales_reports import DetailedPOSSales, POSReportDetail, POSCashiersReport
 from .pos_report_centre import POSReportCatalogue, POSReportData
 from .chart_import import ChartCentre, ChartUpload, ChartImportDetail, ChartImportAction, ChartExport
+from .operational_mapping import MappingCentre, MappingDecision
 from .financial_reports import FinancialStatements, FinancialAccounts, FinancialJournals, FinancialJournalAction, FinancialAssets, FinancialAssetReceipts, FinancialAssetAcquisitions, FinancialAssetDepreciation, FinancialPOSReports, FinancialReconciliations, FinancialReconciliationConfirm
 
 from apps.finance.views import (
@@ -73,6 +74,8 @@ urlpatterns = router.urls + [
     path('financial-reports/pos-sales/', DetailedPOSSales.as_view()),
     path('financial-reports/pos-sales/<uuid:check_id>/details/', POSReportDetail.as_view()),
     path('financial-reports/pos-cashiers/', POSCashiersReport.as_view()),
+    path('financial-reports/account-mappings/',MappingCentre.as_view()),
+    path('financial-reports/account-mappings/<uuid:mapping_id>/<str:action>/',MappingDecision.as_view()),
     path('financial-reports/chart-centre/', ChartCentre.as_view()),
     path('financial-reports/chart-centre/upload/', ChartUpload.as_view()),
     path('financial-reports/chart-centre/export/', ChartExport.as_view()),

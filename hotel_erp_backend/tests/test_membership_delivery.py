@@ -9,7 +9,8 @@ from apps.materials_control.models import FiscalPeriod,OutletAssignment
 from .test_hospitality_api import operational_context
 
 @pytest.mark.django_db
-def test_member_attendance_and_billing_posted_only(operational_context):
+@pytest.mark.parametrize('mapped',[False,True])
+def test_member_attendance_and_billing_posted_only(operational_context,mapped):
     c=operational_context
     fm,finance=c['staff']('Financial Manager','membership-finance',c['a'])
     gm,manager=c['staff']('General Manager','membership-manager',c['a'])
@@ -32,6 +33,14 @@ def test_member_attendance_and_billing_posted_only(operational_context):
     for code,kind,cash in [('ar','asset',False),('deferred','liability',False),('bank','asset',True)]:
         LedgerAccount.objects.create(branch=c['a'],code=code,name=code,kind=kind,is_cash=cash,report_group=code)
     payload=dict(action='invoice',member=str(member.pk),plan=plan.data['id'],start=day.isoformat(),due=day.isoformat(),business_date=day.isoformat(),receivable='ar',deferred='deferred',evidence='Verified membership agreement')
+    if mapped:
+        endpoint='/api/v1/financial-reports/account-mappings/'
+        for profile,accounts in [('membership_invoice',{'receivable':'ar','deferred':'deferred'}),('membership_bank',{'cash':'bank'})]:
+            proposed=fm.post(endpoint,dict(profile=profile,accounts=accounts,evidence='Approved membership account policy'),format='json')
+            assert proposed.status_code==201,proposed.data
+            approved=gm.post(endpoint+proposed.data['id']+'/approve/',{'note':'Independent membership accounting review'},format='json')
+            assert approved.status_code==200,approved.data
+        payload.pop('receivable');payload.pop('deferred')
     result=send(fm,**payload);assert result.status_code==201,result.data
     invoice=MembershipInvoice.objects.get(pk=result.data['id'])
     assert send(fm,**payload).status_code==400
@@ -40,6 +49,7 @@ def test_member_attendance_and_billing_posted_only(operational_context):
     post_journal(actor=finance.user,branch_id=c['a'].pk,journal_id=invoice.journal_id)
     assert Decimal(fm.get(report+'member-debtors/',params).data['rows'][0]['balance'])==100000
     payment=dict(action='receipt',invoice=str(invoice.pk),reference='Bank-01',amount='40000',method='bank',business_date=day.isoformat(),account='bank',evidence='Matched bank statement',verified=True)
+    if mapped:payment.pop('account')
     result=send(fm,**payment);assert result.status_code==201,result.data
     assert send(fm,**dict(payment,reference='bank-02',amount='70000')).status_code==400
     assert fm.get(report+'member-payments/',params).data['rows']==[]
