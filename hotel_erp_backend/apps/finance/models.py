@@ -11,7 +11,7 @@ from core.validators.quantities import validate_non_negative_decimal, validate_p
 
 
 from .ledger_models import LedgerAccount, LedgerJournal, LedgerLine, LedgerAccountGroup, ChartImport, OperationalAccountMapping  # noqa: F401
-from .asset_models import FixedAsset, AssetDepreciation  # noqa: F401
+from .asset_models import FixedAsset, AssetDepreciation, AssetDisposal  # noqa: F401
 from .reconciliation_models import AccountReconciliation  # noqa: F401
 from .bank_statement_models import BankStatementBatch, BankStatementLine  # noqa: F401
 from .profitability_budget_models import ProfitabilityBudget  # noqa: F401

@@ -205,7 +205,7 @@ def membership_covers(row, invoice):
 def create(request,module,branch,roles,v,note):
     require_write(module,roles);user=request.user
     if module=='maintenance':
-        room=room_for(branch,v.get('room'));asset=get(FixedAsset.objects.filter(branch_id=branch),v['asset'],'Asset at this property required.') if v.get('asset') else None
+        room=room_for(branch,v.get('room'));asset=get(FixedAsset.objects.filter(branch_id=branch,disposal__isnull=True),v['asset'],'Asset at this property required.') if v.get('asset') else None
         priority=choice(v.get('priority'),('normal','urgent','critical'))
         preventive=serializers.BooleanField().run_validation(v.get('preventive',False))
         recurrence=serializers.IntegerField(min_value=0,max_value=365).run_validation(v.get('recurrence_days',0))
@@ -408,7 +408,7 @@ class SupportingDepartment(APIView):
         if module in ('maintenance','lost-property'):
             options['rooms']=[dict(id=str(r.pk),label=r.number) for r in Room.objects.filter(branch_id=branch,is_active=True).order_by('number')]
         if module=='maintenance':
-            options['assets']=[dict(id=str(a.pk),label=a.tag+' — '+a.name) for a in FixedAsset.objects.filter(branch_id=branch).order_by('tag')[:500]]
+            options['assets']=[dict(id=str(a.pk),label=a.tag+' — '+a.name) for a in FixedAsset.objects.filter(branch_id=branch,disposal__isnull=True).order_by('tag')[:500]]
         if module=='minibar':
             options['folios']=[dict(id=str(r.pk),label='Room '+r.reservation.room.number+' · '+r.reservation.reference) for r in GuestFolio.objects.filter(branch_id=branch,status='open',reservation__status='checked_in',reservation__room__branch_id=branch,reservation__room__status='occupied').select_related('reservation__room')]
             options['recipes']=[dict(id=str(r.pk),label=r.name+' · '+r.outlet.name) for r in Recipe.objects.filter(outlet__branch_id=branch,outlet__is_active=True,status='published',is_sub_recipe=False).select_related('outlet').order_by('name')[:500]]

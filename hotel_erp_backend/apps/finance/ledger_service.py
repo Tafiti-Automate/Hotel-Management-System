@@ -119,6 +119,14 @@ def post_journal(*, actor, branch_id, journal_id):
             raise ValidationError('Opening balance must precede all posted journals.')
     elif not opening or journal.business_date <= opening.business_date:
         raise ValidationError('Post a verified opening balance dated before this journal first.')
+    if journal.source_key.startswith('asset-disposal:'):
+        from .asset_disposal import validate_disposal_post
+        validate_disposal_post(journal)
+    if journal.source_key.startswith('asset-dep:'):
+        from .asset_models import AssetDepreciation, AssetDisposal
+        dep=AssetDepreciation.objects.filter(journal=journal,asset__branch_id=branch_id).first()
+        if not dep or AssetDisposal.objects.filter(asset_id=dep.asset_id).exists():
+            raise ValidationError('Depreciation source invalid or asset has a disposal.')
     if journal.source_key.startswith('asset-acq:'):
         from .asset_models import FixedAsset
         from .asset_acquisition import validate_receipt_for_post
