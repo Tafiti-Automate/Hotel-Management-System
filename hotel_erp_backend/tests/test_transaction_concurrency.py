@@ -21,20 +21,21 @@ def parallel_posts(user_id, url, payloads):
     assert not connection.in_atomic_block, "Fixtures must be committed before worker requests."
     barrier = Barrier(len(payloads), timeout=15)
 
-    def send(payload):
+    def send(payload_index, payload):
         close_old_connections()
         try:
             user = get_user_model().objects.get(pk=user_id)
             client = APIClient()
             client.force_authenticate(user=user)
             barrier.wait()
-            response = client.post(url, payload, format="json")
+            target = url if isinstance(url, str) else url[payload_index]
+            response = client.post(target, payload, format="json")
             return response.status_code, response.data
         finally:
             connections.close_all()
 
     with ThreadPoolExecutor(max_workers=len(payloads)) as executor:
-        futures = [executor.submit(send, payload) for payload in payloads]
+        futures = [executor.submit(send, index, payload) for index, payload in enumerate(payloads)]
         return [future.result(timeout=45) for future in futures]
 
 
