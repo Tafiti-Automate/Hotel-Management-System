@@ -1,3 +1,4 @@
+from collections import defaultdict
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
@@ -120,18 +121,32 @@ class Sale(BaseModel):
 
         from apps.customers.models import Customer, CustomerLedger
         from apps.finance.models import CashFlow
-        from apps.inventory.models import InventoryBalance, StockLedger
+        from apps.inventory.models import InventoryBalance, InventoryBatch, StockLedger
+        from apps.departments.models import Branch
+        from apps.materials_control.models import FiscalPeriod
 
         with transaction.atomic():
+            # Match property-first lock ordering used by controlled hotel postings.
+            if self.store_id and self.store.branch_id:
+                Branch.objects.select_for_update().get(pk=self.store.branch_id)
             sale = Sale.objects.select_for_update().get(pk=self.pk)
             if sale.inventory_changes_applied:
                 raise ValidationError("Sale has already been completed.")
             if sale.is_cancelled:
                 raise ValidationError("Cancelled sales cannot be completed.")
-            if not sale.store_id:
-                raise ValidationError("Sale must have a store before completion.")
+            if not sale.store_id or not sale.store.is_active or sale.store.is_virtual_transit:
+                raise ValidationError("Sale requires an active physical store.")
+            if sale.sale_date > timezone.localdate():
+                raise ValidationError("Sale cannot be posted in the future.")
+            if sale.store.branch_id:
+                periods = list(FiscalPeriod.objects.select_for_update().filter(branch_id=sale.store.branch_id,
+                    start_date__lte=sale.sale_date, end_date__gte=sale.sale_date))
+                if len(periods)>1 or (periods and periods[0].status != FiscalPeriod.STATUS_OPEN):
+                    raise ValidationError("Sale date is outside an unambiguous open fiscal period.")
+                if not periods and FiscalPeriod.objects.filter(branch_id=sale.store.branch_id).exists():
+                    raise ValidationError("No open fiscal period covers the sale date.")
 
-            sale_items = list(sale.items.select_related("item", "unit").all())
+            sale_items = list(sale.items.select_for_update(of=("self",)).select_related("item", "unit").order_by("item_id", "pk"))
             if not sale_items:
                 raise ValidationError("Sale must include at least one item.")
 
@@ -141,32 +156,41 @@ class Sale(BaseModel):
             )
             sale.balance = max(Decimal("0.00"), sale.total_amount - sale.amount_paid)
 
-            for sale_item in sale_items:
-                balance = (
-                    InventoryBalance.objects.select_for_update()
-                    .filter(item=sale_item.item, store=sale.store)
-                    .first()
-                )
-                available = balance.quantity_in_stock if balance else Decimal("0.00")
-                if available < sale_item.base_quantity:
-                    raise ValidationError(f"Insufficient stock for {sale_item.item}.")
-
-            for sale_item in sale_items:
-                balance = InventoryBalance.objects.select_for_update().get(
-                    item=sale_item.item,
-                    store=sale.store,
-                )
-                balance.quantity_in_stock -= sale_item.base_quantity
+            if sale.amount_paid < 0 or sale.amount_paid > sale.total_amount:
+                raise ValidationError("Payment cannot exceed the sale total or be negative.")
+            if sale.amount_paid > 0 and not sale.payment_method_id:
+                raise ValidationError("A payment method is required for paid amounts.")
+            if sale.balance > 0 and not sale.customer_id:
+                raise ValidationError("An identified customer is required for unpaid sales.")
+            demand = defaultdict(lambda: Decimal("0.0000"))
+            for line in sale_items:
+                if line.base_quantity <= 0 or line.quantity <= 0 or line.unit_price <= 0:
+                    raise ValidationError("All sale lines require positive quantities and prices.")
+                demand[line.item_id] += line.base_quantity
+            balances = {b.item_id: b for b in InventoryBalance.objects.select_for_update()
+                        .filter(store=sale.store, item_id__in=demand).order_by("item_id")}
+            # Validate cumulative demand and exclude reserved or quarantined goods.
+            for item_id, quantity in demand.items():
+                balance = balances.get(item_id)
+                if not balance or quantity > balance.available_quantity:
+                    raise ValidationError("Insufficient available stock for the combined sale quantity.")
+            if any(line.item.expiry_tracking for line in sale_items) or InventoryBatch.objects.filter(
+                    store=sale.store, item_id__in=demand, remaining_quantity__gt=0).exists():
+                raise ValidationError("Batch-managed goods require the controlled FEFO retail workflow.")
+            # Use immutable transaction-time WAC when present. Historical missing
+            # cost is not fabricated, and legacy completion is not a GL journal.
+            for item_id, quantity in demand.items():
+                balance = balances[item_id]
+                cost = balance.weighted_average_cost
+                snapshots = (dict(unit_cost_snapshot=cost,
+                    total_cost_snapshot=(quantity * cost).quantize(Decimal("0.0001")),
+                    wac_before=cost, wac_after=cost) if cost > 0 else {})
+                balance.quantity_in_stock -= quantity
                 balance.save(update_fields=["quantity_in_stock", "updated_at"])
-                StockLedger.objects.create(
-                    item=sale_item.item,
-                    store=sale.store,
-                    quantity_out=sale_item.base_quantity,
-                    reference_type=LedgerReferenceType.SALE,
-                    reference_id=sale.id,
-                    note=f"Sale {sale.receipt_no}",
-                    created_by=sale.created_by,
-                )
+                StockLedger.objects.create(item_id=item_id, store=sale.store,
+                    business_date=sale.sale_date, quantity_out=quantity,
+                    reference_type=LedgerReferenceType.SALE, reference_id=sale.id,
+                    note=f"Sale {sale.receipt_no}", created_by=sale.created_by, **snapshots)
 
             if sale.amount_paid > Decimal("0.00"):
                 CashFlow.objects.create(

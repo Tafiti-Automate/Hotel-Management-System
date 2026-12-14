@@ -99,3 +99,80 @@ def test_sale_completion_posts_stock_cashflow_and_customer_ledger_once():
 
     with pytest.raises(ValidationError):
         sale.complete_sale()
+
+
+@pytest.mark.django_db
+def test_combined_retail_demand_and_reserved_stock_are_atomic():
+    branch=Branch.objects.create(name="Retail integrity branch")
+    store=StoreLocation.objects.create(branch=branch,name="Retail stock")
+    item=Item.objects.create(category=Category.objects.create(name="Retail items"),name="Water",unit="bottle")
+    bal=InventoryBalance.objects.create(item=item,store=store,quantity_in_stock=Decimal("10"),weighted_average_cost=Decimal("50"))
+    customer=Customer.objects.create(name="Retail customer")
+    sale=Sale.objects.create(store=store,customer=customer)
+    # NULL unit is not unique on PostgreSQL; both lines must be aggregated.
+    a=SaleItem.objects.create(sale=sale,item=item,quantity=Decimal("6"),unit_price=Decimal("100"))
+    b=SaleItem.objects.create(sale=sale,item=item,quantity=Decimal("6"),unit_price=Decimal("100"))
+    with pytest.raises(ValidationError,match="combined sale quantity"):
+        sale.complete_sale()
+    bal.refresh_from_db();sale.refresh_from_db()
+    assert bal.quantity_in_stock==10 and not sale.inventory_changes_applied
+    assert not StockLedger.objects.filter(reference_id=sale.pk).exists()
+    b.quantity=Decimal("3");b.save()
+    bal.quantity_reserved=Decimal("2");bal.save()
+    with pytest.raises(ValidationError,match="combined sale quantity"):
+        sale.complete_sale()
+    bal.quantity_reserved=Decimal("0");bal.save()
+    sale.complete_sale()
+    bal.refresh_from_db()
+    movement=StockLedger.objects.get(reference_id=sale.pk)
+    assert bal.quantity_in_stock==1
+    assert movement.quantity_out==9 and movement.total_cost_snapshot==450
+    assert movement.unit_cost_snapshot==50
+
+@pytest.mark.django_db
+def test_legacy_sale_rejects_batch_goods_and_overpayment():
+    branch=Branch.objects.create(name="Retail batch branch")
+    store=StoreLocation.objects.create(branch=branch,name="Retail batch store")
+    item=Item.objects.create(category=Category.objects.create(name="Retail expiry"),name="Milk",unit="piece",expiry_tracking=True)
+    bal=InventoryBalance.objects.create(item=item,store=store,quantity_in_stock=5)
+    customer=Customer.objects.create(name="Batch customer")
+    method=PaymentMethod.objects.create(name="Batch test cash")
+    sale=Sale.objects.create(store=store,customer=customer,payment_method=method,amount_paid=200)
+    SaleItem.objects.create(sale=sale,item=item,quantity=1,unit_price=100)
+    with pytest.raises(ValidationError,match="Payment cannot exceed"):
+        sale.complete_sale()
+    sale.amount_paid=100;sale.save()
+    with pytest.raises(ValidationError,match="FEFO"):
+        sale.complete_sale()
+    bal.refresh_from_db()
+    assert bal.quantity_in_stock==5
+    assert not StockLedger.objects.filter(reference_id=sale.pk).exists()
+
+
+@pytest.mark.django_db
+def test_legacy_sale_api_property_scope_and_completed_document_lock():
+    from django.contrib.auth.models import Permission
+    from rest_framework.test import APIClient
+    from apps.materials_control.models import OutletAssignment
+    user=get_user_model().objects.create_user(username="retail-scope",employee_code="RETAIL-SCOPE",password="test-pass-123")
+    department=Department.objects.create(name="Retail Operations")
+    branch=Branch.objects.create(name="Retail scope A")
+    other=Branch.objects.create(name="Retail scope B")
+    employee=Employee.objects.create(user=user,department=department,branch=branch,designation="Cashier")
+    user.user_permissions.add(*Permission.objects.filter(content_type__app_label="sales"))
+    store=StoreLocation.objects.create(branch=branch,name="Retail A")
+    other_store=StoreLocation.objects.create(branch=other,name="Retail B")
+    OutletAssignment.objects.create(employee=employee,outlet=store,is_active=True)
+    local=Sale.objects.create(store=store,inventory_changes_applied=True)
+    remote=Sale.objects.create(store=other_store)
+    client=APIClient();client.force_authenticate(user=user)
+    endpoint="/api/v1/sales/"
+    result=client.get(endpoint)
+    assert result.status_code==200,result.data
+    assert result.data["count"]==1
+    assert client.get(endpoint+str(remote.pk)+"/").status_code==404
+    assert client.patch(endpoint+str(local.pk)+"/",{"note":"changed"},format="json").status_code==400
+    assert client.delete(endpoint+str(local.pk)+"/").status_code==400
+    assert client.post(endpoint,{"store":str(other_store.pk)},format="json").status_code==403
+    local.refresh_from_db()
+    assert local.note=="" and local.inventory_changes_applied
