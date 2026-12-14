@@ -135,6 +135,9 @@ def post_journal(*, actor, branch_id, journal_id):
     if journal.source_key.startswith('pms-settlement:'):
         from apps.hospitality.folio_settlement import validate_settlement_post
         validate_settlement_post(journal)
+    if journal.source_key.startswith('customer-credit-receipt:'):
+        from .customer_receipts import validate_receipt_post
+        validate_receipt_post(journal)
     if journal.source_key.startswith('native-pos-electronic:'):
         from apps.hospitality.electronic_receipt import validate_post
         validate_post(journal)

@@ -14,6 +14,8 @@ from .pos_report_centre import POSReportCatalogue, POSReportData
 from .chart_import import ChartCentre, ChartUpload, ChartImportDetail, ChartImportAction, ChartExport
 from .operational_mapping import MappingCentre, MappingDecision
 from .receivables import CustomerReceivables
+from .customer_receipts import CustomerCreditReceipts
+from .supplier_balances import SupplierBalances
 from .financial_reports import FinancialStatements, FinancialAccounts, FinancialJournals, FinancialJournalAction, FinancialAssets, FinancialAssetReceipts, FinancialAssetAcquisitions, FinancialAssetDepreciation, FinancialPOSReports, FinancialReconciliations, FinancialReconciliationConfirm
 
 from apps.finance.views import (
@@ -76,6 +78,8 @@ urlpatterns = router.urls + [
     path('financial-reports/asset-acquisitions/', FinancialAssetAcquisitions.as_view()),
     path('financial-reports/assets/<uuid:asset_id>/depreciation/', FinancialAssetDepreciation.as_view()),
     path('financial-reports/customer-receivables/', CustomerReceivables.as_view()),
+    path('financial-reports/customer-credit-receipts/', CustomerCreditReceipts.as_view()),
+    path('financial-reports/supplier-balances/', SupplierBalances.as_view()),
     path('financial-reports/statements/', FinancialStatements.as_view()),
     path('financial-reports/pos-reports/', FinancialPOSReports.as_view()),
     path('financial-reports/pos-report-centre/', POSReportCatalogue.as_view()),

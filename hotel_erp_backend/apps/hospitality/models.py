@@ -1206,3 +1206,30 @@ class HotelSupplyEvidence(models.Model):
                        | models.Q(consumption__isnull=True, transfer_line__isnull=False, recipe__isnull=False)),
             name='hotel_supply_evidence_one_source',
         )]
+
+
+class CustomerCreditReceipt(models.Model):
+    """Verified bank receipt allocated to one existing customer or event POS charge."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    branch = models.ForeignKey('departments.Branch', on_delete=models.PROTECT)
+    charge = models.ForeignKey('hospitality.POSAccountCharge', on_delete=models.PROTECT, related_name='credit_receipts')
+    journal = models.OneToOneField('finance.LedgerJournal', on_delete=models.PROTECT)
+    bank_account = models.ForeignKey('finance.LedgerAccount', on_delete=models.PROTECT, related_name='+')
+    receivable = models.ForeignKey('finance.LedgerAccount', on_delete=models.PROTECT, related_name='+')
+    reference = models.CharField(max_length=100)
+    amount = models.DecimalField(max_digits=15, decimal_places=2)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['branch','reference'], name='customer_credit_receipt_ref_unique'),
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name='customer_credit_receipt_positive'),
+        ]
+
+    def save(self,*args,**kwargs):
+        if not self._state.adding:
+            raise ValidationError('Receipt allocation is immutable.')
+        return super().save(*args,**kwargs)
+
+    def delete(self,*args,**kwargs):
+        raise ValidationError('Use a controlled correction workflow.')

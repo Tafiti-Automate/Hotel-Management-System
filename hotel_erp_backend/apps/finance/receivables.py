@@ -93,14 +93,15 @@ def receivables(branch, as_of):
             kind, ref, customer, gross, due = source.method, source.reference, source.customer, source.gross, None
             folio_links = list(source.folio_settlements.select_related('journal'))
             deposits = list(source.deposit_allocations.select_related('journal','deposit'))
-            links = folio_links + deposits
+            receipts = list(source.credit_receipts.select_related('journal'))
+            links = folio_links + deposits + receipts
             valid = source.session.branch_id == branch and source.pos_check.status == 'settled' and source.business_date == source.journal.business_date
             if kind == 'room_charge':
-                valid = valid and bool(source.folio_id and source.folio.branch_id == branch and source.folio.reservation.branch_id == branch and source.folio.reservation.customer_id == source.customer_id)
+                valid = valid and not receipts and bool(source.folio_id and source.folio.branch_id == branch and source.folio.reservation.branch_id == branch and source.folio.reservation.customer_id == source.customer_id)
                 valid = valid and all(s.branch_id == branch and s.folio_id == source.folio_id for s in folio_links)
                 valid = valid and all(s.deposit.reservation_id == source.folio.reservation_id for s in deposits) if source.folio_id else False
             else:
-                valid = valid and not links
+                valid = valid and not folio_links and not deposits and all(r.branch_id == branch for r in receipts)
                 if kind == 'event_charge':
                     valid = valid and bool(source.authorization_id and source.authorization.branch_id == branch and source.authorization.customer_id == source.customer_id and source.authorization.outlet_id == source.pos_check.outlet_id and source.authorization.method == kind)
         else:

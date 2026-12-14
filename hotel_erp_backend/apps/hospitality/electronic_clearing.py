@@ -13,7 +13,7 @@ from apps.finance.ledger_models import LedgerAccount,LedgerJournal,LedgerLine
 from apps.finance.ledger_service import _period,approve_journal,post_journal
 from apps.finance.ledger_validation import validate_lines
 from apps.finance.financial_reports import FinancialBase,checked
-from .models import POSElectronicReceipt,POSElectronicEvidence,ElectronicClearingPayout,ElectronicClearingAllocation,MembershipReceipt,FolioSettlement
+from .models import POSElectronicReceipt,POSElectronicEvidence,ElectronicClearingPayout,ElectronicClearingAllocation,MembershipReceipt,FolioSettlement,CustomerCreditReceipt
 from .electronic_receipt import validate_post as validate_receipt
 ZERO=Decimal('0.00')
 CHANNELS=('mobile_money','card','bank_transfer')
@@ -107,6 +107,7 @@ class ClearingCentre(FinancialBase):
         if len(set(v['receipts']))!=len(v['receipts']):raise ValidationError('Duplicate receipt selection.')
         Branch.objects.select_for_update().get(pk=branch)
         reference=v['reference'].strip().upper()
+        if CustomerCreditReceipt.objects.filter(branch_id=branch,reference__iexact=reference).exists():raise ValidationError('Reference already used for a customer credit receipt.')
         if ElectronicClearingPayout.objects.filter(branch_id=branch,reference__iexact=reference).exists():raise ValidationError('Bank credit reference already allocated; do not post twice.')
         if MembershipReceipt.objects.filter(branch_id=branch,reference__iexact=reference).exists() or FolioSettlement.objects.filter(branch_id=branch,deposit__isnull=True,reference__iexact=reference).exists():raise ValidationError('Bank reference already used by another payment workflow.')
         receipts=list(POSElectronicReceipt.objects.select_for_update().filter(pk__in=v['receipts'],pos_check__branch_id=branch).order_by('pk'))
