@@ -406,7 +406,7 @@ export async function login(username: string, password: string, remember = true)
 export function fetchCurrentUser(): Promise<AuthUser> {
   const token=getToken(),generation=sessionGeneration
   if(!token)return Promise.reject(new ApiHttpError('401: Sign in again.',401))
-  return identityReads.run(generation,()=>readCurrentIdentity(token,generation))
+  return identityReads.run(`${generation}:${token}`,()=>readCurrentIdentity(token,generation))
 }
 
 async function readCurrentIdentity(token:string,generation:number): Promise<AuthUser> {

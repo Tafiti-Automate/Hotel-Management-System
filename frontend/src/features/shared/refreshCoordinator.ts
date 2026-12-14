@@ -1,7 +1,7 @@
 /** In-flight identity verification only. No persistent cache, no retained response. */
 export class AsyncReadFlight<T>{
- private active=new Map<number,Promise<T>>()
- run(key:number,work:()=>Promise<T>):Promise<T>{
+ private active=new Map<string|number,Promise<T>>()
+ run(key:string|number,work:()=>Promise<T>):Promise<T>{
   const existing=this.active.get(key)
   if(existing)return existing
   const p=Promise.resolve().then(work).finally(()=>{if(this.active.get(key)===p)this.active.delete(key)})
