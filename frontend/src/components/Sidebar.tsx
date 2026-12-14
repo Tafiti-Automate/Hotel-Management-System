@@ -234,7 +234,7 @@ export default function Sidebar() {
     : financialGroups
   const operationalGroups = app.activeModule !== 'hr' ? [...reportingGroups,{heading:'POS operations',items:[{route:'membership-centre',label:'Membership Centre',icon:'group'},{route:'delivery-centre',label:'Delivery Centre',icon:'local_shipping'}]}] : reportingGroups
   const billingGroups = app.activeModule !== 'hr' ? [...operationalGroups,{heading:'Hotel billing',items:[{route:'accommodation-billing',label:'Accommodation Billing',icon:'receipt_long'},{route:'hotel-night-audit',label:'Hotel Night Audit',icon:'fact_check'}]}] : operationalGroups
-  const hotelGroups = app.activeModule !== 'hr' ? [...billingGroups,{heading:'Hotel operations',items:[{route:'housekeeping-centre',label:'Housekeeping Management',icon:'cleaning_services'}]}] : billingGroups
+  const hotelGroups = app.activeModule !== 'hr' ? [...billingGroups,{heading:'Hotel operations',items:[{route:'housekeeping-centre',label:'Housekeeping Management',icon:'cleaning_services'},{route:'maintenance-centre',label:'Engineering & Maintenance',icon:'build'},{route:'laundry-centre',label:'Laundry & Linen',icon:'local_laundry_service'},{route:'minibar-centre',label:'Minibar Management',icon:'local_bar'},{route:'events-centre',label:'Conference & Events',icon:'event'},{route:'recreation-centre',label:'Recreation & Wellness',icon:'pool'},{route:'lost-property-centre',label:'Lost & Found',icon:'inventory_2'}]}] : billingGroups
   const groups = hotelGroups
     .map((group) => ({ ...group, items: group.items.filter((item) => canAccessRoute(app.user, item.route)) }))
     .filter((group) => group.items.length)

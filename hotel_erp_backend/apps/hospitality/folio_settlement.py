@@ -159,6 +159,8 @@ def checkout_blockers(folio):
     for d in r.cash_deposits.select_related('journal','session','liability_account'):
         if not deposit_valid(d,folio) or used_deposit(d,True)!=d.amount or used_deposit(d)!=d.amount:
             reasons.append('All deposits must be posted and fully allocated.');break
+    from .supporting_departments import minibar_pending
+    if minibar_pending(folio):reasons.append('Resolve outstanding minibar observations before checkout.')
     if folio.settlements.exclude(journal__status='posted').exists():reasons.append('Pending settlement journals remain.')
     return reasons
 @transaction.atomic

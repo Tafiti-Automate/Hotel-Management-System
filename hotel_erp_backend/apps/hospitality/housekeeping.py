@@ -78,7 +78,9 @@ class HousekeepingCentre(APIView):
         for e in employees:
             assigned=q.filter(assigned_to=e)
             metrics.append(dict(id=str(e.pk),name=label(e),active=assigned.filter(status__in=ACTIVE).count(),inspected_30d=assigned.filter(status='inspected',inspected_at__gte=recent).count(),rework_30d=sum(assigned.filter(updated_at__gte=recent).values_list('rework_count',flat=True))))
-        rows=[dict(id=str(r.pk),number=r.number,floor=r.floor,status=r.status,condition=r.housekeeping_status,active_task=r.pk in active_rooms,ready=r.status=='vacant' and r.housekeeping_status in ('clean','inspected') and r.pk not in active_rooms) for r in rooms.order_by('number')]
+        from .models import MaintenanceWorkOrder
+        maintenance=set(MaintenanceWorkOrder.objects.filter(branch_id=branch,priority='critical',status__in=('reported','assigned','in_progress','awaiting_verification'),room__isnull=False).values_list('room_id',flat=True))
+        rows=[dict(id=str(r.pk),number=r.number,floor=r.floor,status=r.status,condition=r.housekeeping_status,active_task=r.pk in active_rooms,maintenance_hold=r.pk in maintenance,ready=r.status=='vacant' and r.housekeeping_status in ('clean','inspected') and r.pk not in active_rooms and r.pk not in maintenance) for r in rooms.order_by('number')]
         response=Response(dict(rooms=rows,tasks=[data(t) for t in visible[:500]],task_count=visible.count(),counts={**{k:active.filter(status=k).count() for k in ACTIVE},'inspected_30d':q.filter(status='inspected',inspected_at__gte=recent).count()},staff=[dict(id=str(e.pk),name=label(e)) for e in employees],productivity=metrics,checklist=list(CHECKLIST)))
         response['Cache-Control']='no-store';return response
     @transaction.atomic

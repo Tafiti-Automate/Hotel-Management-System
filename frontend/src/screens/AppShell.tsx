@@ -55,6 +55,7 @@ const ReceptionWorkspace = lazy(() => import('./HospitalityWorkspaces').then(mod
 const RoomManagementWorkspace = lazy(() => import('./RoomManagementWorkspace'))
 const FrontOfficeWorkspace = lazy(() => import('./FrontOfficeWorkspace'))
 const HousekeepingCentre = lazy(() => import('./HousekeepingCentre'))
+const SupportingDepartment = lazy(() => import('./SupportingDepartment'))
 const AccommodationBilling = lazy(() => import('./AccommodationBilling'))
 const HotelNightAudit = lazy(() => import('./HotelNightAudit'))
 const BarPosWorkspace = lazy(() => import('./HospitalityWorkspaces').then(module => ({default: module.BarPosWorkspace})))
@@ -194,6 +195,12 @@ export default function AppShell() {
   else if (route==='employees'&&(app.user.isSuperuser||['hr manager','system administrator'].includes(role))) content = <EmployeeDirectory />
   else if (listRoutes.has(route)) content = <ListView />
   else if (route === 'detail') content = <DetailView />
+  else if (route === 'maintenance-centre') content = <SupportingDepartment key="maintenance" module="maintenance" />
+  else if (route === 'laundry-centre') content = <SupportingDepartment key="laundry" module="laundry" />
+  else if (route === 'minibar-centre') content = <SupportingDepartment key="minibar" module="minibar" />
+  else if (route === 'events-centre') content = <SupportingDepartment key="events" module="events" />
+  else if (route === 'recreation-centre') content = <SupportingDepartment key="recreation" module="recreation" />
+  else if (route === 'lost-property-centre') content = <SupportingDepartment key="lost-property" module="lost-property" />
   else if (route === 'housekeeping-centre') content = <HousekeepingCentre />
   else if (route === 'hotel-night-audit') content = <HotelNightAudit />
   else if (route === 'accommodation-billing') content = <AccommodationBilling />

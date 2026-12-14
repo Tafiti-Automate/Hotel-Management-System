@@ -299,6 +299,8 @@ def transition_reservation(user, reservation, operation):
             raise ValidationError({"room": "Room must be vacant, active and clean or inspected."})
         from .housekeeping import require_ready
         require_ready(room)
+        from .supporting_departments import blocked_by_maintenance
+        if blocked_by_maintenance(room):raise ValidationError('Critical maintenance work order blocks check-in.')
         if Reservation.objects.filter(room_id=room.pk, status=Reservation.STATUS_CHECKED_IN).exclude(pk=booked.pk).exists():
             raise ValidationError({"room": "This room already has a checked-in guest."})
         booked.status = Reservation.STATUS_CHECKED_IN
@@ -485,6 +487,8 @@ def change_room_condition(user, room, condition, reason):
         elif condition == "return_to_service":
             if locked.status != Room.STATUS_OUT_OF_ORDER:
                 raise ValidationError({"condition": "This room is not out of order."})
+            from .supporting_departments import blocked_by_maintenance
+            if blocked_by_maintenance(locked):raise ValidationError('Verify critical maintenance work before returning room to service.')
             locked.status = Room.STATUS_VACANT
             locked.housekeeping_status = "dirty"
         else:
@@ -495,6 +499,11 @@ def change_room_condition(user, room, condition, reason):
                 raise ValidationError({"condition": "Invalid housekeeping progression. Mark dirty rooms clean, then inspect them."})
             locked.housekeeping_status = condition
         locked.save(update_fields=("status", "housekeeping_status", "updated_at"))
+        if condition=='return_to_service':
+            from .models import MaintenanceWorkOrder
+            if MaintenanceWorkOrder.objects.filter(room=locked,status='verified').exists():
+                from .housekeeping import turnover
+                turnover(locked,user,'Maintenance released room for cleaning.')
         AuditLog.objects.create(
             actor=user, action="pms.room.condition_changed", entity_type="hospitality.Room",
             entity_id=str(locked.pk), metadata={
@@ -546,6 +555,8 @@ def move_reservation_room(user, reservation, target_room_id, reason):
         if booked.status == Reservation.STATUS_CHECKED_IN:
             from .housekeeping import require_ready
             require_ready(target)
+            from .supporting_departments import blocked_by_maintenance
+            if blocked_by_maintenance(target):raise ValidationError('Critical maintenance work order blocks room move.')
         if booked.status == Reservation.STATUS_CHECKED_IN and target.housekeeping_status not in ("clean", "inspected"):
             raise ValidationError({"target_room": "Checked-in guests may move only into a clean or inspected room."})
         if Reservation.objects.filter(

@@ -1,0 +1,242 @@
+"""Property-scoped supporting department registers. Explicit transitions, no invented GL or inventory movements."""
+from datetime import timedelta
+from decimal import Decimal
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+from rest_framework import serializers
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.exceptions import PermissionDenied,ValidationError,NotFound
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from apps.departments.models import Branch
+from apps.finance.asset_models import FixedAsset
+from apps.materials_control.models import Recipe
+from .models import (MaintenanceWorkOrder,LaundryBatch,MinibarObservation,HotelFacility,FacilityBooking,LostProperty,Room,GuestFolio,POSOrderLine,POSAccountCharge)
+from .services import assigned_employee
+from .housekeeping import event
+GM='General Manager';FO='Front Office Manager';HK='Housekeeping Supervisor';REC='Receptionist';FB='F&B Manager'
+WRITERS={'maintenance':(FO,), 'laundry':(HK,), 'minibar':(HK,FO), 'events':(FB,FO), 'recreation':(FO,FB), 'lost-property':(REC,FO,HK)}
+READERS={k:set(v)|{GM,FO} for k,v in WRITERS.items()}
+READERS['minibar'].add(REC);READERS['events'].add(REC);READERS['recreation'].add(REC)
+READERS['maintenance'].add(HK)
+FACILITY_KINDS={'events':('conference','banquet','event_hall'),'recreation':('gym','pool','sauna','spa')}
+MODELS={'maintenance':MaintenanceWorkOrder,'laundry':LaundryBatch,'minibar':MinibarObservation,'events':FacilityBooking,'recreation':FacilityBooking,'lost-property':LostProperty}
+ACTIVE_MAINTENANCE=('reported','assigned','in_progress','awaiting_verification')
+def blocked_by_maintenance(room):
+    return MaintenanceWorkOrder.objects.filter(room=room,status__in=ACTIVE_MAINTENANCE,priority='critical').exists()
+def minibar_pending(folio):
+    return MinibarObservation.objects.filter(folio=folio,status='observed').exists()
+def scope(request,module):
+    roles=set(request.user.groups.values_list('name',flat=True))
+    if module not in READERS:raise NotFound('Department not found.')
+    if request.user.is_superuser or not roles.intersection(READERS[module]):raise PermissionDenied('Assigned department access required.')
+    return assigned_employee(request.user),roles
+def clean_text(value,maxlen=250,minlen=1):
+    return serializers.CharField(max_length=maxlen,min_length=minlen).run_validation(value)
+def identifier(value):return serializers.UUIDField().run_validation(value)
+def integer(value,minimum=0):return serializers.IntegerField(min_value=minimum,max_value=1000000).run_validation(value)
+def money(value):return serializers.DecimalField(max_digits=18,decimal_places=2,min_value=Decimal('0')).run_validation(value)
+def day(value):return serializers.DateField().run_validation(value)
+def time(value):return serializers.DateTimeField().run_validation(value)
+def choice(value,choices):
+    return serializers.ChoiceField(choices=choices).run_validation(value)
+def get(q,value,message):
+    row=q.filter(pk=identifier(value)).first()
+    if not row:raise ValidationError(message)
+    return row
+def room_for(branch,value):
+    return get(Room.objects.filter(branch_id=branch,is_active=True),value,'Active room in your property required.') if value else None
+def history(row,user,action,note,**extra):
+    row.history=[*row.history,event(user,action,note,**extra)]
+def base(user,branch,note,status):
+    return dict(branch_id=branch,created_by=user,status=status,history=[event(user,'created',note)])
+def serial(row,module):
+    d=dict(id=str(row.pk),status=row.status,created_at=row.created_at.isoformat(),history=row.history)
+    def fields(*keys):
+        for k in keys:
+            v=getattr(row,k)
+            d[k]=v.isoformat() if hasattr(v,'isoformat') else str(v) if isinstance(v,Decimal) else v
+    if module=='maintenance':
+        fields('location','category','description','priority','due_date','preventive','technician','repair_cost','cost_reference')
+        d['room']=row.room.number if row.room_id else '';d['asset']=row.asset.tag+' — '+row.asset.name if row.asset_id else ''
+    elif module=='laundry':
+        fields('linen_type','source','quantity','clean_quantity','damaged_quantity','missing_quantity','released_quantity','destination')
+    elif module=='minibar':
+        fields('quantity','reason');d.update(room=row.room.number,recipe=row.recipe.name,folio=str(row.folio_id),charge_reference=row.charge.reference if row.charge_id else '')
+    elif module in FACILITY_KINDS:
+        fields('title','contact_reference','start_at','end_at','attendees','actual_attendees','quote','service_note','billing_reference')
+        d.update(facility=row.facility.name,kind=row.facility.kind)
+    else:
+        fields('description','location','custody_location','found_at','claim_reference');d['room']=row.room.number if row.room_id else ''
+    return d
+def query(module,branch):
+    q=MODELS[module].objects.filter(branch_id=branch)
+    if module in FACILITY_KINDS:q=q.filter(facility__branch_id=branch,facility__kind__in=FACILITY_KINDS[module])
+    return q
+def can_write(module,roles):
+    return bool(roles.intersection(WRITERS[module]))
+def require_write(module,roles):
+    if not can_write(module,roles):raise PermissionDenied('Department operator required.')
+def require_manager(roles):
+    if GM not in roles:raise PermissionDenied('Independent General Manager review required.')
+def state(row,*allowed):
+    if row.status not in allowed:raise ValidationError('Action is not valid in the current status.')
+def facility_options(branch,module):
+    return HotelFacility.objects.filter(branch_id=branch,kind__in=FACILITY_KINDS[module])
+def slots(q):return q.exclude(status__in=('cancelled',))
+def create(request,module,branch,roles,v,note):
+    require_write(module,roles);user=request.user
+    if module=='maintenance':
+        room=room_for(branch,v.get('room'));asset=get(FixedAsset.objects.filter(branch_id=branch),v['asset'],'Asset at this property required.') if v.get('asset') else None
+        priority=choice(v.get('priority'),('normal','urgent','critical'))
+        return MaintenanceWorkOrder.objects.create(**base(user,branch,note,'reported'),room=room,asset=asset,location=clean_text(v.get('location'),150),category=choice(v.get('category'),('electrical','plumbing','hvac','equipment','building','other')),description=clean_text(v.get('description'),500),priority=priority,due_date=day(v.get('due_date')),preventive=serializers.BooleanField().run_validation(v.get('preventive',False)))
+    if module=='laundry':
+        return LaundryBatch.objects.create(**base(user,branch,note,'received'),linen_type=clean_text(v.get('linen_type'),100),source=clean_text(v.get('source'),150),quantity=integer(v.get('quantity'),1))
+    if module=='minibar':
+        folio=get(GuestFolio.objects.filter(branch_id=branch,status='open',reservation__status='checked_in',reservation__room__status='occupied',reservation__room__is_active=True,reservation__room__branch_id=branch),v.get('folio'),'Open occupied guest folio required.')
+        recipe=get(Recipe.objects.filter(outlet__branch_id=branch,outlet__is_active=True,status='published',is_sub_recipe=False),v.get('recipe'),'Recipe at this property required.')
+        qty=serializers.DecimalField(max_digits=14,decimal_places=4,min_value=Decimal('.0001')).run_validation(v.get('quantity'))
+        if MinibarObservation.objects.filter(folio=folio,recipe=recipe,status='observed').exists():raise ValidationError('An unresolved observation already exists for this item and folio.')
+        return MinibarObservation.objects.create(**base(user,branch,note,'observed'),folio=folio,room=folio.reservation.room,recipe=recipe,quantity=qty,reason=clean_text(v.get('reason'),250))
+    if module in FACILITY_KINDS:
+        facility=get(facility_options(branch,module),v.get('facility'),'Facility in this department required.')
+        start,end=time(v.get('start_at')),time(v.get('end_at'));attendees=integer(v.get('attendees'),1)
+        if end<=start or start<timezone.now() or attendees>facility.capacity:raise ValidationError('Future valid interval and capacity required.')
+        if slots(facility.bookings).filter(start_at__lt=end,end_at__gt=start).exists():raise ValidationError('Facility already booked for overlapping interval.')
+        return FacilityBooking.objects.create(**base(user,branch,note,'reserved'),facility=facility,title=clean_text(v.get('title'),150),contact_reference=clean_text(v.get('contact_reference'),100),start_at=start,end_at=end,attendees=attendees,quote=money(v.get('quote',0)),service_note=clean_text(v.get('service_note') or 'No additional arrangements',500))
+    found=time(v.get('found_at'))
+    if found>timezone.now():raise ValidationError('Found date cannot be in the future.')
+    return LostProperty.objects.create(**base(user,branch,note,'held'),room=room_for(branch,v.get('room')),description=clean_text(v.get('description'),300),location=clean_text(v.get('location'),150),custody_location=clean_text(v.get('custody_location'),150),found_at=found)
+def update(request,module,branch,roles,row,action,v,note):
+    user=request.user
+    if module=='maintenance':
+        if action=='verify':
+            require_manager(roles);state(row,'awaiting_verification')
+            if row.completed_by_id==user.pk:raise PermissionDenied('Independent repair verification required.')
+            row.status='verified'
+        else:
+            require_write(module,roles)
+            if action=='assign':
+                state(row,'reported','assigned');row.technician=clean_text(v.get('technician'),120);row.status='assigned'
+            elif action=='start':state(row,'assigned');row.status='in_progress'
+            elif action=='complete':
+                state(row,'in_progress');row.repair_cost=money(v.get('repair_cost',0));row.cost_reference=clean_text(v.get('cost_reference'),120) if row.repair_cost else ''
+                row.completed_by=user;row.status='awaiting_verification'
+            elif action=='cancel':
+                state(row,'reported','assigned');row.status='cancelled'
+                if row.priority=='critical':raise ValidationError('Critical defects require repair and verification, not cancellation.')
+            elif action=='block_room':
+                state(row,*ACTIVE_MAINTENANCE)
+                if not row.room_id:raise ValidationError('Work order has no room.')
+                from .services import change_room_condition
+                change_room_condition(user,row.room,'out_of_order',note)
+            elif action=='release_room':
+                state(row,'verified')
+                if not row.room_id:raise ValidationError('Work order has no room.')
+                from .services import change_room_condition
+                change_room_condition(user,row.room,'return_to_service',note)
+            else:raise ValidationError('Unsupported maintenance action.')
+    elif module=='laundry':
+        require_write(module,roles)
+        if action=='wash':state(row,'received');row.status='processing'
+        elif action=='count':
+            state(row,'processing')
+            clean=integer(v.get('clean_quantity'));damaged=integer(v.get('damaged_quantity'));missing=integer(v.get('missing_quantity'))
+            if clean+damaged+missing!=row.quantity:raise ValidationError('Clean, damaged and missing quantities must exactly reconcile to received pieces.')
+            row.clean_quantity=clean;row.damaged_quantity=damaged;row.missing_quantity=missing;row.status='counted'
+        elif action=='release':
+            state(row,'counted','partially_released');qty=integer(v.get('released_quantity'),1)
+            if qty>row.clean_quantity-row.released_quantity:raise ValidationError('Cannot release more than available clean pieces.')
+            dest=clean_text(v.get('destination'),150);row.destination=dest;row.released_quantity+=qty
+            history(row,user,'custody_release',note,quantity=qty,destination=dest)
+            row.status='partially_released' if row.released_quantity<row.clean_quantity else 'released'
+        elif action=='close':
+            state(row,'counted','released')
+            if row.released_quantity!=row.clean_quantity:raise ValidationError('Release all clean pieces first.')
+            row.status='closed'
+        else:raise ValidationError('Unsupported laundry action.')
+    elif module=='minibar':
+        state(row,'observed')
+        if row.folio.status!='open' or row.folio.reservation.status!='checked_in':raise ValidationError('Guest folio is no longer open.')
+        if action=='waive':
+            require_manager(roles)
+            if row.created_by_id==user.pk:raise PermissionDenied('Independent waiver required.')
+            row.status='waived'
+        elif action=='link_charge':
+            require_write(module,roles)
+            line=get(POSOrderLine.objects.filter(pos_check__branch_id=branch,voided_at__isnull=True,recipe_id=row.recipe_id,quantity=row.quantity,pos_check__status='settled'),v.get('line'),'Matching complete POS line required.')
+            charge=POSAccountCharge.objects.filter(pos_check=line.pos_check,folio=row.folio,method='room_charge',journal__status='posted',journal__branch_id=branch).first()
+            from .folio_settlement import valid_charge
+            if not charge or not valid_charge(charge,row.folio) or MinibarObservation.objects.filter(line=line).exists():raise ValidationError('Line must be an unused posted room charge on this folio.')
+            row.charge=charge;row.line=line;row.status='charged'
+        else:raise ValidationError('Unsupported minibar action.')
+    elif module in FACILITY_KINDS:
+        require_write(module,roles)
+        if action=='arrive':
+            state(row,'reserved')
+            if not row.start_at<=timezone.now()<row.end_at:raise ValidationError('Arrival must be within the booked interval.')
+            if row.facility.bookings.filter(status='in_use').exclude(pk=row.pk).exists():raise ValidationError('Previous session has not released the facility.')
+            row.actual_attendees=integer(v.get('actual_attendees'),1)
+            if row.actual_attendees>row.facility.capacity:raise ValidationError('Actual attendees exceed capacity.')
+            row.status='in_use'
+        elif action=='complete':
+            state(row,'in_use');row.billing_reference=clean_text(v.get('billing_reference'),120) if v.get('billing_reference') else '';row.status='completed'
+        elif action=='cancel':state(row,'reserved');row.status='cancelled'
+        else:raise ValidationError('Unsupported booking action.')
+    else:
+        if action=='verify_claim':
+            if FO not in roles:raise PermissionDenied('Front Office Manager must verify the claim.')
+            state(row,'held')
+            if row.created_by_id==user.pk:raise PermissionDenied('Independent claim verification required.')
+            row.claim_reference=clean_text(v.get('claim_reference'),150);row.verified_by=user;row.status='claim_verified'
+        elif action=='revoke_claim':
+            if FO not in roles and GM not in roles:raise PermissionDenied('Manager review required.')
+            state(row,'claim_verified');row.verified_by=None;row.claim_reference='';row.status='held'
+        elif action=='return':
+            require_write(module,roles);state(row,'claim_verified')
+            if row.verified_by_id==user.pk:raise PermissionDenied('Return custodian must differ from claim verifier.')
+            row.status='returned'
+        elif action=='transfer':
+            require_write(module,roles);state(row,'held','claim_verified')
+            old=row.custody_location;row.custody_location=clean_text(v.get('custody_location'),150)
+            history(row,user,'custody_transfer',note,from_location=old,to_location=row.custody_location)
+        else:raise ValidationError('Unsupported lost property action.')
+    history(row,user,action,note);row.save();return row
+class SupportingDepartment(APIView):
+    permission_classes=[IsAuthenticated]
+    def get(self,request,module):
+        emp,roles=scope(request,module);branch=emp.branch_id;q=query(module,branch)
+        options={}
+        if module in ('maintenance','lost-property'):
+            options['rooms']=[dict(id=str(r.pk),label=r.number) for r in Room.objects.filter(branch_id=branch,is_active=True).order_by('number')]
+        if module=='maintenance':
+            options['assets']=[dict(id=str(a.pk),label=a.tag+' — '+a.name) for a in FixedAsset.objects.filter(branch_id=branch).order_by('tag')[:500]]
+        if module=='minibar':
+            options['folios']=[dict(id=str(r.pk),label='Room '+r.reservation.room.number+' · '+r.reservation.reference) for r in GuestFolio.objects.filter(branch_id=branch,status='open',reservation__status='checked_in',reservation__room__branch_id=branch,reservation__room__status='occupied').select_related('reservation__room')]
+            options['recipes']=[dict(id=str(r.pk),label=r.name+' · '+r.outlet.name) for r in Recipe.objects.filter(outlet__branch_id=branch,outlet__is_active=True,status='published',is_sub_recipe=False).select_related('outlet').order_by('name')[:500]]
+            options['lines']=[dict(id=str(l.pk),label=l.pos_check.reference+' · '+l.item_name_snapshot+' × '+str(l.quantity),folio=str(l.pos_check.account_charge.folio_id),recipe=str(l.recipe_id),quantity=str(l.quantity)) for l in POSOrderLine.objects.filter(pos_check__branch_id=branch,pos_check__account_charge__method='room_charge',pos_check__account_charge__journal__status='posted',pos_check__account_charge__folio__status='open',voided_at__isnull=True).exclude(pk__in=MinibarObservation.objects.filter(branch_id=branch,line__isnull=False).values('line_id')).select_related('pos_check__account_charge')[:500]]
+        if module in FACILITY_KINDS:
+            options['facilities']=[dict(id=str(r.pk),label=r.name+' · '+str(r.capacity)+' capacity') for r in facility_options(branch,module).order_by('name')]
+            options['facility_register']=[dict(id=str(r.pk),name=r.name,kind=r.kind,capacity=r.capacity) for r in facility_options(branch,module).order_by('name')]
+        # Lost property custody evidence stays within the authorized custody roles and GM.
+        related={'maintenance':('room','asset'),'laundry':(),'minibar':('room','recipe','charge'),'events':('facility',),'recreation':('facility',),'lost-property':('room',)}[module]
+        rows=(q.select_related(*related) if related else q).order_by('-created_at','pk')[:500]
+        counts={s:q.filter(status=s).count() for s in q.order_by().values_list('status',flat=True).distinct()}
+        response=Response(dict(records=[serial(r,module) for r in rows],count=q.count(),counts=counts,options=options,can_write=can_write(module,roles),manager=GM in roles,front_manager=FO in roles))
+        response['Cache-Control']='no-store';return response
+    @transaction.atomic
+    def post(self,request,module):
+        emp,roles=scope(request,module);branch=emp.branch_id;v=request.data;action=v.get('action')
+        note=clean_text(v.get('note'),250,8)
+        Branch.objects.select_for_update().get(pk=branch)
+        if action=='facility':
+            require_write(module,roles)
+            if module not in FACILITY_KINDS:raise ValidationError('Facility module required.')
+            name=clean_text(v.get('name'),120)
+            if HotelFacility.objects.filter(branch_id=branch,name__iexact=name).exists():raise ValidationError('Facility name already exists.')
+            row=HotelFacility.objects.create(branch_id=branch,name=name,kind=choice(v.get('kind'),FACILITY_KINDS[module]),capacity=integer(v.get('capacity'),1),created_by=request.user)
+            return Response(dict(id=str(row.pk),name=row.name),status=201)
+        if action=='create':return Response(serial(create(request,module,branch,roles,v,note),module),status=201)
+        row=get(query(module,branch).select_for_update(),v.get('id'),'Department record not found in assigned property.')
+        return Response(serial(update(request,module,branch,roles,row,action,v,note),module))

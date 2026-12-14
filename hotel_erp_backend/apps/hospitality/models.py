@@ -1062,3 +1062,117 @@ class HousekeepingTask(models.Model):
     rework_count = models.PositiveIntegerField(default=0)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['room'],condition=models.Q(status__in=('unassigned','assigned','in_progress','awaiting_inspection')),name='housekeeping_one_active_room_task'), models.CheckConstraint(condition=models.Q(status__in=('unassigned','cancelled'))|models.Q(assigned_to__isnull=False),name='housekeeping_assignment_required')]
+
+
+class MaintenanceWorkOrder(models.Model):
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    branch = models.ForeignKey('departments.Branch',on_delete=models.PROTECT)
+    created_by = models.ForeignKey('accounts.User',on_delete=models.PROTECT,related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    history = models.JSONField(default=list)
+    status = models.CharField(max_length=24)
+    room = models.ForeignKey('hospitality.Room',on_delete=models.PROTECT,null=True,blank=True)
+    asset = models.ForeignKey('finance.FixedAsset',on_delete=models.PROTECT,null=True,blank=True)
+    location = models.CharField(max_length=150)
+    category = models.CharField(max_length=30)
+    description = models.CharField(max_length=500)
+    priority = models.CharField(max_length=12)
+    due_date = models.DateField()
+    preventive = models.BooleanField(default=False)
+    technician = models.CharField(max_length=120,blank=True)
+    repair_cost = models.DecimalField(max_digits=18,decimal_places=2,default=0)
+    cost_reference = models.CharField(max_length=120,blank=True)
+    completed_by = models.ForeignKey('accounts.User',on_delete=models.PROTECT,related_name='+',null=True,blank=True)
+    class Meta:
+        constraints=[models.CheckConstraint(condition=models.Q(repair_cost__gte=0),name='hotel_maintenance_cost_nonnegative')]
+
+
+class LaundryBatch(models.Model):
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    branch = models.ForeignKey('departments.Branch',on_delete=models.PROTECT)
+    created_by = models.ForeignKey('accounts.User',on_delete=models.PROTECT,related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    history = models.JSONField(default=list)
+    status = models.CharField(max_length=24)
+    linen_type = models.CharField(max_length=100)
+    source = models.CharField(max_length=150)
+    quantity = models.PositiveIntegerField()
+    clean_quantity = models.PositiveIntegerField(default=0)
+    damaged_quantity = models.PositiveIntegerField(default=0)
+    missing_quantity = models.PositiveIntegerField(default=0)
+    released_quantity = models.PositiveIntegerField(default=0)
+    destination = models.CharField(max_length=150,blank=True)
+    class Meta:
+        constraints=[models.CheckConstraint(condition=models.Q(quantity__gt=0,quantity__gte=models.F('clean_quantity')+models.F('damaged_quantity')+models.F('missing_quantity'),released_quantity__lte=models.F('clean_quantity')),name='hotel_laundry_quantities_valid')]
+
+
+class MinibarObservation(models.Model):
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    branch = models.ForeignKey('departments.Branch',on_delete=models.PROTECT)
+    created_by = models.ForeignKey('accounts.User',on_delete=models.PROTECT,related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    history = models.JSONField(default=list)
+    status = models.CharField(max_length=24)
+    folio = models.ForeignKey('hospitality.GuestFolio',on_delete=models.PROTECT)
+    room = models.ForeignKey('hospitality.Room',on_delete=models.PROTECT)
+    recipe = models.ForeignKey('materials_control.Recipe',on_delete=models.PROTECT)
+    quantity = models.DecimalField(max_digits=14,decimal_places=4)
+    charge = models.ForeignKey('hospitality.POSAccountCharge',on_delete=models.PROTECT,null=True,blank=True)
+    line = models.OneToOneField('hospitality.POSOrderLine',on_delete=models.PROTECT,null=True,blank=True)
+    reason = models.CharField(max_length=250)
+    class Meta:
+        constraints=[models.CheckConstraint(condition=models.Q(quantity__gt=0),name='hotel_minibar_positive_quantity'),models.CheckConstraint(condition=models.Q(status='charged',charge__isnull=False,line__isnull=False)|(~models.Q(status='charged')&models.Q(charge__isnull=True,line__isnull=True)),name='hotel_minibar_charge_links'),models.UniqueConstraint(fields=['folio','recipe'],condition=models.Q(status='observed'),name='hotel_minibar_one_pending_item')]
+
+
+class HotelFacility(models.Model):
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    branch = models.ForeignKey('departments.Branch',on_delete=models.PROTECT)
+    name = models.CharField(max_length=120)
+    kind = models.CharField(max_length=20)
+    capacity = models.PositiveIntegerField()
+    created_by = models.ForeignKey('accounts.User',on_delete=models.PROTECT,related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=['branch','name'],name='hotel_facility_name_unique'),models.CheckConstraint(condition=models.Q(capacity__gt=0),name='hotel_facility_capacity_positive')]
+
+
+class FacilityBooking(models.Model):
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    branch = models.ForeignKey('departments.Branch',on_delete=models.PROTECT)
+    created_by = models.ForeignKey('accounts.User',on_delete=models.PROTECT,related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    history = models.JSONField(default=list)
+    status = models.CharField(max_length=24)
+    facility = models.ForeignKey('hospitality.HotelFacility',on_delete=models.PROTECT,related_name='bookings')
+    title = models.CharField(max_length=150)
+    contact_reference = models.CharField(max_length=100)
+    start_at = models.DateTimeField()
+    end_at = models.DateTimeField()
+    attendees = models.PositiveIntegerField()
+    actual_attendees = models.PositiveIntegerField(default=0)
+    quote = models.DecimalField(max_digits=18,decimal_places=2,default=0)
+    service_note = models.CharField(max_length=500,blank=True)
+    billing_reference = models.CharField(max_length=120,blank=True)
+    class Meta:
+        constraints=[models.CheckConstraint(condition=models.Q(end_at__gt=models.F('start_at'),attendees__gt=0,quote__gte=0),name='hotel_facility_booking_valid')]
+
+
+class LostProperty(models.Model):
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    branch = models.ForeignKey('departments.Branch',on_delete=models.PROTECT)
+    created_by = models.ForeignKey('accounts.User',on_delete=models.PROTECT,related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    history = models.JSONField(default=list)
+    status = models.CharField(max_length=24)
+    room = models.ForeignKey('hospitality.Room',on_delete=models.PROTECT,null=True,blank=True)
+    description = models.CharField(max_length=300)
+    location = models.CharField(max_length=150)
+    custody_location = models.CharField(max_length=150)
+    found_at = models.DateTimeField()
+    verified_by = models.ForeignKey('accounts.User',on_delete=models.PROTECT,related_name='+',null=True,blank=True)
+    claim_reference = models.CharField(max_length=150,blank=True)
