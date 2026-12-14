@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useDrawerFocus } from '../lib/useDrawerFocus'
 import { useApp } from '../state/AppContext'
 import { HelpLabel } from './HelpLabel'
 import { Icon } from './Icon'
@@ -67,6 +68,8 @@ function categoryOptionLabel(option: string, categories: Row[]): string {
 export default function FormDrawer() {
   const app = useApp()
   const f = app.form
+  const drawerRef=useRef<HTMLDivElement>(null)
+  useDrawerFocus(drawerRef,Boolean(f),app.closeForm,app.formSaving)
   const [values, setValues] = useState<Row>({})
   const [step, setStep] = useState(0)
   const [requestedSearchField, setRequestedSearchField] = useState('')
@@ -383,7 +386,7 @@ export default function FormDrawer() {
   return (
     <>
       <div className="form-overlay" onClick={app.formSaving ? undefined : app.closeForm} style={{ position: 'fixed', inset: 0, zIndex: 70, background: 'rgba(16,17,33,.4)' }} />
-      <div className="form-drawer" style={{ position: 'fixed', top: 0, right: 0, bottom: 0, zIndex: 71, width: newEmployee?640:520, maxWidth: '94vw', background: 'var(--surface)', boxShadow: '-8px 0 28px rgba(15,23,42,.16)', display: 'flex', flexDirection: 'column', animation: 'slideIn .22s ease' }}>
+      <div ref={drawerRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} aria-busy={app.formSaving} className="form-drawer" style={{ position: 'fixed', top: 0, right: 0, bottom: 0, zIndex: 71, width: newEmployee?640:520, maxWidth: '94vw', background: 'var(--surface)', boxShadow: '-8px 0 28px rgba(15,23,42,.16)', display: 'flex', flexDirection: 'column', animation: 'slideIn var(--axis-motion-drawer, 180ms) ease-out' }}>
         <div className="form-page-header" style={{ padding: '18px 22px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div className="form-page-title">
             <div style={{ fontSize: 17, fontWeight: 650, color: 'var(--text)' }}>{title}</div>

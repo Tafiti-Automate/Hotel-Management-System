@@ -1,4 +1,5 @@
-import { useEffect, type CSSProperties, type ReactNode } from 'react'
+import { useRef, type CSSProperties, type ReactNode } from 'react'
+import { useDrawerFocus } from '../lib/useDrawerFocus'
 import { chipStyleFor, statusPresentation } from '../lib/theme'
 import { Icon } from './Icon'
 import { Avatar } from './Avatar'
@@ -26,13 +27,8 @@ export default function RecordDetailDrawer({
   labels = {},
   actions,
 }: RecordDetailDrawerProps) {
-  useEffect(() => {
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', closeOnEscape)
-    return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [onClose])
+  const drawerRef=useRef<HTMLElement>(null)
+  useDrawerFocus(drawerRef,true,onClose)
 
   const orderedKeys = [
     ...preferredKeys,
@@ -46,7 +42,7 @@ export default function RecordDetailDrawer({
   return (
     <>
       <div className="record-detail-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }} />
-      <aside className="record-detail-drawer" role="dialog" aria-modal="true" aria-label={`${title} details`}>
+      <aside ref={drawerRef} tabIndex={-1} className="record-detail-drawer" role="dialog" aria-modal="true" aria-label={`${title} details`}>
         <header style={headerStyle}>
           {record.photo || record.photoUrl || record.photo_url
             ? <Avatar src={String(record.photo || record.photoUrl || record.photo_url)} name={String(subtitle || record.name || title)} size={46} radius={10} />
@@ -56,7 +52,7 @@ export default function RecordDetailDrawer({
             <span style={{ display: 'block', marginTop: 3, overflow: 'hidden', color: 'var(--text)', fontSize: 18, fontWeight: 800, textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{subtitle || reference || 'Record details'}</span>
           </span>
           {status && <span style={chipStyleFor(status)}>{statusPresentation(status).label}</span>}
-          <button type="button" onClick={onClose} title="Close details" aria-label="Close details" className="hover-surface2" style={closeButton}><Icon name="close" size={19} /></button>
+          <button type="button" onClick={onClose} title="Close details" aria-label="Close details" data-drawer-initial-focus className="hover-surface2" style={closeButton}><Icon name="close" size={19} /></button>
         </header>
 
         <div style={{ padding: 20, overflowY: 'auto' }}>

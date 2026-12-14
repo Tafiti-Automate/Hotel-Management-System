@@ -1,5 +1,5 @@
 import { operationalStatus, signalStyle } from '../lib/operationalSignals'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   flexRender, getCoreRowModel, getFilteredRowModel, getPaginationRowModel,
   getSortedRowModel, useReactTable,
@@ -44,6 +44,16 @@ export default function EnterpriseTable<T extends { id?: string }>({
   const visibleRows = useMemo(() => activeStatus && statusColumn ? rows.filter(row => operationalStatus(statusColumn.value(row)).label === activeStatus) : rows, [rows, activeStatus, statusColumn])
   const [selection, setSelection] = useState<RowSelectionState>({})
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize })
+  const [composing,setComposing]=useState(false)
+  // Transaction selection tables retain deliberate search/confirmation semantics.
+  const automaticSearch=!onSelectionChange
+  useEffect(()=>{
+    if(!automaticSearch||composing||searchDraft===search)return
+    const timer=window.setTimeout(()=>{
+      setSearch(searchDraft);setPagination(current=>({...current,pageIndex:0}))
+    },250)
+    return ()=>window.clearTimeout(timer)
+  },[automaticSearch,composing,searchDraft,search])
   const definitions = useMemo<ColumnDef<T>[]>(() => [
     ...(onSelectionChange ? [{
       id: '_select', header: ({ table }) => <input aria-label="Select all visible rows" type="checkbox"
@@ -91,12 +101,13 @@ export default function EnterpriseTable<T extends { id?: string }>({
     <div className="mc-dense-toolbar tw:flex tw:items-center tw:justify-between tw:gap-3 tw:flex-wrap">
       <div style={{display:'flex',alignItems:'center',gap:6}}><div className="mc-search-wrap"><Icon name="search" size={15}/><input
         aria-label={'Search ' + label} value={searchDraft} onChange={(event) => setSearchDraft(event.target.value)}
-        onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();setSearch(searchDraft);setPagination(current=>({...current,pageIndex:0}))}}}
+        onCompositionStart={()=>setComposing(true)} onCompositionEnd={()=>setComposing(false)}
+        onKeyDown={event=>{if(event.key==='Enter'&&!event.nativeEvent.isComposing&&!composing){event.preventDefault();setSearch(searchDraft);setPagination(current=>({...current,pageIndex:0}))}}}
         placeholder={'Find ' + label.toLowerCase() + '…'} /></div>
         <button type="button" className="mc-action" onClick={()=>{setSearch(searchDraft);setPagination(current=>({...current,pageIndex:0}))}}>Search</button>
         {(search || searchDraft) && <button type="button" className="mc-action" onClick={()=>{setSearch('');setSearchDraft('');setPagination(current=>({...current,pageIndex:0}))}}>Clear</button>}
       </div>
-      <div className="mc-toolbar-end">{!onSelectionChange && statusOptions.length > 1 && <label style={{display:'inline-flex',alignItems:'center',gap:6}}>Status <select aria-label={'Filter ' + label + ' by status'} value={activeStatus} onChange={event=>{setStatusFilter(event.target.value);setPagination(current=>({...current,pageIndex:0}))}}><option value="">All statuses</option>{statusOptions.map(status=><option key={status} value={status}>{status}</option>)}</select></label>}{actions}<span className="mc-count">{table.getFilteredRowModel().rows.length.toLocaleString()} records</span>
+      <div className="mc-toolbar-end">{!onSelectionChange && statusOptions.length > 1 && <label style={{display:'inline-flex',alignItems:'center',gap:6}}>Status <select aria-label={'Filter ' + label + ' by status'} value={activeStatus} onChange={event=>{setStatusFilter(event.target.value);setPagination(current=>({...current,pageIndex:0}))}}><option value="">All statuses</option>{statusOptions.map(status=><option key={status} value={status}>{status}</option>)}</select></label>}{actions}<span className="mc-count" role="status" aria-live="polite">{automaticSearch&&searchDraft!==search&&!composing?'Filtering…':table.getFilteredRowModel().rows.length.toLocaleString()+' records'}</span>
         {onOpen && <span className="mc-key-hint">↑ ↓ Navigate · Enter Open</span>}</div>
     </div>
     <div className="mc-dense-scroll"><table className="mc-dense-table">
@@ -112,7 +123,7 @@ export default function EnterpriseTable<T extends { id?: string }>({
       </th>)}</tr>)}</thead>
       <tbody>{table.getRowModel().rows.map((row) => <tr key={row.id} className={row.getIsSelected() ? 'mc-row-selected' : ''}
         tabIndex={onOpen ? 0 : -1}
-        onClick={(event) => { if (onOpen && !(event.target as HTMLElement).closest('button,input,select,a')) onOpen(row.original) }}
+        onClick={(event) => { if (onOpen && !(event.target as HTMLElement).closest('button,input,select,a,textarea,label,[role="button"]')) onOpen(row.original) }}
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget) return
           if (event.key === 'Enter' && onOpen) { event.preventDefault(); onOpen(row.original) }

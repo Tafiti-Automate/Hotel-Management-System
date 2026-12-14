@@ -2,6 +2,7 @@ name: Hotel visual smoke tests
 on:
   push:
     branches:
+      - 'back$front'
       - 'feature/pos-bill-preview-20261205'
       - 'feature/client-acceptance-20261207'
     paths:

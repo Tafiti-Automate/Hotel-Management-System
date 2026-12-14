@@ -58,6 +58,8 @@ import '../src/supplier-directory-premium.css'
 /* Final screen-only readability layer; document printing remains separate. */
 import '../src/operational-typography.css'
 import '../src/pos-report-centre.css'
+/* Shared interaction primitives, scoped to screen media; no document-print changes. */
+import '../src/fluid-enterprise.css'
 
 export const metadata: Metadata = {
   title: PRODUCT_NAME,

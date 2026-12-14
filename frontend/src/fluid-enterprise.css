@@ -1,0 +1,44 @@
+/* Tafiti AXIS Fluid Enterprise Experience: shared screen-only interaction rules.
+   Preserve semantic status colors, accounting documents and all business logic. */
+@media screen {
+.application-root.screen-app {
+  --axis-motion-feedback:100ms;
+  --axis-motion-drawer:180ms;
+  --axis-motion-ease:cubic-bezier(.2,.7,.2,1);
+}
+.application-root.screen-app .neo-nav-item,
+.application-root.screen-app .mc-action,
+.application-root.screen-app .mc-sort-head {
+  transition:background-color var(--axis-motion-feedback) ease,color var(--axis-motion-feedback) ease,border-color var(--axis-motion-feedback) ease;
+}
+.application-root.screen-app .mc-dense-panel {
+  min-width:0;
+  overflow:hidden;
+}
+.application-root.screen-app .mc-dense-scroll {
+  min-width:0;max-width:100%;overscroll-behavior-inline:contain;
+}
+.application-root.screen-app .mc-dense-table :is(th,td) {
+  font-variant-numeric:tabular-nums;
+}
+.application-root.screen-app .mc-dense-table tbody tr:focus-visible {
+  outline:2px solid var(--accent);outline-offset:-2px;
+}
+.application-root.screen-app .mc-dense-table tbody tr:focus-within {
+  background:var(--surface-2);
+}
+.application-root.screen-app .record-detail-drawer,
+.application-root.screen-app .form-drawer {
+  animation:axis-drawer-enter var(--axis-motion-drawer) var(--axis-motion-ease) both!important;
+  outline:none;
+}
+.application-root.screen-app .record-detail-drawer :is(button,input,select,textarea,a):focus-visible,
+.application-root.screen-app .form-drawer :is(button,input,select,textarea,a):focus-visible {
+  outline:2px solid var(--accent);outline-offset:2px;
+}
+@keyframes axis-drawer-enter {from{transform:translateX(100%)}to{transform:translateX(0)}}
+@media (prefers-reduced-motion:reduce){
+ .application-root.screen-app :is(.record-detail-drawer,.form-drawer){animation:none!important}
+ .application-root.screen-app :is(.neo-nav-item,.mc-action,.mc-sort-head){transition:none!important}
+}
+}

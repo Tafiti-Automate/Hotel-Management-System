@@ -48,6 +48,12 @@ try {
       assert.equal(value,mode==='dark'?'#172626':'#EAF1F1')
     })
     await color(page,'.neo-workspace','background-color',rgb(mode==='dark'?'172626':'EAF1F1'))
+    if(viewport.label==='desktop') {
+      await color(page,'.neo-nav-item','border-top-left-radius','6px')
+      await color(page,'.application-root','--axis-motion-drawer','180ms')
+      const timings=await page.evaluate(()=>{const navigation=performance.getEntriesByType('navigation')[0];return {domContentLoaded:navigation?.domContentLoadedEventEnd,load:navigation?.loadEventEnd}})
+      console.log('Synthetic navigation timing',mode,JSON.stringify(timings))
+    }
     await screen(page,'dashboard-'+mode+'-'+viewport.label)
     assert.equal(await page.locator('.neo-nav-item').filter({hasText:'Security Centre'}).count(),0,'Cost Controller must not see Security Centre')
     if(viewport.label==='desktop'){

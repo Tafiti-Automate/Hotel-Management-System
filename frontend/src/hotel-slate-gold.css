@@ -6,10 +6,10 @@
   --hotel-gold:#D4A62A;--hotel-gold-hover:#C3921C;--hotel-gold-ink:#23312E;
   --hotel-canvas:#EAF1F1;--hotel-panel:#FFFFFF;--hotel-soft:#F5F8F8;--hotel-mist:#DCE9E8;
   --hotel-line:#D9E2E2;--hotel-line-strong:#B9CDCB;
-  --hotel-ink:#23312E;--hotel-muted:#526662;--hotel-faint:#617570;
+  --hotel-ink:#23312E;--hotel-muted:#526662;--hotel-faint:#536762;
   --hotel-accent:#36514B;--hotel-accent-hover:#2B443E;--hotel-accent-soft:#DCE9E5;
-  --hotel-shadow:0 6px 20px rgba(35,49,46,.07);
-  --hotel-card-radius:14px;--hotel-control-radius:10px;
+  --hotel-shadow:0 1px 2px rgba(35,49,46,.05);
+  --hotel-card-radius:8px;--hotel-control-radius:6px;
 }
 .application-root:is(.screen-app,.screen-launchpad).mode-dark {
   --hotel-canvas:#172626;--hotel-panel:#233737;--hotel-soft:#2A4140;--hotel-mist:#304B49;
@@ -55,17 +55,17 @@
   box-shadow:none!important;border-right:0!important;
 }
 .application-root.screen-app[data-ui-version] .neo-sidebar :is(.neo-nav-heading,.neo-nav-icon,.neo-context-icon) {color:#E8C76B!important}
-.application-root.screen-app[data-ui-version] .neo-sidebar .neo-nav-item {border-radius:24px!important;color:#F4FAF8!important;box-shadow:none!important}
+.application-root.screen-app[data-ui-version] .neo-sidebar .neo-nav-item {border-radius:6px!important;color:#F4FAF8!important;box-shadow:none!important}
 .application-root.screen-app[data-ui-version] .neo-sidebar .neo-nav-item:hover {background:#4B6660!important}
 .application-root.screen-app[data-ui-version] .neo-sidebar .neo-nav-item.is-active {
-  background:#EAF1F1!important;color:#23312E!important;border-radius:24px 4px 4px 24px!important;box-shadow:none!important;
+  background:#EAF1F1!important;color:#23312E!important;border-radius:6px!important;box-shadow:none!important;
 }
 .application-root.screen-app[data-ui-version] .neo-sidebar .neo-nav-item.is-active .neo-nav-icon {color:#846315!important}
-.application-root.screen-app[data-ui-version] .neo-sidebar.is-collapsed .neo-nav-item.is-active {border-radius:14px!important}
+.application-root.screen-app[data-ui-version] .neo-sidebar.is-collapsed .neo-nav-item.is-active {border-radius:6px!important}
 .application-root.screen-app[data-ui-version] .neo-sidebar .neo-context-card {border-radius:12px!important;background:#FFFFFF12!important}
 .application-root.screen-app[data-ui-version] .neo-header {background:var(--hotel-panel)!important;border-color:var(--hotel-line)!important;box-shadow:0 2px 8px rgba(35,49,46,.035)!important}
 .application-root.screen-app[data-ui-version] .neo-header :is(.neo-search,.neo-property-chip,.neo-fiscal-chip,.neo-header-icon,.neo-profile-trigger,.neo-search kbd) {
-  background:var(--hotel-soft)!important;color:var(--hotel-ink)!important;border-color:var(--hotel-line)!important;border-radius:999px!important;
+  background:var(--hotel-soft)!important;color:var(--hotel-ink)!important;border-color:var(--hotel-line)!important;border-radius:var(--hotel-control-radius)!important;
 }
 .application-root.screen-app[data-ui-version] .neo-header .neo-profile-trigger strong{color:var(--hotel-ink)!important}
 .application-root.screen-app[data-ui-version] .neo-header .neo-profile-trigger small{color:var(--hotel-muted)!important}
