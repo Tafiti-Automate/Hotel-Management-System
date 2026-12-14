@@ -1,7 +1,12 @@
 // Isolated browser smoke tests. No production login, mutations or remote hotel data.
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
-import { mkdir } from 'node:fs/promises'
+import { mkdir,writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { installObservers, collectEvidence, summarizeEvidence } from './ux-evidence.mjs'
+const require=createRequire(import.meta.url)
+const axePath=require.resolve('axe-core/axe.min.js')
+const evidence=[]
 const base='http://127.0.0.1:3000'
 const out='visual-artifacts'
 await mkdir(out,{recursive:true})
@@ -13,10 +18,17 @@ async function color(page,selector,property,expected){
   const actual=await page.locator(selector).first().evaluate((el,p)=>getComputedStyle(el).getPropertyValue(p).trim(),property)
   assert.equal(actual,expected,selector+' '+property)
 }
-async function screen(page,name){await page.screenshot({path:out+'/'+name+'.png',fullPage:true,animations:'disabled'})}
+async function screen(page,name){
+ await page.screenshot({path:out+'/'+name+'.png',fullPage:true,animations:'disabled'})
+ if(name==='mobile-offline-notice')return
+ const row=await collectEvidence(page,axePath)
+ evidence.push({name,...row})
+ console.log('UX evidence',name,JSON.stringify(row.metrics),'accessibility findings',row.accessibility.length)
+}
 try {
  for(const viewport of widths){
   const context=await browser.newContext({viewport:{width:viewport.width,height:viewport.height},reducedMotion:'reduce'})
+  await context.addInitScript(installObservers)
   const page=await context.newPage()
   try{
    await page.goto(base)
@@ -35,6 +47,7 @@ try {
       localStorage.setItem('hms_last_activity',String(Date.now()))
       localStorage.setItem('hms_appearance',JSON.stringify({mode,accentName:'Emerald',density:'Airy'}))
     },{user,mode})
+    await ctx.addInitScript(installObservers)
     const page=await ctx.newPage()
     await page.route('**/api/**',async route=>{
       const path=new URL(route.request().url()).pathname.replace(/\/$/,'')
@@ -104,6 +117,7 @@ try {
      localStorage.setItem('hms_last_activity',String(Date.now()))
      localStorage.setItem('hms_appearance',JSON.stringify({mode,accentName:'Emerald',density:'Airy'}))
     },{administrator,mode})
+    await ctx.addInitScript(installObservers)
     const page=await ctx.newPage()
     let failOverview=false
     await page.route('**/api/**',async route=>{
@@ -143,4 +157,47 @@ try {
    }finally{await ctx.close()}
   }
  }
-}finally{await browser.close()}
+ // Role workspace entry checks use synthetic identities and mock responses.
+ const roles=[
+  ['Receptionist','front-desk-reservations',['hospitality.view_reservation','hospitality.view_room','hospitality.view_customer','hospitality.view_guestfolio']],
+  ['Front Office Manager','front-office-dashboard',['hospitality.view_reservation','hospitality.view_room','hospitality.view_roomtype','hospitality.view_customer','hospitality.view_guestfolio']],
+  ['Bartender','bar-pos',['hospitality.view_poscheck']],
+  ['Cashier','bar-pos',['hospitality.view_poscheck']],
+  ['Store Keeper','dashboard',['inventory.view_storerequisition','inventory.view_inventorybalance','inventory.view_storelocation']],
+  ['Procurement Manager','dashboard',['procurement.view_purchaserequisition','procurement.view_purchaseorder']],
+  ['Financial Manager','dashboard',['finance.view_supplierinvoice','finance.view_supplierpayment','procurement.view_purchaseorder']],
+  ['HR Manager','hr-dashboard',['employees.view_employee','departments.view_department']],
+  ['Housekeeper','housekeeping-centre',['hospitality.view_room']],
+  ['Engineering Supervisor','maintenance-centre',['hospitality.view_room']]
+ ]
+ for(const [role,expected,permissions] of roles){
+  const identity={...user,id:'qa-'+role.toLowerCase().replace(/[^a-z]+/g,'-'),name:'Synthetic '+role,role,permissions}
+  for(const viewport of [widths[0],widths[2]]){
+   const ctx=await browser.newContext({viewport:{width:viewport.width,height:viewport.height},reducedMotion:'reduce'})
+   try{
+    await ctx.addInitScript(installObservers)
+    await ctx.addInitScript(({identity})=>{
+     localStorage.setItem('hms_user',JSON.stringify(identity))
+     localStorage.setItem('hms_token','q'.repeat(40))
+     localStorage.setItem('hms_last_activity',String(Date.now()))
+    },{identity})
+    const page=await ctx.newPage()
+    await page.route('**/api/**',async route=>{
+     const path=new URL(route.request().url()).pathname.replace(/\/$/,'')
+     const payload=path.endsWith('/auth/me')?identity:path.endsWith('/api/session')?{authenticated:true}:path.endsWith('/branches')?[{id:'qa-property',name:'Test Property'}]:path.endsWith('/housekeeping-centre')?{rooms:[],tasks:[]}:path.endsWith('/maintenance-centre')?{records:[],rooms:[]}: []
+     await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(payload)})
+    })
+    await page.goto(base)
+    await page.locator('.neo-workspace[data-route="'+expected+'"]').waitFor()
+    await page.locator('.neo-route-skeleton').waitFor({state:'hidden'})
+    const label='role-'+identity.id+'-'+viewport.label
+    await screen(page,label)
+    assert.equal(await page.locator('.neo-sidebar [data-icon-unmapped]').count(),0,label+' has unmapped navigation icons')
+    assert.equal(await page.locator('.neo-nav-item').filter({hasText:'Security Centre'}).count(),0,label+' must not display security centre')
+   }finally{await ctx.close()}
+  }
+ }
+}finally{
+ await writeFile(out+'/ux-evidence.json',JSON.stringify({environment:'Synthetic mocked API; headless Chromium; reduced motion; CI hardware',collectedAt:new Date().toISOString(),scenarios:evidence,summary:summarizeEvidence(evidence)},null,2))
+ await browser.close()
+}

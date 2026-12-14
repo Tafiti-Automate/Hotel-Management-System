@@ -15,6 +15,6 @@ export default function ConnectionNotice(){
  return <section className="axis-connection-notice" data-state={state} aria-label="Connection status">
  <Icon name={state==='offline'?'wifi_off':state==='server'?'cloud_off':'refresh'} size={19}/>
  <div role="status" aria-live="polite"><strong>{title}</strong><span>{detail}</span></div>
- {state!=='offline'&&<button className="mc-action" type="button" disabled={app.apiRefreshing||app.formSaving} onClick={()=>void app.refreshData(true)}>{app.apiRefreshing?'Checking server…':'Refresh confirmed data'}</button>}
+ {state!=='offline'&&<button className="mc-action" type="button" disabled={app.apiRefreshing||app.formSaving} onClick={()=>void app.refreshData()}>{app.apiRefreshing?'Checking server…':'Refresh confirmed data'}</button>}
  </section>
 }
