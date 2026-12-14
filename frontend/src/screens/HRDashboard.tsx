@@ -2,6 +2,7 @@ import OverviewAnalytics from '../components/OverviewAnalytics'
 import { Icon } from '../components/Icon'
 import { Avatar } from '../components/Avatar'
 import { useApp } from '../state/AppContext'
+import { resourcesConfirmed } from '../features/shared/snapshotReadPlan'
 
 export default function HRDashboard() {
   const app = useApp()
@@ -9,6 +10,8 @@ export default function HRDashboard() {
   const canCreateDepartment = app.user.permissions.includes('departments.add_department')
   const employees = app.data.employees
   const departments = app.data.departments
+  const staffConfirmed=resourcesConfirmed(app.apiResourceStatus,['employees'])
+  const departmentsConfirmed=resourcesConfirmed(app.apiResourceStatus,['departments'])
   const active = employees.filter((employee) => employee.status === 'Active').length
   const inactive = employees.length - active
   const datedEmployees = employees
@@ -40,13 +43,13 @@ export default function HRDashboard() {
         {cards.map((card) => (
           <div key={card.label} style={{ padding: 17, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 15, boxShadow: 'var(--shadow-sm)' }}>
             <div style={{ width: 36, height: 36, borderRadius: 10, display: 'grid', placeItems: 'center', background: card.bg }}><Icon name={card.icon} size={20} color={card.tone} /></div>
-            <div style={{ fontSize: 25, fontWeight: 850, color: 'var(--text)', marginTop: 14 }}>{card.value}</div>
+            <div style={{ fontSize: 25, fontWeight: 850, color: 'var(--text)', marginTop: 14 }}>{(card.label==='Departments'?departmentsConfirmed:staffConfirmed)?card.value:'—'}</div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>{card.label}</div>
           </div>
         ))}
       </div>
 
-      <OverviewAnalytics title="Workforce analytics" scope={String(app.user.id)} ready={app.apiStatus==='live'} dateLabel="Employee joining date" groups={Array.from(new Set(employees.map(e=>String(e.department||'Unassigned')))).map(label=>({label,rows:employees.filter(e=>String(e.department||'Unassigned')===label).map(e=>({...e,analytics_date:e.dateJoined}))}))}/>
+      <OverviewAnalytics title="Workforce analytics" scope={String(app.user.id)} ready={app.apiStatus==='live'&&staffConfirmed} dateLabel="Employee joining date" groups={Array.from(new Set(employees.map(e=>String(e.department||'Unassigned')))).map(label=>({label,rows:employees.filter(e=>String(e.department||'Unassigned')===label).map(e=>({...e,analytics_date:e.dateJoined}))}))}/>
       <div className="hr-main-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.5fr) minmax(280px,.7fr)', gap: 16, marginTop: 16 }}>
         <section style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 15, boxShadow: 'var(--shadow-sm)', overflow: 'hidden' }}>
           <div style={{ padding: '16px 17px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -61,7 +64,7 @@ export default function HRDashboard() {
               <span style={{ color: employee.status === 'Active' ? 'var(--good)' : 'var(--text-faint)', background: employee.status === 'Active' ? 'var(--good-soft)' : 'var(--surface-2)', borderRadius: 20, padding: '4px 8px', fontSize: 11.5, fontWeight: 800 }}>{employee.status}</span>
             </button>
           ))}
-          {!employees.length && <div style={{ borderTop: '1px solid var(--border)', padding: 34, textAlign: 'center', color: 'var(--text-faint)', fontSize: 12 }}>No employees registered yet.</div>}
+          {!employees.length && <div style={{ borderTop: '1px solid var(--border)', padding: 34, textAlign: 'center', color: 'var(--text-faint)', fontSize: 12 }}>{staffConfirmed?'No accessible employees registered yet.':'Employee records are not available to this account.'}</div>}
         </section>
 
         <aside style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 15, boxShadow: 'var(--shadow-sm)', padding: 17 }}>

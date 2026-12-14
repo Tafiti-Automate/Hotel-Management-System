@@ -26,6 +26,7 @@ import { isUnauthorizedError } from '../features/shared/httpError'
 import { RefreshCoordinator } from '../features/shared/refreshCoordinator'
 import { clearRegisterViews } from '../features/shared/registerContinuity'
 import { requiresSharedSnapshot,type SnapshotMode } from '../features/shared/workspaceIsolation'
+import type {SnapshotResourceStatus} from '../features/shared/snapshotReadPlan'
 
 export type Screen = 'login' | 'launchpad' | 'app'
 export type Tab = 'overview' | 'procurement' | 'inventory'
@@ -65,6 +66,7 @@ interface AppState {
   workflowAlert: WorkflowAlert | null
   apiStatus: ApiStatus
   apiSnapshotMode: SnapshotMode
+  apiResourceStatus: Record<string,SnapshotResourceStatus>
   apiCoreSyncedAt: number | null
   apiRefreshing: boolean
   apiSyncedAt: number | null
@@ -268,7 +270,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     toast: null,
     workflowAlert: null,
     apiStatus: 'idle',
-    apiSnapshotMode:'none',
+    apiSnapshotMode:'none',apiResourceStatus:{},
     apiCoreSyncedAt:null,
     apiRefreshing:false,
     apiSyncedAt:null,
@@ -360,7 +362,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       toast: null,
       workflowAlert: null,
       apiStatus: 'idle',
-      apiSnapshotMode:'none',
+      apiSnapshotMode:'none',apiResourceStatus:{},
       apiCoreSyncedAt:null,
       apiRefreshing:false,
       apiSyncedAt:null,
@@ -513,14 +515,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       let verified:User|null=null
       patch(hasSnapshot?{apiRefreshing:true}:{apiStatus:'loading',apiRefreshing:true,apiMessage:null})
       try{
-        const authenticatedUser=toUser(await fetchCurrentUser())
+        const authenticatedIdentity=await fetchCurrentUser()
+        const authenticatedUser=toUser(authenticatedIdentity)
         if(!current())return
         const prior=identityRef.current
         const scope=(u:User)=>JSON.stringify([u.id,u.role,u.branchId,u.departmentId,u.isSuperuser,[...u.permissions].sort()])
         if(prior&&scope(prior)!==scope(authenticatedUser)){
           clearRegisterViews();loadedGeneration.current=null;hasSnapshot=false
           dataRef.current=emptyData();bumpData()
-          patch({apiStatus:'loading',apiSnapshotMode:'none',apiCoreSyncedAt:null,apiSyncedAt:null,currentBranch:'',form:null,confirm:null,detail:null})
+          patch({apiStatus:'loading',apiSnapshotMode:'none',apiResourceStatus:{},apiCoreSyncedAt:null,apiSyncedAt:null,currentBranch:'',form:null,confirm:null,detail:null})
         }
         identityRef.current=authenticatedUser
         setUser(old=>JSON.stringify(old)===JSON.stringify(authenticatedUser)?old:authenticatedUser)
@@ -534,22 +537,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         if(!hasSnapshot){
           applyBackendData({branches:core.branches},authenticatedUser)
-          patch({apiSnapshotMode:'core',apiSyncedAt:null,apiCoreSyncedAt:Date.now()})
+          patch({apiSnapshotMode:'core',apiResourceStatus:{},apiSyncedAt:null,apiCoreSyncedAt:Date.now()})
         }else patch({apiCoreSyncedAt:Date.now()})
         // Only independently audited routes skip the broad legacy snapshot.
         // Their data and errors remain owned by their own authorized API calls.
         if(!requiresSharedSnapshot(routeRef.current)){
           loadedGeneration.current=null
           applyBackendData({branches:core.branches},authenticatedUser)
-          patch({apiStatus:'idle',apiSnapshotMode:'core',apiMessage:null,apiSyncedAt:null,apiRefreshing:false})
+          patch({apiStatus:'idle',apiSnapshotMode:'core',apiResourceStatus:{},apiMessage:null,apiSyncedAt:null,apiRefreshing:false})
           return
         }
-        const result=await fetchBackendData(core)
+        const result=await fetchBackendData(core,authenticatedIdentity)
         if(!current())return
         applyBackendData(result.data,authenticatedUser)
         loadedGeneration.current=generation
         const rowsLoaded=Object.values(result.data).reduce((sum,rows)=>sum+(rows?.length||0),0)
-        patch({apiStatus:'live',apiSnapshotMode:'full',apiMessage:`Backend connected; ${rowsLoaded} accessible records loaded`,apiSyncedAt:Date.now(),apiRefreshing:false})
+        patch({apiStatus:'live',apiSnapshotMode:'full',apiResourceStatus:result.availability,apiMessage:`Backend connected; ${rowsLoaded} accessible records loaded`,apiSyncedAt:Date.now(),apiRefreshing:false})
       }catch(error){
         if(!current())return
         const message=errorMessage(error)
@@ -562,10 +565,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
           // Keep only freshly confirmed identity/property context. Never keep
           // partial business records or fabricate a zero financial balance.
           applyBackendData({branches:core.branches},verified)
-          patch({apiStatus:'offline',apiSnapshotMode:'core',apiMessage:message,apiSyncedAt:null,apiRefreshing:false})
+          patch({apiStatus:'offline',apiSnapshotMode:'core',apiResourceStatus:{},apiMessage:message,apiSyncedAt:null,apiRefreshing:false})
         }else{
           dataRef.current=emptyData();bumpData()
-          patch({apiStatus:'offline',apiSnapshotMode:'none',apiCoreSyncedAt:null,apiMessage:message,apiSyncedAt:null,apiRefreshing:false,currentBranch:''})
+          patch({apiStatus:'offline',apiSnapshotMode:'none',apiResourceStatus:{},apiCoreSyncedAt:null,apiMessage:message,apiSyncedAt:null,apiRefreshing:false,currentBranch:''})
           if(!silent)showWorkflowAlert('Backend unavailable',message)
         }
       }
@@ -779,7 +782,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         toast: null,
         workflowAlert: null,
         authMessage: null,
-        apiStatus:'idle',apiSnapshotMode:'none',apiCoreSyncedAt:null,apiSyncedAt:null,apiRefreshing:false,apiMessage:null,currentBranch:'',
+        apiStatus:'idle',apiSnapshotMode:'none',apiResourceStatus:{},apiCoreSyncedAt:null,apiSyncedAt:null,apiRefreshing:false,apiMessage:null,currentBranch:'',
       })
     },
     enterLaunch: () => {

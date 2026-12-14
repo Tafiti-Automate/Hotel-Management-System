@@ -3,6 +3,7 @@ import { isTransportFailure, supplierQuotationMatches } from '../features/shared
 import { ApiHttpError, explainReadFailure } from '../features/shared/httpError'
 import { resolveBackendResourcePath } from '../features/shared/backendResources'
 import { AsyncReadFlight } from '../features/shared/refreshCoordinator'
+import { shouldRequestSnapshotResource, type SnapshotResourceStatus, type SnapshotIdentity } from '../features/shared/snapshotReadPlan'
 
 type ApiRecord = Record<string, unknown>
 type ApiListResult = { rows: ApiRecord[]; error: string | null; status?: number }
@@ -12,6 +13,7 @@ export type ApiStatus = 'idle' | 'loading' | 'live' | 'offline'
 export interface BackendDataResult {
   data: Partial<Record<EntityKey, Row[]>>
   warnings: string[]
+  availability: Record<string,SnapshotResourceStatus>
 }
 
 const endpoints = {
@@ -1259,9 +1261,14 @@ export async function fetchWorkspaceCore() {
   return {result,branches}
 }
 
-export async function fetchBackendData(core?:Awaited<ReturnType<typeof fetchWorkspaceCore>>): Promise<BackendDataResult> {
+export async function fetchBackendData(core?:Awaited<ReturnType<typeof fetchWorkspaceCore>>,identity?:SnapshotIdentity): Promise<BackendDataResult> {
   const entries = await Promise.all(
-    Object.entries(endpoints).map(async ([key, endpoint]) => [key, key==='branches'&&core?core.result:await safeRead(endpoint+'?page_size=100')] as const),
+    Object.entries(endpoints).map(async ([key, endpoint]) => {
+      const result:ApiListResult=key==='branches'&&core?core.result:!shouldRequestSnapshotResource(key,identity)
+        ?{rows:[],error:'List permission not assigned.',status:403}
+        :await safeRead(endpoint+'?page_size=100')
+      return [key,result] as const
+    }),
   )
 
   if(entries.some(([,result])=>result.status===401))throw new ApiHttpError('401: Your session has expired.',401)
@@ -1739,6 +1746,7 @@ export async function fetchBackendData(core?:Awaited<ReturnType<typeof fetchWork
   return {
     data,
     warnings: [],
+    availability:Object.fromEntries(entries.map(([key,result])=>[key,result.status===403?'restricted':'confirmed'] as const)),
   }
 }
 

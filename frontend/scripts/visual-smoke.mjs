@@ -49,9 +49,10 @@ try {
     },{user,mode})
     await ctx.addInitScript(installObservers)
     const page=await ctx.newPage()
-    let ledgerReads=0, itemReads=0
+    let ledgerReads=0, itemReads=0, unnecessaryReads=0
     await page.route('**/api/**',async route=>{
       const path=new URL(route.request().url()).pathname.replace(/\/$/,'')
+      if(['/employees','/inventory-balances','/purchase-orders','/purchase-order-items'].some(suffix=>path.endsWith(suffix))&&new URL(route.request().url()).searchParams.get('page_size')==='100')unnecessaryReads++
       if(path.endsWith('/items')&&viewport.label==='desktop'&&mode==='light'){
        const url=new URL(route.request().url());itemReads++
        assert.equal(url.searchParams.get('page_size'),'100','Startup must explicitly request bounded larger pages')
@@ -69,6 +70,7 @@ try {
     await page.locator('.neo-workspace').waitFor()
     await page.locator('.neo-sync-state.is-live').waitFor({state:'attached'})
     assert.equal(ledgerReads,0,'Startup must not enumerate stock movement history')
+    assert.equal(unnecessaryReads,0,'Limited Cost Controller fixture must not request known-ungranted model lists')
     if(viewport.label==='desktop'&&mode==='light')assert.equal(itemReads,6,'All 525 synthetic article records must be retrieved in six pages')
     assert.equal(await page.locator('.axis-connection-notice[data-state=server]').count(),0,'Expected role denials do not make the backend unavailable')
     await color(page,'.application-root','--bg',mode==='dark'?'#172626':'#EAF1F1').catch(async()=>{

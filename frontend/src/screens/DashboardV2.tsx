@@ -6,6 +6,7 @@ import { Icon } from '../components/Icon'
 import { useApp } from '../state/AppContext'
 import { money } from '../lib/theme'
 import { operationalStatus, signalStyle } from '../lib/operationalSignals'
+import { metricDependencies, resourcesConfirmed, queueDependencies } from '../features/shared/snapshotReadPlan'
 
 type Tone = 'blue' | 'green' | 'amber' | 'red' | 'purple'
 interface Metric { label: string; value: string; hint: string; icon: string; tone: Tone; route: string; routeLabel: string; records?: Activity[] }
@@ -38,10 +39,13 @@ export default function DashboardV2() {
   const app = useApp()
   const role = key(app.user.role)
   const view = buildDashboard(role, app.data)
+  const confirmed=(keys:readonly string[])=>resourcesConfirmed(app.apiResourceStatus,keys)
+  const metrics=view.metrics.map(metric=>confirmed(metricDependencies(metric.label))?metric:{...metric,value:'—',hint:'Required records are not available to this account',records:undefined})
+  const queueComplete=confirmed(queueDependencies(role))
   const [selection, setSelection] = useState<{scope:string;label:string} | null>(null)
   const [limit, setLimit] = useState(7)
   const scope = JSON.stringify([app.user.id, role, app.currentBranch || app.user.branchName])
-  const selected = selection?.scope === scope ? view.metrics.find(metric => metric.label === selection.label && metric.records !== undefined) : undefined
+  const selected = selection?.scope === scope ? metrics.find(metric => metric.label === selection.label && metric.records !== undefined) : undefined
   const queue = (selected?.records ?? view.activities).slice().sort((a,b)=>b.timestamp-a.timestamp)
   const firstName = app.user.name.split(/\s+/).filter(Boolean)[0] || 'there'
   const branch = app.currentBranch || app.user.branchName || 'Current property'
@@ -78,23 +82,24 @@ export default function DashboardV2() {
     </section>
 
     <section className="neo-metric-grid" aria-label="Key metrics">
-      {view.metrics.map((metric) => <button type="button" key={metric.label} className={`neo-metric-card tone-${metric.tone}`} aria-pressed={metric.records !== undefined ? selected?.label === metric.label : undefined} onClick={() => { if(metric.records !== undefined){setSelection({scope,label:metric.label});setLimit(7)}else app.navTo(metric.route, metric.routeLabel) }}>
+      {metrics.map((metric) => <button type="button" key={metric.label} className={`neo-metric-card tone-${metric.tone}`} aria-pressed={metric.records !== undefined ? selected?.label === metric.label : undefined} onClick={() => { if(metric.records !== undefined){setSelection({scope,label:metric.label});setLimit(7)}else app.navTo(metric.route, metric.routeLabel) }}>
         <span className="neo-metric-icon"><Icon name={metric.icon} size={19} /></span>
         <span className="neo-metric-copy"><small>{metric.label}</small><strong>{metric.value}</strong><em>{metric.hint}</em></span>
         <Icon name="arrow_forward" size={14} />
       </button>)}
     </section>
 
-    <OverviewAnalytics title="Operational analytics" scope={scope} ready={app.apiStatus==='live'} dateLabel="Latest recorded activity date" groups={Array.from(new Set(view.activities.map(a=>a.title.split(' ')[0]))).map(label=>({label:({PR:'Purchase requisitions',LPO:'Purchase orders',GRN:'Goods receipts',Request:'Department requisitions'} as Record<string,string>)[label]||label,rows:view.activities.filter(a=>a.title.split(' ')[0]===label).map(a=>({reference:a.title,status:a.status,analytics_date:a.timestamp?new Date(a.timestamp).toISOString():''}))}))}/>
-    {['cost_controller','store_keeper'].includes(role)&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,320px),1fr))',gap:12}}>
+    <OverviewAnalytics title="Operational analytics" scope={scope} ready={app.apiStatus==='live'&&queueComplete} dateLabel="Latest recorded activity date" groups={Array.from(new Set(view.activities.map(a=>a.title.split(' ')[0]))).map(label=>({label:({PR:'Purchase requisitions',LPO:'Purchase orders',GRN:'Goods receipts',Request:'Department requisitions'} as Record<string,string>)[label]||label,rows:view.activities.filter(a=>a.title.split(' ')[0]===label).map(a=>({reference:a.title,status:a.status,analytics_date:a.timestamp?new Date(a.timestamp).toISOString():''}))}))}/>
+    {['cost_controller','store_keeper'].includes(role)&&confirmed(['balances','stores'])&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,320px),1fr))',gap:12}}>
       <ValueAnalytics title="Stock availability by store" description="Number of recorded stock positions with positive available quantity; not stock valuation." monetary={false} scope={scope} records={app.data.balances.filter(r=>Number.isFinite(Number(r.available))&&Number(r.available)>0).map(r=>({label:String(r.item||r.id),group:String(r.store||'Unassigned'),amount:1}))}/>
       <ValueAnalytics title="Stock availability exceptions" description="Stock positions with zero or negative recorded availability, grouped by store." monetary={false} scope={scope} records={app.data.balances.filter(r=>r.available!==null&&r.available!==undefined&&r.available!==''&&Number.isFinite(Number(r.available))&&Number(r.available)<=0).map(r=>({label:String(r.item||r.id),group:String(r.store||'Unassigned'),amount:1}))}/>
     </div>}
-    {['procurement_manager','procurement_officer','financial_manager','general_manager'].includes(role)&&<ValueAnalytics title="Recorded LPO book by supplier" description="Recorded UGX order amounts, excluding draft, rejected and cancelled orders. Not recognized expenditure or settled payments; other or unknown currencies excluded." scope={scope} records={app.data.orders.filter(r=>String(r.orderCurrency).toUpperCase()==='UGX'&&!['draft','rejected','cancelled','canceled'].includes(key(r.statusCode||r.status))).map(r=>({label:String(r.id),group:String(r.supplier||'Unknown supplier'),amount:r.recordedTotal}))}/>}
+    {['procurement_manager','procurement_officer','financial_manager','general_manager'].includes(role)&&confirmed(['orders','stores','employees'])&&<ValueAnalytics title="Recorded LPO book by supplier" description="Recorded UGX order amounts, excluding draft, rejected and cancelled orders. Not recognized expenditure or settled payments; other or unknown currencies excluded." scope={scope} records={app.data.orders.filter(r=>String(r.orderCurrency).toUpperCase()==='UGX'&&!['draft','rejected','cancelled','canceled'].includes(key(r.statusCode||r.status))).map(r=>({label:String(r.id),group:String(r.supplier||'Unknown supplier'),amount:r.recordedTotal}))}/>}
     {['cost_controller','financial_manager','general_manager'].includes(role)&&<FinancialOverview/>}
     <section className="neo-dashboard-grid">
       <article className="neo-dashboard-card neo-work-queue">
         <header className="neo-card-head"><div><span>Priority queue</span><h2>{selected?.label ?? view.queueTitle}</h2><p>{selected ? `${queue.length} matching records · ${selected.hint}` : view.queueHint}</p>{selected && <button type="button" onClick={()=>{setSelection(null);setLimit(7)}}>Clear filter</button>}</div><button type="button" onClick={() => app.navTo(selected?.route ?? view.queueRoute, selected?.routeLabel ?? view.queueLabel)}>Open queue <Icon name="arrow_forward" size={14} /></button></header>
+        {!queueComplete&&<p className="mc-state" role="status">Showing accessible records only; this queue is not a complete operational count.</p>}
         <div className="neo-activity-list">
           {queue.slice(0, limit).map((activity) => <button type="button" key={`${activity.id}-${activity.title}`} className="neo-activity-row" onClick={() => app.navTo(activity.route, activity.routeLabel)}>
             <span className={`neo-activity-status tone-${toneForStatus(activity.status)}`}><Icon name={iconForStatus(activity.status)} size={15} /></span>
@@ -103,7 +108,7 @@ export default function DashboardV2() {
             <Icon name="chevron_right" size={15} />
           </button>)}
           {queue.length > limit && <button type="button" className="mc-action" onClick={()=>setLimit(value=>value+25)}>Show more ({queue.length-limit} remaining)</button>}
-          {!queue.length && <div className="neo-dashboard-empty"><span><Icon name="task_alt" size={22} /></span><strong>{selected ? 'No matching records' : 'No pending records'}</strong><small>{selected ? 'No accessible records currently match this metric.' : 'No records in this queue.'}</small></div>}
+          {!queue.length && <div className="neo-dashboard-empty"><span><Icon name="task_alt" size={22} /></span><strong>{!queueComplete?'Queue coverage restricted':selected ? 'No matching records' : 'No pending records'}</strong><small>{!queueComplete?'One or more queue sources are unavailable to this account.':selected ? 'No accessible records currently match this metric.' : 'No records in this queue.'}</small></div>}
         </div>
       </article>
 
@@ -114,7 +119,7 @@ export default function DashboardV2() {
           <div className="neo-scope-list">
             <span><small>Property</small><strong>{branch}</strong></span>
             <span><small>Department</small><strong>{department}</strong></span>
-            {view.context.map((item) => <span key={item.label}><small>{item.label}</small><strong>{item.value}</strong></span>)}
+            {view.context.map((item) => <span key={item.label}><small>{item.label}</small><strong>{confirmed(metricDependencies(item.label))?item.value:'—'}</strong></span>)}
           </div>
         </section>
 
