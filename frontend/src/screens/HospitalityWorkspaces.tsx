@@ -173,7 +173,7 @@ type ProvisionalBill = {
   status: 'provisional'; currency: string; draft_total: string; active_line_count: number;
   pax?:number|null; footer_note?:string; posting_date?:string; posting_date_locked?:boolean;
   cashier_session_open: boolean; settlement_enabled: boolean; notice: string; bill_fingerprint: string; discount_total?:string; extra_charge?:{code?:string;label?:string;amount?:string;tax?:string}; extra_charge_total?:string;
-  electronic_evidence_enabled?: boolean; electronic_hold?: boolean; kitchen_hold?:boolean;
+  momo_enabled?:boolean; electronic_evidence_enabled?: boolean; electronic_hold?: boolean; kitchen_hold?:boolean;
   lines: {item: string; quantity: string; unit_price: string; line_total: string}[];
   methods: {code: string; label: string; enabled: boolean}[];
 }
@@ -306,6 +306,7 @@ export function BarPosWorkspace() {
   const [accountReview, setAccountReview] = useState<Row|null>(null)
   const [accountRecord, setAccountRecord] = useState<Row|null>(null)
   const [evidenceStatus, setEvidenceStatus] = useState<Row[]>([])
+  const [momoPhone,setMomoPhone]=useState('')
   const [electronicReceipt,setElectronicReceipt]=useState<Row|null>(null)
   const [preflight, setPreflight] = useState<{check:string; method:string; bill_fingerprint:string; bill_total:string; tendered:string; change:string; settlement_enabled:boolean; blockers:string[]; notice:string} | null>(null)
   const [receipt, setReceipt] = useState<CashReceipt | null>(null)
@@ -669,6 +670,23 @@ export function BarPosWorkspace() {
     }catch(e){setBillError(errorMessage(e))}
     finally{setBillBusy(false)}
   }
+  const requestMomo=async()=>{
+    if(!visibleBill?.momo_enabled||visibleBill.electronic_hold||visibleBill.kitchen_hold||billBusy||saving)return
+    if(!window.confirm('Request exactly UGX '+visibleBill.draft_total+' from the entered phone? Confirm customer consent. Never ask for their PIN.'))return
+    setBillBusy(true);setBillError('')
+    try{
+      const row=await runBackendAction('hospitality-pos-checks',visibleBill.check,'momo-request',{phone:momoPhone,bill_fingerprint:visibleBill.bill_fingerprint,confirmed:true})
+      setEvidenceStatus([row]);setMomoPhone('');setBillPreview(null);setPreflight(null);setSuccess('Request recorded. Check MTN status; do not collect again while pending or uncertain.');await load()
+    }catch(e){setBillError(errorMessage(e))}finally{setBillBusy(false)}
+  }
+  const checkMomo=async(row:Row)=>{
+    if(val(row.check)!==selectedCheck||billBusy||saving)return
+    setBillBusy(true);setBillError('')
+    try{
+      const result=await runBackendAction('hospitality-pos-checks',selectedCheck,'momo-status',{attempt:val(row.provider_request)})
+      setEvidenceStatus(old=>old.map(r=>r.id===row.id?result:r));setBillPreview(null);await load()
+    }catch(e){setBillError(errorMessage(e))}finally{setBillBusy(false)}
+  }
   const finishElectronic=async(row:Row)=>{
     if(val(row.check)!==selectedCheck||row.status!=='matched'||row.settlement_enabled!==true||billBusy||saving)return
     const cashDue=Number(row.cash_due||0)
@@ -963,6 +981,7 @@ export function BarPosWorkspace() {
               <button type="button" className="hs-button" disabled={billBusy||saving||!accountTarget} onClick={()=>void accountAction(true)}>Validate account charge</button></>}
               {accountReview && val(accountReview.check)===visibleBill.check && val(accountReview.bill_fingerprint)===visibleBill.bill_fingerprint && <><p>Validated menu value: UGX {val(accountReview.bill_total)}</p><button type="button" className="hs-button hs-button-primary" disabled={billBusy||saving} onClick={()=>void accountAction(false)}>Confirm account charge</button></>}
             </div>}
+             {posPane==='settle'&&canOpenSession&&visibleBill.momo_enabled&&!visibleBill.electronic_hold&&!visibleBill.kitchen_hold&&<div className="hs-order-form"><h3>MTN MoMo request to pay</h3><p>Full bill only. Customer approves on their own phone. Never enter or request a PIN.</p><label>Customer mobile number<input type="tel" autoComplete="off" value={momoPhone} onChange={e=>setMomoPhone(e.target.value)} placeholder="07XXXXXXXX"/></label><button type="button" className="hs-button hs-button-primary" disabled={billBusy||saving||!momoPhone.trim()} onClick={()=>void requestMomo()}>Request MTN payment</button></div>}
             {posPane==='settle'&&canOpenSession && visibleBill.cashier_session_open && !visibleBill.electronic_hold && !visibleBill.kitchen_hold && <form className="hs-order-form" onSubmit={e=>void prepareSettlement(e)}>
               <label>Settlement validation<select value={tenderMethod} disabled={billBusy} onChange={e=>setTenderMethod(e.target.value as 'cash'|'electronic'|'mixed')}><option value="cash">Cash</option><option value="electronic">Electronic</option><option value="mixed">Cash + electronic</option></select></label>
               <label>{tenderMethod==='cash'?'Proposed cash tender':'Proposed electronic amount'}<input type="number" min="0.01" step="0.01" value={tenderAmount} disabled={billBusy} required onChange={e=>setTenderAmount(e.target.value)}/></label>
@@ -980,7 +999,7 @@ export function BarPosWorkspace() {
           </div>}
         </div>
         {canAdjustBill&&selectedCheck&&<div className="hs-panel-body"><button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void loadAdjustmentOptions()}>Review bill operation history</button>{adjustHistory.map(row=><p key={val(row.id)}>{val(row.action)} · {val(row.reason)} · {val(row.created_at)}</p>)}</div>}
-        {canOpenSession && selectedCheck && <div className="hs-panel-body"><button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void refreshElectronicEvidence()}>Review electronic evidence status</button>{evidenceStatus.filter(row=>val(row.check)===selectedCheck).map(row=><div key={val(row.id)}><p>{val(row.channel)} · {val(row.reference)} · UGX {val(row.amount)} · {val(row.status)}. {Number(row.cash_due)>0&&'Exact cash remainder: UGX '+val(row.cash_due)+'. '}{val(row.notice)}</p>{row.status==='matched'&&row.settlement_enabled===true&&<button className="hs-button hs-button-primary" disabled={billBusy||saving} onClick={()=>void finishElectronic(row)} >{Number(row.cash_due)>0?'Confirm exact cash & settle mixed payment':'Record matched electronic settlement'}</button>}</div>)}</div>}
+        {canOpenSession && selectedCheck && <div className="hs-panel-body"><button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void refreshElectronicEvidence()}>Review electronic evidence status</button>{evidenceStatus.filter(row=>val(row.check)===selectedCheck).map(row=><div key={val(row.id)}><p>{val(row.channel)} · {val(row.reference)} · UGX {val(row.amount)} · {val(row.status)}. {Number(row.cash_due)>0&&'Exact cash remainder: UGX '+val(row.cash_due)+'. '}{val(row.notice)}</p>{row.provider_request&&<><p>MTN status: {val(row.provider_status)} · Phone ending {val(row.payer_hint)} · {val(row.provider_request)}</p>{!['successful','failed'].includes(val(row.provider_status))&&<button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void checkMomo(row)}>Verify MTN status</button>}{row.provider_status==='successful'&&row.status==='pending'&&<p>Provider verified. Await independent Finance review.</p>}</>}{row.status==='matched'&&row.settlement_enabled===true&&<button className="hs-button hs-button-primary" disabled={billBusy||saving} onClick={()=>void finishElectronic(row)} >{Number(row.cash_due)>0?'Confirm exact cash & settle mixed payment':'Record matched electronic settlement'}</button>}</div>)}</div>}
         {canOpenSession && selectedChecks.some(row=>val(row.id)===selectedCheck && row.status==='settled') && <div className="hs-panel-body"><button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void retrieveReceipt()}>Retrieve cash receipt</button> <button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void retrieveElectronic()}>Retrieve electronic receipt</button> <button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void retrieveAccountCharge()}>Retrieve account charge</button></div>}
         {electronicReceipt&&val(electronicReceipt.check)===selectedCheck&&<div className="hs-panel-body"><h3>{Number(electronicReceipt.cash_amount)>0?'Recorded mixed-payment receipt':'Recorded electronic receipt'}</h3><p>{val(electronicReceipt.receipt_number)} · {val(electronicReceipt.channel)} · UGX {val(electronicReceipt.gross)}</p><p>Cash: UGX {val(electronicReceipt.cash_amount)} · Electronic: UGX {val(electronicReceipt.electronic_amount)}</p><p>Provider reference: {val(electronicReceipt.reference)} · Finance journal: {val(electronicReceipt.journal_status)}</p><button className="hs-button" onClick={()=>printElectronic(electronicReceipt)}>Print internal electronic receipt</button><Notice message={val(electronicReceipt.notice)} kind="info"/></div>}
         {accountRecord && val(accountRecord.check)===selectedCheck && <div className="hs-panel-body"><h3>Recorded account charge</h3><p>{val(accountRecord.reference)} · {val(accountRecord.method)} · UGX {val(accountRecord.gross)}</p><Notice message={val(accountRecord.notice)} kind="info"/></div>}

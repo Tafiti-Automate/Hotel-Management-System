@@ -44,7 +44,10 @@ def snapshot(pos_check):
 
 
 def evidence_payload(row):
+    from .provider_payments import payload as provider_payload
+    attempt=getattr(row,'provider_attempt',None)
     return {
+        **(provider_payload(attempt) if attempt else {}),
         "id": str(row.pk), "check": str(row.pos_check_id),
         "check_reference": row.pos_check.reference, "outlet": row.pos_check.outlet.name,
         "channel": row.channel, "reference": row.reference,
@@ -140,6 +143,9 @@ def review_evidence(user, branch_id, evidence_id, *, decision, note):
         raise PermissionDenied("An independent reviewer is required.")
     if row.status != "pending":
         raise ValidationError("Evidence has already been reviewed.")
+    attempt=getattr(row,'provider_attempt',None)
+    if attempt and (attempt.status!='successful' or decision!='matched'):
+        raise ValidationError('MTN requests require authenticated successful status before matching. Uncertain requests cannot be manually released.')
     if decision == "matched" and (pos_check.status != POSCheck.STATUS_OPEN or
             bill_fingerprint(pos_check, snapshot(pos_check)) != row.fingerprint):
         raise ValidationError("Bill changed; investigate before matching.")

@@ -1027,3 +1027,17 @@ class ElectronicClearingAllocation(models.Model):
         return super().save(*args,**kwargs)
     def delete(self,*args,**kwargs):
         raise ValidationError('Clearing evidence cannot be deleted.')
+
+
+class POSProviderAttempt(models.Model):
+    """Persisted before outbound collection."""
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    evidence = models.OneToOneField('hospitality.POSElectronicEvidence',on_delete=models.PROTECT,related_name='provider_attempt')
+    provider = models.CharField(max_length=20,default='mtn_momo')
+    merchant_fingerprint = models.CharField(max_length=64)
+    payer_digest = models.CharField(max_length=64)
+    payer_hint = models.CharField(max_length=4)
+    status = models.CharField(max_length=16,default='unknown',choices=[('unknown','Unknown'),('pending','Pending'),('successful','Successful'),('failed','Failed'),('mismatch','Mismatch')])
+    financial_reference = models.CharField(max_length=100,null=True,blank=True,unique=True)
+    last_checked_at = models.DateTimeField(null=True,blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)

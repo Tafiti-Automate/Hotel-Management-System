@@ -677,6 +677,8 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
             "id", "item_name_snapshot", "quantity", "unit_price_snapshot", "line_total", "voided_at", "discount_amount",
         )
         preview = build_bill_preview(check, lines, cashier_session_open=cashier_session_open)
+        from .provider_payments import enabled as momo_enabled
+        preview["momo_enabled"] = cashier_session_open and momo_enabled(check)
         preview["electronic_evidence_enabled"] = cashier_session_open and evidence_enabled(check.outlet_id)
         preview["electronic_hold"] = check.electronic_evidence.filter(status__in=("pending", "matched")).exists()
         preview["kitchen_hold"] = check.order_lines.filter(kitchen_cancellations__status="pending").exists()
@@ -703,6 +705,20 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
         response = Response(result)
         response["Cache-Control"] = "no-store"
         return response
+
+    @action(detail=True, methods=("post",), url_path="momo-request")
+    def momo_request(self,request,pk=None):
+        from .provider_payments import start
+        a=start(request.user,self.get_object(),request.data.get('phone'),request.data.get('bill_fingerprint'),request.data.get('confirmed'))
+        return Response(evidence_payload(a.evidence),status=201,headers={'Cache-Control':'no-store'})
+
+    @action(detail=True, methods=("post",), url_path="momo-status")
+    def momo_status(self,request,pk=None):
+        from .provider_payments import refresh
+        from rest_framework import serializers
+        key=serializers.UUIDField().run_validation(request.data.get('attempt'))
+        a=refresh(request.user,self.get_object(),key)
+        return Response(evidence_payload(a.evidence),headers={'Cache-Control':'no-store'})
 
     @action(detail=True, methods=("post",), url_path="electronic-evidence")
     def electronic_evidence(self, request, pk=None):

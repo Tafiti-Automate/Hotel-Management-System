@@ -10,6 +10,8 @@ def validate_post(journal):
     r=POSElectronicReceipt.objects.filter(journal=journal,pos_check__branch_id=journal.branch_id,session__branch_id=journal.branch_id).select_related('evidence','pos_check','clearing_account','session').first()
     if not r or r.evidence.status!='settled' or r.evidence.pos_check_id!=r.pos_check_id or r.evidence.session_id!=r.session_id or r.evidence.amount+r.cash_amount!=r.gross or r.evidence.planned_cash_amount!=r.cash_amount or r.business_date!=journal.business_date or r.evidence.business_date!=r.business_date or r.pos_check.status!='settled' or r.session.outlet_id!=r.pos_check.outlet_id or journal.source_key!='native-pos-electronic:'+str(r.pos_check_id) or not r.evidence.reviewed_by_id or r.evidence.reviewed_by_id==r.session.cashier.user_id:
         raise ValidationError('Electronic receipt source mismatch.')
+    attempt=getattr(r.evidence,'provider_attempt',None)
+    if attempt and (attempt.status!='successful' or attempt.financial_reference!=r.evidence.reference):raise ValidationError('Verified provider evidence mismatch.')
     if r.clearing_account.kind!='asset' or r.clearing_account.is_cash or r.clearing_account.branch_id!=journal.branch_id or journal.cash_activity!=('operating' if r.cash_amount else ''):
         raise ValidationError('Electronic clearing account or cash classification mismatch.')
     debits=list(journal.lines.filter(account=r.clearing_account,debit=r.evidence.amount,credit=0))

@@ -1,5 +1,5 @@
 from django.urls import path
-from apps.hospitality.electronic_finance_api import ElectronicEvidenceRegister, ElectronicEvidenceReview
+from apps.hospitality.electronic_finance_api import ElectronicEvidenceRegister, ElectronicEvidenceReview, ProviderEvidenceRefresh
 from apps.hospitality.authorization_api import SettlementAuthorizationRegister, SettlementAuthorizationAction
 from apps.hospitality.cash_reversal_api import CashReversalRegister, CashReversalDecision
 from apps.hospitality.item_return_api import ItemReturnRegister,ItemReturnDecision
@@ -66,6 +66,7 @@ urlpatterns = router.urls + [
     path('financial-reports/pos-authorizations/', SettlementAuthorizationRegister.as_view()),
     path('financial-reports/pos-authorizations/<uuid:row_id>/<str:action>/', SettlementAuthorizationAction.as_view()),
     path('financial-reports/electronic-evidence/', ElectronicEvidenceRegister.as_view()),
+    path('financial-reports/electronic-evidence/<uuid:evidence_id>/provider-status/',ProviderEvidenceRefresh.as_view()),
     path('financial-reports/electronic-evidence/<uuid:evidence_id>/review/', ElectronicEvidenceReview.as_view()),
     path('financial-reports/reconciliations/', FinancialReconciliations.as_view()),
     path('financial-reports/reconciliations/<uuid:entry_id>/confirm/', FinancialReconciliationConfirm.as_view()),

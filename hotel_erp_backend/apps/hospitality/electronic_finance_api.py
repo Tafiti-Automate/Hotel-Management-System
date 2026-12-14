@@ -31,3 +31,15 @@ class ElectronicEvidenceReview(FinancialBase):
         response = Response(evidence_payload(row))
         response["Cache-Control"] = "no-store"
         return response
+
+
+class ProviderEvidenceRefresh(FinancialBase):
+    def post(self,request,evidence_id):
+        from .provider_payments import refresh
+        from .models import POSProviderAttempt
+        from rest_framework.exceptions import NotFound
+        branch=self.scope(request)['branch_id']
+        a=POSProviderAttempt.objects.filter(evidence_id=evidence_id,evidence__pos_check__branch_id=branch).select_related('evidence__pos_check').first()
+        if not a:raise NotFound('Provider evidence not found.')
+        a=refresh(request.user,a.evidence.pos_check,a.pk,finance=True)
+        return Response(evidence_payload(a.evidence),headers={'Cache-Control':'no-store'})

@@ -117,6 +117,8 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
         evidence=POSElectronicEvidence.objects.select_for_update().filter(pk=evidence_id,pos_check=check,status="matched",session__cashier=employee).first()
         if not evidence or not evidence.reviewed_by_id or evidence.reviewed_by_id==user.pk or evidence.fingerprint!=fingerprint or evidence.business_date!=timezone.localdate() or not settlement_enabled(check.outlet_id,evidence.channel):
             raise ValidationError("Independently matched same-day evidence and enabled channel required.")
+        attempt=getattr(evidence,"provider_attempt",None)
+        if attempt and (attempt.status!="successful" or attempt.financial_reference!=evidence.reference):raise ValidationError("Verified provider payment required.")
         if mixed_cash!=evidence.planned_cash_amount or (mixed_cash and not mixed_enabled(check.outlet_id,evidence.channel)):
             raise ValidationError("Exact approved cash remainder and mixed tender opt-in required.")
         if check.order_lines.filter(kitchen_cancellations__status="pending").exists():

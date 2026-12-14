@@ -210,3 +210,11 @@ SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 SESSION_SAVE_EVERY_REQUEST = False
 
 from .jazzmin import JAZZMIN_SETTINGS, JAZZMIN_UI_TWEAKS  # noqa: E402,F401
+
+POS_MOMO_ENABLED = os.environ.get("POS_MOMO_ENABLED", "") == "true"
+POS_MOMO_BRANCH = os.environ.get("POS_MOMO_BRANCH", "")
+POS_MOMO_OUTLETS = os.environ.get("POS_MOMO_OUTLETS", "")
+POS_MOMO_BASE_URL = os.environ.get("POS_MOMO_BASE_URL", "")
+POS_MOMO_API_USER = os.environ.get("POS_MOMO_API_USER", "")
+POS_MOMO_API_KEY = os.environ.get("POS_MOMO_API_KEY", "")
+POS_MOMO_SUBSCRIPTION_KEY = os.environ.get("POS_MOMO_SUBSCRIPTION_KEY", "")
