@@ -23,7 +23,7 @@ const endpoints = {
   balances: 'inventory-balances',
   prices: 'supplier-item-prices',
   vendors: 'vendors',
-  ledgers: 'stock-ledger',
+  // Transaction history is loaded on demand, not during global startup.
   batches: 'inventory-batches',
   reorderRules: 'reorder-rules',
   storeRequisitions: 'store-requisitions',
@@ -1254,15 +1254,17 @@ export async function fetchBackendData(): Promise<BackendDataResult> {
     Object.entries(endpoints).map(async ([key, endpoint]) => [key, await safeRead(endpoint)] as const),
   )
 
-  const errors = entries
-    .filter(([, result]) => result.error)
-    .map(([key, result]) => `${key}: ${result.error}`)
   if(entries.some(([,result])=>result.status===401))throw new ApiHttpError('401: Your session has expired.',401)
-  // Permission-denied resources are intentionally absent, not an operational
-  // failure. A failed authorized read must never become a verified zero.
-  if(entries.some(([,result])=>result.error&&result.status!==403)||errors.length===entries.length){
-    throw new Error('Backend snapshot incomplete. '+errors.join(' '))
+  // Restricted resources are expected to be absent for limited roles. Report
+  // only actual read failures, and never present an incomplete authorized
+  // dataset as a verified snapshot.
+  const errors=entries.filter(([,result])=>result.error&&result.status!==403)
+    .map(([key,result])=>`${key}: ${result.error}`)
+  if(errors.length){
+    const detail=errors.slice(0,3).join('\n')
+    throw new Error('Operational data could not be fully retrieved.\n'+detail+(errors.length>3?'\n'+(errors.length-3)+' additional resource failures.':''))
   }
+  if(entries.every(([,result])=>result.status===403))throw new Error('No operational records are accessible for this account. Ask your manager to review your assigned permissions.')
 
   const raw = Object.fromEntries(entries.map(([key, result]) => [key, result.rows])) as Record<keyof typeof endpoints, ApiRecord[]>
   const categoryNames = mapById(raw.categories)
@@ -1475,21 +1477,6 @@ export async function fetchBackendData(): Promise<BackendDataResult> {
       })) : [],
       available: num(row.available_quantity, onHand - num(row.quantity_reserved)),
       value: onHand * (itemPrice.get(itemId) || 0),
-      branchId: storeBranches.get(text(row.store)) || '',
-    }
-  })
-
-  data.ledgers = raw.ledgers.map((row) => {
-    const quantityIn = num(row.quantity_in)
-    const quantityOut = num(row.quantity_out)
-    return {
-      id: idOf(row),
-      date: dateOnly(row.created_at),
-      item: itemNames.get(text(row.item)) || shortId(row.item),
-      type: quantityIn > 0 ? 'In' : 'Out',
-      qty: quantityIn || quantityOut,
-      ref: `${titleCaseStatus(row.reference_type)} ${shortId(row.reference_id)}`,
-      balance: num(row.net_quantity),
       branchId: storeBranches.get(text(row.store)) || '',
     }
   })
@@ -1741,7 +1728,7 @@ export async function fetchBackendData(): Promise<BackendDataResult> {
 
   return {
     data,
-    warnings: entries.map(([, result]) => result.error).filter((error): error is string => Boolean(error)),
+    warnings: [],
   }
 }
 

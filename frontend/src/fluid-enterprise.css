@@ -161,3 +161,12 @@
 }
 }
 @media print{.axis-connection-notice{display:none!important}}
+
+@media screen {
+.application-root .mc-alert-dialog{max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain;box-sizing:border-box}
+.application-root .mc-alert-details{max-height:38vh;overflow:auto;overflow-wrap:anywhere}
+.application-root .axis-connection-detail{display:block;white-space:pre-line;overflow-wrap:anywhere;margin-top:5px;color:var(--text-muted)}
+.application-root.screen-app .axis-ledger-table{max-height:65vh;overflow:auto}
+.application-root.screen-app .axis-ledger-table th{position:sticky;top:0;background:var(--surface-2);z-index:1}
+.application-root.screen-app .axis-ledger-table .axis-amount-cell{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+}

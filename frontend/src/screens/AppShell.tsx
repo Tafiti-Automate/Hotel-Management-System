@@ -50,6 +50,7 @@ const InventoryCatalogue = lazy(() => import('./InventoryCatalogue'))
 const ArticleManagement = lazy(() => import('./ArticleManagement'))
 const SecurityCentre = lazy(() => import('./SecurityCentre'))
 const AuditLog = lazy(() => import('./AuditLog'))
+const StockLedgerRegister = lazy(() => import('./StockLedgerRegister'))
 const AccessManagement = lazy(() => import('./AccessManagement'))
 const EmployeeAccessRequests = lazy(() => import('./EmployeeAccessRequests'))
 const SupplierManagement = lazy(() => import('./SupplierManagement'))
@@ -205,6 +206,7 @@ export default function AppShell() {
   else if (route === 'suppliers') content = <SupplierManagement />
   else if (route === 'supplierItems') content = <SupplierQuotationOptionOne />
   else if (route==='employees'&&(app.user.isSuperuser||['hr manager','system administrator'].includes(role))) content = <EmployeeDirectory />
+  else if (route === 'ledgers') content = <StockLedgerRegister />
   else if (listRoutes.has(route)) content = <ListView />
   else if (route === 'detail') content = <DetailView />
   else if (route === 'maintenance-centre') content = <SupportingDepartment key="maintenance" module="maintenance" />

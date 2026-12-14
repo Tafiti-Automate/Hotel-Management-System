@@ -49,13 +49,19 @@ try {
     },{user,mode})
     await ctx.addInitScript(installObservers)
     const page=await ctx.newPage()
+    let ledgerReads=0
     await page.route('**/api/**',async route=>{
       const path=new URL(route.request().url()).pathname.replace(/\/$/,'')
+      if(path.endsWith('/stock-ledger')){ledgerReads++;await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({count:525,results:[],next:route.request().url()+'?page=2',previous:null})});return}
+      if(['/inventory-batches','/reorder-rules','/stock-issues','/stock-issue-items','/store-returns','/requisitions','/requisition-items','/approvals'].some(suffix=>path.endsWith(suffix))){await route.fulfill({status:403,contentType:'application/json',body:JSON.stringify({detail:'Synthetic role restriction'})});return}
       const payload=path.endsWith('/auth/me')?user:path.endsWith('/api/session')?{authenticated:true}:path.endsWith('/branches')?[{id:'qa-property',name:'Test Property'}]:[]
       await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(payload)})
     })
     await page.goto(base)
     await page.locator('.neo-workspace').waitFor()
+    await page.locator('.neo-sync-state.is-live').waitFor()
+    assert.equal(ledgerReads,0,'Startup must not enumerate stock movement history')
+    assert.equal(await page.locator('.axis-connection-notice[data-state=server]').count(),0,'Expected role denials do not make the backend unavailable')
     await color(page,'.application-root','--bg',mode==='dark'?'#172626':'#EAF1F1').catch(async()=>{
       const value=await page.locator('.application-root').evaluate(el=>getComputedStyle(el).getPropertyValue('--bg').trim().toUpperCase())
       assert.equal(value,mode==='dark'?'#172626':'#EAF1F1')

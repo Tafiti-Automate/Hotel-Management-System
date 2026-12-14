@@ -709,9 +709,10 @@ class SupplierItemPriceViewSet(CostControllerAuthorityMixin, CreatedByModelMixin
 class StockLedgerViewSet(ReadOnlyModelViewSet):
     queryset = StockLedger.objects.select_related("item", "store")
     serializer_class = StockLedgerSerializer
-    filterset_fields = ("item", "store", "reference_type", "reference_id")
+    filterset_fields = ("item", "store", "store__branch", "reference_type", "reference_id")
     search_fields = ("item__name", "item__sku", "store__name", "reference_id")
-    ordering_fields = ("created_at", "quantity_in", "quantity_out")
+    ordering_fields = ("created_at", "quantity_in", "quantity_out", "id")
+    ordering = ("-created_at", "-id")
 
     def get_queryset(self):
         queryset = super().get_queryset()
