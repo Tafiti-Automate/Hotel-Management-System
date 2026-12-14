@@ -19,6 +19,12 @@ def evidence_enabled(outlet_id):
     return str(outlet_id) in {part.strip() for part in raw.split(",") if part.strip()}
 
 
+def settlement_enabled(outlet_id,channel):
+    from apps.hospitality.cash_config import cash_config
+    cfg=cash_config(outlet_id)
+    policy=cfg.get("electronic_settlement") if cfg else None
+    return bool(evidence_enabled(outlet_id) and isinstance(policy,dict) and policy.get("enabled") is True and policy.get("statement_matching_approved") is True and channel in ("mobile_money","card","bank_transfer") and isinstance(policy.get("channels"),list) and channel in policy["channels"])
+
 def require_unheld(pos_check):
     if pos_check.electronic_evidence.filter(status__in=("pending", "matched")).exists():
         raise ValidationError("Electronic evidence is awaiting resolution. Do not collect another payment or change the bill.")
@@ -39,8 +45,10 @@ def evidence_payload(row):
         "amount": format(row.amount, ".2f"), "currency": "UGX",
         "business_date": row.business_date.isoformat(), "status": row.status,
         "review_note": row.review_note,
-        "settlement_enabled": False,
-        "notice": "Evidence only. No payment, receipt, stock movement or journal posted.",
+        "bill_fingerprint": row.fingerprint,
+        "settlement_enabled": row.status=="matched" and row.business_date==timezone.localdate() and row.session.status=="open" and settlement_enabled(row.pos_check.outlet_id,row.channel),
+        "receipt_number": row.receipt.receipt_number if row.status=="settled" else None,
+        "notice": "Electronic sale recorded to clearing; not till cash or fiscal invoice." if row.status=="settled" else "Evidence only. No payment, receipt, stock movement or journal posted.",
     }
 
 
@@ -81,6 +89,10 @@ def submit_evidence(user, pos_check, *, channel, reference, amount, fingerprint)
                 and previous.amount == amount and previous.fingerprint == current):
             return previous, False
         raise ValidationError("This transaction reference is already recorded; contact Finance.")
+    if channel=="bank_transfer":
+        from .models import MembershipReceipt,FolioSettlement
+        if MembershipReceipt.objects.filter(branch_id=pos_check.branch_id,reference__iexact=reference).exists() or FolioSettlement.objects.filter(branch_id=pos_check.branch_id,reference__iexact=reference,deposit__isnull=True).exists():
+            raise ValidationError("Reference already used for a guest or membership payment.")
     require_unheld(pos_check)
     session = CashierSession.objects.select_for_update().filter(
         branch_id=pos_check.branch_id, outlet_id=pos_check.outlet_id,

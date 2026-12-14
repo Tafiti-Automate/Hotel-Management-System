@@ -486,7 +486,7 @@ class POSElectronicEvidence(models.Model):
     fingerprint = models.CharField(max_length=64)
     amount = models.DecimalField(max_digits=15, decimal_places=2)
     business_date = models.DateField()
-    status = models.CharField(max_length=16, choices=[("pending", "Pending review"), ("matched", "Statement matched"), ("rejected", "Rejected")], default="pending")
+    status = models.CharField(max_length=16, choices=[("pending", "Pending review"), ("matched", "Statement matched"), ("rejected", "Rejected"), ("settled", "Settlement recorded")], default="pending")
     created_at = models.DateTimeField(auto_now_add=True)
     reviewed_by = models.ForeignKey("accounts.User", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     reviewed_at = models.DateTimeField(null=True, blank=True)
@@ -921,3 +921,29 @@ class HotelNightAudit(models.Model):
 
     class Meta:
         constraints=[models.UniqueConstraint(fields=['branch','business_date'],condition=models.Q(status__in=('submitted','closed')),name='hotel_one_active_night_audit')]
+
+
+class POSElectronicReceipt(models.Model):
+    """Immutable statement-matched sale; provider clearing is not till cash."""
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    pos_check = models.OneToOneField('hospitality.POSCheck',on_delete=models.PROTECT,related_name='electronic_receipt')
+    evidence = models.OneToOneField('hospitality.POSElectronicEvidence',on_delete=models.PROTECT,related_name='receipt')
+    session = models.ForeignKey('hospitality.CashierSession',on_delete=models.PROTECT,related_name='electronic_receipts')
+    journal = models.OneToOneField('finance.LedgerJournal',on_delete=models.PROTECT)
+    clearing_account = models.ForeignKey('finance.LedgerAccount',on_delete=models.PROTECT)
+    receipt_number = models.CharField(max_length=50,unique=True)
+    business_date = models.DateField()
+    gross = models.DecimalField(max_digits=15,decimal_places=2)
+    net = models.DecimalField(max_digits=15,decimal_places=2)
+    tax = models.DecimalField(max_digits=15,decimal_places=2)
+    cogs = models.DecimalField(max_digits=18,decimal_places=2)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(gross__gt=0,net__gte=0,tax__gte=0,cogs__gte=0),name='pos_electronic_receipt_positive'), models.CheckConstraint(condition=models.Q(gross=models.F('net')+models.F('tax')),name='pos_electronic_tax_balance')]
+
+    def save(self,*args,**kwargs):
+        if not self._state.adding:raise ValidationError('Electronic receipt is immutable.')
+        return super().save(*args,**kwargs)
+
+    def delete(self,*args,**kwargs):
+        raise ValidationError('Electronic receipt cannot be deleted.')

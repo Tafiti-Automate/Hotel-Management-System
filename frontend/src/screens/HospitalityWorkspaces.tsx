@@ -306,6 +306,7 @@ export function BarPosWorkspace() {
   const [accountReview, setAccountReview] = useState<Row|null>(null)
   const [accountRecord, setAccountRecord] = useState<Row|null>(null)
   const [evidenceStatus, setEvidenceStatus] = useState<Row[]>([])
+  const [electronicReceipt,setElectronicReceipt]=useState<Row|null>(null)
   const [preflight, setPreflight] = useState<{check:string; method:string; bill_fingerprint:string; bill_total:string; tendered:string; change:string; settlement_enabled:boolean; blockers:string[]; notice:string} | null>(null)
   const [receipt, setReceipt] = useState<CashReceipt | null>(null)
   const [tillSummary, setTillSummary] = useState<TillSummary | null>(null)
@@ -668,6 +669,32 @@ export function BarPosWorkspace() {
     }catch(e){setBillError(errorMessage(e))}
     finally{setBillBusy(false)}
   }
+  const finishElectronic=async(row:Row)=>{
+    if(val(row.check)!==selectedCheck||row.status!=='matched'||row.settlement_enabled!==true||billBusy||saving)return
+    if(!window.confirm('Record the independently matched electronic payment? This settles the bill and deducts stock. Do not collect funds again.'))return
+    setBillBusy(true);setBillError('')
+    try{
+      const result=await runBackendAction('hospitality-pos-checks',selectedCheck,'settle-electronic',{evidence:val(row.id),bill_fingerprint:val(row.bill_fingerprint)})
+      setElectronicReceipt(result);setEvidenceStatus([]);setBillPreview(null);setPreflight(null);setMenuRevision(n=>n+1)
+      setSuccess('Electronic receipt recorded to clearing; outlet stock deducted. Finance journal awaits approval.')
+      await load()
+    }catch(e){setBillError(errorMessage(e))}finally{setBillBusy(false)}
+  }
+  const retrieveElectronic=async()=>{
+    if(!selectedCheck)return
+    setBillBusy(true);setBillError('')
+    try{setElectronicReceipt(await readBackendPayload('hospitality-pos-checks/'+encodeURIComponent(selectedCheck)+'/electronic-receipt') as unknown as Row)}
+    catch(e){setBillError(errorMessage(e))}finally{setBillBusy(false)}
+  }
+  const printElectronic=(row:Row)=>{
+    const popup=window.open('','_blank','width=500,height=720')
+    if(!popup){setBillError('Allow pop-ups to print the electronic receipt.');return}
+    popup.opener=null;popup.document.title='Internal electronic receipt'
+    for(const content of ['Electronic receipt',val(row.receipt_number),val(row.business_date),val(row.channel)+' · '+val(row.reference),'Gross UGX '+val(row.gross),'Net UGX '+val(row.net),'Tax UGX '+val(row.tax),'Journal: '+val(row.journal_status),val(row.notice)]){
+      const line=popup.document.createElement('p');line.textContent=content;popup.document.body.append(line)
+    }
+    popup.focus();popup.print()
+  }
   const confirmCash = async () => {
     if (!visibleBill || !preflight?.settlement_enabled || tenderMethod !== 'cash' ||
       preflight.check !== visibleBill.check || preflight.bill_fingerprint !== visibleBill.bill_fingerprint ||
@@ -938,8 +965,9 @@ export function BarPosWorkspace() {
           </div>}
         </div>
         {canAdjustBill&&selectedCheck&&<div className="hs-panel-body"><button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void loadAdjustmentOptions()}>Review bill operation history</button>{adjustHistory.map(row=><p key={val(row.id)}>{val(row.action)} · {val(row.reason)} · {val(row.created_at)}</p>)}</div>}
-        {canOpenSession && selectedCheck && <div className="hs-panel-body"><button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void refreshElectronicEvidence()}>Review electronic evidence status</button>{evidenceStatus.filter(row=>val(row.check)===selectedCheck).map(row=><p key={val(row.id)}>{val(row.channel)} · {val(row.reference)} · UGX {val(row.amount)} · {val(row.status)}. No settlement posted.</p>)}</div>}
-        {canOpenSession && selectedChecks.some(row=>val(row.id)===selectedCheck && row.status==='settled') && <div className="hs-panel-body"><button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void retrieveReceipt()}>Retrieve cash receipt</button> <button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void retrieveAccountCharge()}>Retrieve account charge</button></div>}
+        {canOpenSession && selectedCheck && <div className="hs-panel-body"><button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void refreshElectronicEvidence()}>Review electronic evidence status</button>{evidenceStatus.filter(row=>val(row.check)===selectedCheck).map(row=><div key={val(row.id)}><p>{val(row.channel)} · {val(row.reference)} · UGX {val(row.amount)} · {val(row.status)}. {val(row.notice)}</p>{row.status==='matched'&&row.settlement_enabled===true&&<button className="hs-button hs-button-primary" disabled={billBusy||saving} onClick={()=>void finishElectronic(row)}>Record matched electronic settlement</button>}</div>)}</div>}
+        {canOpenSession && selectedChecks.some(row=>val(row.id)===selectedCheck && row.status==='settled') && <div className="hs-panel-body"><button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void retrieveReceipt()}>Retrieve cash receipt</button> <button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void retrieveElectronic()}>Retrieve electronic receipt</button> <button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void retrieveAccountCharge()}>Retrieve account charge</button></div>}
+        {electronicReceipt&&val(electronicReceipt.check)===selectedCheck&&<div className="hs-panel-body"><h3>Recorded electronic receipt</h3><p>{val(electronicReceipt.receipt_number)} · {val(electronicReceipt.channel)} · UGX {val(electronicReceipt.gross)}</p><p>Provider reference: {val(electronicReceipt.reference)} · Finance journal: {val(electronicReceipt.journal_status)}</p><button className="hs-button" onClick={()=>printElectronic(electronicReceipt)}>Print internal electronic receipt</button><Notice message={val(electronicReceipt.notice)} kind="info"/></div>}
         {accountRecord && val(accountRecord.check)===selectedCheck && <div className="hs-panel-body"><h3>Recorded account charge</h3><p>{val(accountRecord.reference)} · {val(accountRecord.method)} · UGX {val(accountRecord.gross)}</p><Notice message={val(accountRecord.notice)} kind="info"/></div>}
         {receipt && receipt.check===selectedCheck && <div className="hs-panel-body">
           <h3>Recorded cash receipt</h3><p>{receipt.receipt_number}</p><p>Total: UGX {receipt.gross} · Change: UGX {receipt.change}</p><p>Finance journal: {receipt.journal_status}</p>

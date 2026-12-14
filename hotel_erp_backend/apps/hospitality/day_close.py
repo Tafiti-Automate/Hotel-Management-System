@@ -39,6 +39,8 @@ def report(outlet,day):
         return {**saved.snapshot,"status":"closed","can_close":False,"closed_at":saved.closed_at.isoformat(),"closure_note":saved.note}
     checks=POSCheck.objects.filter(outlet=outlet,branch_id=outlet.branch_id)
     till=CashierSession.objects.filter(outlet=outlet,branch_id=outlet.branch_id)
+    from .models import POSElectronicReceipt
+    electronic=POSElectronicReceipt.objects.filter(pos_check__in=checks,business_date=day)
     cash=POSCashReceipt.objects.filter(pos_check__in=checks,business_date=day)
     account=POSAccountCharge.objects.filter(pos_check__in=checks,business_date=day)
     refund=POSCashReversal.objects.filter(receipt__pos_check__in=checks,status="paid",journal__business_date=day)
@@ -56,7 +58,7 @@ def report(outlet,day):
     block(KOTCancellation.objects.filter(line__pos_check__in=checks,status="pending").count(),"pending kitchen cancellation(s)")
     block(POSElectronicEvidence.objects.filter(pos_check__in=checks,status__in=("pending","matched")).count(),"unresolved electronic payment record(s)")
     block(POSCashReversal.objects.filter(receipt__pos_check__in=checks,status__in=("pending","approved")).count(),"unresolved refund request(s)")
-    block(sum(q.exclude(journal__status="posted").count() for q in (cash,account,refund,deposits,allocations)),"unposted native journal reference(s)")
+    block(sum(q.exclude(journal__status="posted").count() for q in (cash,account,electronic,refund,deposits,allocations)),"unposted native journal reference(s)")
     block(POSImportBatch.objects.filter(outlet=outlet,business_date=day).count(),"external POS import batch(es)")
     if day!=timezone.localdate(): blockers.append("Only the current local business date may be closed.")
     if not enabled(outlet): blockers.append("Native Close Day is not enabled for this outlet.")
@@ -68,9 +70,9 @@ def report(outlet,day):
     result={"outlet_id":str(outlet.pk),"outlet":outlet.name,"business_date":day.isoformat(),
         "status":"open","can_close":not blockers,"blockers":blockers,"cash_sales":money(amount(cash,"gross")),
         "cash_refunds":money(amount(refund,"amount")),"cash_deposits":money(amount(deposits,"amount")),
-        "account_sales":money(amount(sale_accounts,"gross")),"net_sales_excluding_tax":money(amount(cash,"net")+amount(sale_accounts,"net")-amount(refund,"receipt__net")),
-        "net_tax":money(amount(cash,"tax")+amount(sale_accounts,"tax")-amount(refund,"receipt__tax")),
-        "ingredient_cost":money(amount(cash,"cogs")+amount(account,"cogs")),
+        "electronic_sales":money(amount(electronic,"gross")),"account_sales":money(amount(sale_accounts,"gross")),"net_sales_excluding_tax":money(amount(cash,"net")+amount(electronic,"net")+amount(sale_accounts,"net")-amount(refund,"receipt__net")),
+        "net_tax":money(amount(cash,"tax")+amount(electronic,"tax")+amount(sale_accounts,"tax")-amount(refund,"receipt__tax")),
+        "ingredient_cost":money(amount(cash,"cogs")+amount(electronic,"cogs")+amount(account,"cogs")),
         "internal_consumption_cost":money(amount(account.filter(method__in=("house_use","complimentary")),"cogs")),
         "deposit_allocations":money(amount(allocations,"amount")),
         "expected_cash":money(sum((Decimal(x["expected_cash"]) for x in summaries),ZERO)),

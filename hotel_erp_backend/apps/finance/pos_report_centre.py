@@ -36,7 +36,7 @@ def add(key,title,group,columns,notice='',available=True,current=False):
     CATALOG[key]={'id':key,'title':title,'group':group,'columns':columns,'notice':notice,'available':available,'current':current}
 def blocked(key,title,group,notice):
     add(key,title,group,[],notice,False)
-sales_note='Native posted receipts and charges only; excludes house use and complimentary from revenue reports. Before refunds; use the separate refund payout report for posted refunds by business date. External imports and electronic evidence excluded.'
+sales_note='Native posted receipts and charges only; excludes house use and complimentary from revenue reports. Before refunds; use the separate refund payout report for posted refunds by business date. External imports and unsettled electronic evidence excluded.'
 for key,title in [('sales-summary','POS Sales Summary Report'),('payment-mode','POS Payment Mode'),('cashier-analysis','Cashier Analysis Report'),('waiter-analysis','Waiters Analysis Report'),('table-analysis','Table Sales Analysis Report'),('cashier-daily','POS Cashier Daily Sales Summary'),('waiter-daily','POS Waiter Daily Sales Summary')]:
     add(key,title,'Sales & performance',GROUP,sales_note+' Grouping uses recorded current assignment; not an attribution of historical staff changes.')
 for key,title,group in [
@@ -46,7 +46,7 @@ for key,title,group in [
     ('house_use','POS House Use Report','Exceptions & audit'),('complimentary','POS Complimentary Report','Exceptions & audit')]:
     add(key,title,group,SALE,'Native recorded settlements with posted GL only, before refunds. '+('Internal consumption value is not revenue.' if key in INTERNAL else 'Gross includes tax; this is not a debtor balance or proof of cash collection for account charges.'))
 for key,title,channel in [('phone','POS Phone / Mobile Money Evidence','mobile_money'),('card','POS Card Payment Evidence','card')]:
-    add(key,title,'Payments & settlement',cols('date:Business date','outlet:Outlet','check:Check','reference:External reference','amount:Evidence UGX:money','status:Review status'),'External payment evidence only. Matched evidence is not a settled sale or posted receipt.')
+    add(key,title,'Payments & settlement',cols('date:Business date','outlet:Outlet','check:Check','reference:External reference','amount:Evidence UGX:money','status:Review status'),'External payment evidence only. Matched evidence alone is not a settled sale; settled status indicates a recorded electronic receipt.')
 for key,title in [('item-sales','Item Sales Report'),('item-analysis','Item Sales Analysis Report')]:
     add(key,title,'Sales & performance',cols('outlet:Outlet','item:Menu item','quantity:Quantity:quantity','value:Recorded line value UGX:money','discount:Line discount UGX:money'),'Non-void lines on posted native sales; line values before refunds, excluding extra bill charges. Not a tax-exclusive revenue total.')
 add('sales-costing','Sales Costing Report','Menu & cost control',cols('date:Business date','outlet:Outlet','check:Check','method:Method','net:Net sales UGX:money','cogs:Recorded COGS UGX:money','contribution:Contribution UGX:money'),'Historical settlement cost, not current recipe cost. Excludes internal use and complimentary. Before refunds; contribution excludes overhead.')
@@ -94,17 +94,18 @@ def outlet_filter(query,field,outlet):
 def native_sales(branch,dates,outlet):
     checks=outlet_filter(scoped_checks(branch).filter(status='settled').filter(
         Q(cash_receipt__business_date__range=dates,cash_receipt__journal__status='posted')|
-        Q(account_charge__business_date__range=dates,account_charge__journal__status='posted')),
+        Q(account_charge__business_date__range=dates,account_charge__journal__status='posted')|Q(electronic_receipt__business_date__range=dates,electronic_receipt__journal__status='posted')),
         'outlet_id',outlet).select_related('assigned_waiter__user').order_by('created_at','pk')
     rows=[]
     for check in bounded(checks):
         cash,charge=settlement(check)
-        s=cash or charge
+        electronic=getattr(check,'electronic_receipt',None)
+        s=cash or charge or electronic
         if not s or s.journal.status!='posted' or not dates[0]<=s.business_date<=dates[1]:
             continue
-        method='cash' if cash else charge.method
+        method='cash' if cash else charge.method if charge else electronic.evidence.channel
         rows.append(dict(id=str(check.pk),date=s.business_date.isoformat(),outlet=check.outlet.name,
-            check=check.reference,reference=cash.receipt_number if cash else charge.reference,customer=check.customer_name,
+            check=check.reference,reference=cash.receipt_number if cash else charge.reference if charge else electronic.receipt_number,customer=check.customer_name,
             method=method,cashier=employee_name(s.session.cashier)+' ('+s.session.cashier.user.get_username()+')',waiter=employee_name(check.assigned_waiter)+' ('+check.assigned_waiter.user.get_username()+')' if check.assigned_waiter_id else 'Unassigned',
             table=check.table_name,member=bool(check.membership_id),gross=s.gross,tax=s.tax,net=s.net,cogs=s.cogs,journal=s.journal.status))
     return rows

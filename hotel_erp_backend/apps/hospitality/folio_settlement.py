@@ -107,7 +107,7 @@ def settle(request,employee,v):
         from .models import MembershipReceipt
         if MembershipReceipt.objects.filter(branch_id=branch,reference__iexact=reference).exists():
             raise ValidationError('Reference already used for a membership payment.')
-        if POSElectronicEvidence.objects.filter(pos_check__branch_id=branch,channel='bank_transfer',reference__iexact=reference,status__in=('pending','matched')).exists():
+        if POSElectronicEvidence.objects.filter(pos_check__branch_id=branch,channel='bank_transfer',reference__iexact=reference,status__in=('pending','matched','settled')).exists():
             raise ValidationError('Reference already recorded as POS bank-transfer evidence; reconcile before posting.')
         debit=LedgerAccount.objects.filter(branch_id=branch,code=v['bank_account'],kind='asset',is_cash=True,is_active=True).first()
         if not debit:raise ValidationError('Select the verified bank cash-equivalent ledger.')

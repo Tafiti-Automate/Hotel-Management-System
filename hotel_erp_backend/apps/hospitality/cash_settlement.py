@@ -13,7 +13,7 @@ from apps.finance.ledger_validation import validate_lines
 from apps.finance.models import CashFlow, PaymentMethod
 from apps.hospitality.cash_config import cash_config
 from apps.hospitality.extra_charges import validate_fee_for_settlement
-from apps.hospitality.models import CashierSession, POSCashReceipt, POSAccountCharge, POSCheck
+from apps.hospitality.models import CashierSession, POSCashReceipt, POSAccountCharge, POSCheck, POSElectronicReceipt, POSElectronicEvidence
 from apps.hospitality.account_charges import resolve_target
 from apps.hospitality.settlement_authorizations import SPECIAL_METHODS, INTERNAL_METHODS, resolve_authorization
 from apps.hospitality.services import require_outlet, require_property
@@ -66,17 +66,23 @@ def receipt_payload(receipt):
 
 
 @transaction.atomic
-def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method="cash", target_id=None, reason=""):
+def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method="cash", target_id=None, reason="", evidence_id=None):
     employee = cashier_for_check(user, check)
     Branch.objects.select_for_update().get(pk=check.branch_id)
     check = POSCheck.objects.select_for_update().get(pk=check.pk)
     cashier_for_check(user, check)
-    if method not in ("cash", "credit_sale", "room_charge", *SPECIAL_METHODS):
+    if method not in ("cash", "credit_sale", "room_charge", "electronic", *SPECIAL_METHODS):
         raise ValidationError("Unsupported settlement method.")
-    noncash = method != "cash"
+    electronic = method == "electronic"
+    noncash = method not in ("cash","electronic")
+    prior_electronic=POSElectronicReceipt.objects.filter(pos_check=check).select_related("evidence","session","journal").first()
+    if prior_electronic:
+        if not electronic or validate_only or str(prior_electronic.evidence_id)!=str(evidence_id) or prior_electronic.session.cashier_id!=employee.pk or prior_electronic.evidence.fingerprint!=fingerprint:
+            raise ValidationError("Check already settled electronically.")
+        return prior_electronic,False
     internal = method in INTERNAL_METHODS
     authorization = None
-    tendered = money_amount(amount) if not noncash else ZERO
+    tendered = money_amount(amount) if method=="cash" else ZERO
     prior_charge = POSAccountCharge.objects.filter(pos_check=check).select_related("session", "journal").first()
     if prior_charge:
         if (validate_only or prior_charge.session.cashier_id != employee.pk or prior_charge.fingerprint != fingerprint
@@ -88,7 +94,7 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
     if prior:
         if validate_only:
             raise ValidationError("Check already settled.")
-        if noncash or prior.session.cashier_id != employee.pk or prior.fingerprint != fingerprint or prior.tendered != tendered:
+        if noncash or electronic or prior.session.cashier_id != employee.pk or prior.fingerprint != fingerprint or prior.tendered != tendered:
             raise ValidationError("Check already settled; do not collect another payment.")
         return prior, False
     cfg = cash_config(check.outlet_id)
@@ -97,7 +103,23 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
     if check.status != POSCheck.STATUS_OPEN:
         raise ValidationError("Only open checks can be settled.")
     from apps.hospitality.electronic_evidence import require_unheld
-    require_unheld(check)
+    evidence=None
+    if electronic:
+        from apps.hospitality.electronic_evidence import settlement_enabled
+        from apps.finance.operational_mapping import approved_accounts
+        if not evidence_id:raise ValidationError("Select matched electronic evidence.")
+        from rest_framework import serializers
+        evidence_id=serializers.UUIDField().run_validation(evidence_id)
+        evidence=POSElectronicEvidence.objects.select_for_update().filter(pk=evidence_id,pos_check=check,status="matched",session__cashier=employee).first()
+        if not evidence or not evidence.reviewed_by_id or evidence.reviewed_by_id==user.pk or evidence.fingerprint!=fingerprint or evidence.business_date!=timezone.localdate() or not settlement_enabled(check.outlet_id,evidence.channel):
+            raise ValidationError("Independently matched same-day evidence and enabled channel required.")
+        if check.order_lines.filter(kitchen_cancellations__status="pending").exists():
+            raise ValidationError("Resolve pending kitchen cancellations.")
+        mapping=approved_accounts(check.branch_id,"pos_"+evidence.channel,check.outlet_id)
+        if not mapping:raise ValidationError("Approved electronic clearing account required.")
+        clearing_code=mapping["clearing"]
+    else:
+        require_unheld(check)
     if method!="credit_sale":
         from apps.hospitality.deposits import require_no_unapplied_deposit
         require_no_unapplied_deposit(check)
@@ -112,6 +134,7 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
     ).first()
     if not session:
         raise ValidationError("Open your own till for this outlet first.")
+    if electronic and session.pk!=evidence.session_id:raise ValidationError("Original evidence till must remain open.")
     lines = list(check.order_lines.select_for_update().order_by("pk"))
     snapshot = [dict(id=x.pk, quantity=x.quantity, unit_price_snapshot=x.unit_price_snapshot,
                      line_total=x.line_total, voided_at=x.voided_at) for x in lines]
@@ -137,6 +160,8 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
         else:
             customer, folio, receivable_code = resolve_target(check, cfg, method, target_id, gross)
         change = ZERO
+    elif electronic:
+        tendered,change,_=validate_tender("electronic",gross,evidence.amount,evidence.reference)
     else:
         tendered, change, _ = validate_tender("cash", gross, tendered)
     today = timezone.localdate()
@@ -203,6 +228,10 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
         if internal:
             # Expense at stock cost, no revenue or tax posting.
             expected = {"receivable":("expense",False),"inventory":("asset",False)}
+    if electronic and isinstance(account_codes,dict):
+        expected.pop("cash")
+        expected["clearing"]=("asset",False)
+        account_codes={**account_codes,"clearing":clearing_code}
     if not isinstance(account_codes, dict) or any(not isinstance(account_codes.get(k), str) for k in expected):
         raise ValidationError("Finance must configure all five ledger accounts.")
     if len({account_codes[k] for k in expected}) != len(expected):
@@ -217,20 +246,20 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
         accounts[key] = account
     # PaymentMethod is global master data. Pilot requires an explicitly chosen
     # active cash method and does not create or guess payment methods.
-    if not noncash:
+    if method=="cash":
         cash_name = cfg.get("cash_payment_method")
         if not isinstance(cash_name, str) or not cash_name.strip():
             raise ValidationError("Configure the cash payment method.")
         payment_method = PaymentMethod.objects.filter(name=cash_name, is_active=True).first()
         if not payment_method:
             raise ValidationError("Configured cash payment method is unavailable.")
-    activity = "" if noncash else "operating"
+    activity = "operating" if method=="cash" else ""
     if internal:
         if cogs<=ZERO:
             raise ValidationError("Internal consumption requires positive valued ingredient cost.")
         rows=[(accounts["receivable"],cogs,ZERO),(accounts["inventory"],ZERO,cogs)]
     else:
-        rows = [(accounts["receivable" if noncash else "cash"], gross, ZERO)]
+        rows = [(accounts["clearing" if electronic else "receivable" if noncash else "cash"], gross, ZERO)]
         if fee and fee["revenue_account"]!=accounts["revenue"].code:
             fee_account=LedgerAccount.objects.select_for_update().filter(branch_id=check.branch_id,code=fee["revenue_account"],is_active=True,kind="revenue",is_cash=False).first()
             if not fee_account:
@@ -246,8 +275,8 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
         validate_lines([(a.kind, a.is_cash, d, c) for a,d,c in rows], cash_activity=activity)
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-    receipt_number = ("POS-ACCT-" if noncash else "POS-CASH-") + check.pk.hex.upper()
-    source_key = ("native-pos-account:" if noncash else "native-pos-cash:") + str(check.pk)
+    receipt_number = ("POS-ELEC-" if electronic else "POS-ACCT-" if noncash else "POS-CASH-") + check.pk.hex.upper()
+    source_key = ("native-pos-electronic:" if electronic else "native-pos-account:" if noncash else "native-pos-cash:") + str(check.pk)
     if LedgerJournal.objects.filter(branch_id=check.branch_id, source_key=source_key).exists():
         raise ValidationError("Existing POS journal requires Finance reconciliation.")
     if validate_only:
@@ -265,7 +294,11 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
         source_key=source_key, business_date=today, evidence="Internal POS evidence " + receipt_number,
         cash_activity=activity, prepared_by=user)
     LedgerLine.objects.bulk_create([LedgerLine(journal=journal, account=a, debit=d, credit=c) for a,d,c in rows])
-    if noncash:
+    if electronic:
+        receipt=POSElectronicReceipt.objects.create(pos_check=check,evidence=evidence,session=session,journal=journal,
+            clearing_account=accounts["clearing"],receipt_number=receipt_number,business_date=today,gross=gross,net=net,tax=tax,cogs=cogs)
+        evidence.status="settled";evidence.save(update_fields=["status"])
+    elif noncash:
         receipt = POSAccountCharge.objects.create(pos_check=check, session=session, journal=journal,
             method=method, customer=customer, folio=folio, authorization=authorization,
             reason=reason.strip() if isinstance(reason,str) else "", reference=receipt_number,

@@ -805,6 +805,25 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
         response["Cache-Control"] = "no-store"
         return response
 
+    @action(detail=True, methods=("post",), url_path="settle-electronic")
+    def settle_electronic(self,request,pk=None):
+        from apps.hospitality.electronic_receipt import payload
+        try:
+            row,created=settle_cash(request.user,self.get_object(),amount=None,method="electronic",
+                evidence_id=request.data.get("evidence"),fingerprint=request.data.get("bill_fingerprint"))
+        except DjangoValidationError as exc:raise ValidationError(exc.messages) from exc
+        response=Response(payload(row),status=201 if created else 200);response["Cache-Control"]="no-store";return response
+
+    @action(detail=True, methods=("get",), url_path="electronic-receipt")
+    def electronic_receipt(self,request,pk=None):
+        from apps.hospitality.models import POSElectronicReceipt
+        from apps.hospitality.electronic_receipt import payload
+        from rest_framework.exceptions import NotFound
+        check=self.get_object();employee=cashier_for_check(request.user,check)
+        row=POSElectronicReceipt.objects.filter(pos_check=check,session__cashier=employee).select_related("journal","evidence").first()
+        if not row:raise NotFound("Electronic receipt not found.")
+        response=Response(payload(row));response["Cache-Control"]="no-store";return response
+
     @action(detail=True, methods=("get",), url_path="cash-receipt")
     def cash_receipt(self, request, pk=None):
         check = self.get_object()

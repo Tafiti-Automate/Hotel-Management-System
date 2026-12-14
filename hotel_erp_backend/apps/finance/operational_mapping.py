@@ -22,8 +22,9 @@ PROFILES={
     'pos_cash':dict(label='Native POS settlement (per outlet)',outlet=True,mode='deployment_opt_in',slots={
         'cash':slot('Cash till account','asset',True),'revenue':slot('Outlet sales revenue','revenue'),
         'tax':slot('Output tax liability','liability'),'cogs':slot('Cost of sales','expense'),'inventory':slot('Outlet inventory','asset')}),
-    'pos_mobile_money':dict(label='POS mobile money (future settlement)',outlet=True,mode='planning_only',slots={'clearing':slot('Mobile money clearing receivable','asset')}),
-    'pos_card':dict(label='POS card (future settlement)',outlet=True,mode='planning_only',slots={'clearing':slot('Card clearing receivable','asset')}),
+    'pos_mobile_money':dict(label='POS mobile money clearing',outlet=True,mode='deployment_opt_in',slots={'clearing':slot('Mobile money clearing receivable','asset')}),
+    'pos_card':dict(label='POS card clearing',outlet=True,mode='deployment_opt_in',slots={'clearing':slot('Card clearing receivable','asset')}),
+    'pos_bank_transfer':dict(label='POS bank transfer clearing',outlet=True,mode='deployment_opt_in',slots={'clearing':slot('Bank transfer clearing receivable','asset')}),
     'guest_deposit':dict(label='Guest advance payments (future mapping)',outlet=False,mode='planning_only',slots={'liability':slot('Guest deposit liability','liability')}),
     'payroll':dict(label='Payroll (future mapping)',outlet=False,mode='planning_only',slots={'expense':slot('Salary expense','expense'),'payable':slot('Salary payable','liability'),'tax':slot('Payroll tax payable','liability'),'pension':slot('Pension payable','liability')}),
     'asset_depreciation':dict(label='Asset depreciation (future mapping)',outlet=False,mode='planning_only',slots={'expense':slot('Depreciation expense','expense'),'accumulated':slot('Accumulated depreciation (contra asset)','asset')}),
@@ -110,7 +111,7 @@ class MappingDecision(FinancialBase):
         if action=='approve':
             validate_set(branch,row.profile,row.outlet_id,row.accounts)
             # Never change live POS account sets through this screen while a till is open.
-            if row.profile=='pos_cash':
+            if row.profile in ('pos_cash','pos_mobile_money','pos_card','pos_bank_transfer'):
                 from apps.hospitality.models import CashierSession
                 if CashierSession.objects.filter(branch_id=branch,outlet_id=row.outlet_id,status='open').exists():
                     raise ValidationError('Close all outlet tills before approving a POS mapping.')

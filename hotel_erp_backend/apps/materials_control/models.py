@@ -581,7 +581,7 @@ class POSImportBatch(BaseModel):
             # Native and imported sales must never deplete the same outlet/date.
             from apps.departments.models import Branch
             from apps.hospitality.cash_config import cash_config
-            from apps.hospitality.models import POSCashReceipt, POSAccountCharge
+            from apps.hospitality.models import POSCashReceipt, POSAccountCharge, POSElectronicReceipt
             Branch.objects.select_for_update().get(pk=self.outlet.branch_id)
             batch = POSImportBatch.objects.select_for_update().get(pk=self.pk)
             from apps.hospitality.models import POSDayClosure, HotelNightAudit
@@ -589,7 +589,7 @@ class POSImportBatch(BaseModel):
                 raise ValidationError('Hotel business date is closed.')
             if POSDayClosure.objects.filter(outlet_id=batch.outlet_id,business_date=batch.business_date).exists():
                 raise ValidationError("Native outlet business day is closed.")
-            if cash_config(batch.outlet_id) or POSCashReceipt.objects.filter(
+            if cash_config(batch.outlet_id) or POSElectronicReceipt.objects.filter(pos_check__outlet_id=batch.outlet_id,business_date=batch.business_date).exists() or POSCashReceipt.objects.filter(
                 pos_check__outlet_id=batch.outlet_id, business_date=batch.business_date,
             ).exists() or POSAccountCharge.objects.filter(pos_check__outlet_id=batch.outlet_id, business_date=batch.business_date).exists():
                 raise ValidationError("External POS depletion is blocked for a native POS outlet/date.")
