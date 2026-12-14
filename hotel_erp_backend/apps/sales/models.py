@@ -121,7 +121,8 @@ class Sale(BaseModel):
 
         from apps.customers.models import Customer, CustomerLedger
         from apps.finance.models import CashFlow
-        from apps.inventory.models import InventoryBalance, InventoryBatch, StockLedger
+        from apps.inventory.models import InventoryBalance, StockLedger
+        from apps.inventory.sale_batches import lock_ordinary_sale_batches, consume_ordinary_sale_batches
         from apps.departments.models import Branch
         from apps.materials_control.models import FiscalPeriod
 
@@ -174,9 +175,7 @@ class Sale(BaseModel):
                 balance = balances.get(item_id)
                 if not balance or quantity > balance.available_quantity:
                     raise ValidationError("Insufficient available stock for the combined sale quantity.")
-            if any(line.item.expiry_tracking for line in sale_items) or InventoryBatch.objects.filter(
-                    store=sale.store, item_id__in=demand, remaining_quantity__gt=0).exists():
-                raise ValidationError("Batch-managed goods require the controlled FEFO retail workflow.")
+            batches = lock_ordinary_sale_batches(sale.store_id, demand, balances)
             # Use immutable transaction-time WAC when present. Historical missing
             # cost is not fabricated, and legacy completion is not a GL journal.
             for item_id, quantity in demand.items():
@@ -185,6 +184,7 @@ class Sale(BaseModel):
                 snapshots = (dict(unit_cost_snapshot=cost,
                     total_cost_snapshot=(quantity * cost).quantize(Decimal("0.0001")),
                     wac_before=cost, wac_after=cost) if cost > 0 else {})
+                consume_ordinary_sale_batches(batches[item_id], quantity)
                 balance.quantity_in_stock -= quantity
                 balance.save(update_fields=["quantity_in_stock", "updated_at"])
                 StockLedger.objects.create(item_id=item_id, store=sale.store,

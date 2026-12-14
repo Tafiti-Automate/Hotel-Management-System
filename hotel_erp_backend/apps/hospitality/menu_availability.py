@@ -6,6 +6,7 @@ authorization. Draft orders never move stock. Settlement remains atomic.
 from decimal import Decimal, ROUND_DOWN
 from django.core.exceptions import ValidationError
 from apps.inventory.models import InventoryBalance, InventoryBatch
+from apps.inventory.sale_batches import tracked_batch_filter
 from apps.materials_control.recipe_costing import expand_recipe_demand
 
 
@@ -24,7 +25,7 @@ def menu_availability(recipes, outlet_id):
     balances = {b.item_id:b for b in InventoryBalance.objects.filter(
         store_id=outlet_id, item_id__in=item_ids).select_related('item')}
     batch_items = set(InventoryBatch.objects.filter(store_id=outlet_id,
-        item_id__in=item_ids, remaining_quantity__gt=0).values_list('item_id',flat=True))
+        item_id__in=item_ids, remaining_quantity__gt=0).filter(tracked_batch_filter()).values_list('item_id',flat=True))
     results = {}
     for recipe in recipes:
         demand = demand_by_recipe[recipe.pk]

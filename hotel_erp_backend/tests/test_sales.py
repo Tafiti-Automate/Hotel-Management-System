@@ -11,6 +11,7 @@ from apps.finance.models import CashFlow, PaymentMethod
 from apps.inventory.models import (
     Category,
     InventoryBalance,
+    InventoryBatch,
     Item,
     ItemUnitPrice,
     StockLedger,
@@ -105,8 +106,9 @@ def test_sale_completion_posts_stock_cashflow_and_customer_ledger_once():
 def test_combined_retail_demand_and_reserved_stock_are_atomic():
     branch=Branch.objects.create(name="Retail integrity branch")
     store=StoreLocation.objects.create(branch=branch,name="Retail stock")
-    item=Item.objects.create(category=Category.objects.create(name="Retail items"),name="Water",unit="bottle")
+    item=Item.objects.create(category=Category.objects.create(name="Retail items"),name="Water",unit="bottle",reorder_level=Decimal("0"))
     bal=InventoryBalance.objects.create(item=item,store=store,quantity_in_stock=Decimal("10"),weighted_average_cost=Decimal("50"))
+    batch=InventoryBatch.objects.create(item=item,store=store,quantity=Decimal("5"),remaining_quantity=Decimal("5"),unit_cost=Decimal("50"))
     customer=Customer.objects.create(name="Retail customer")
     sale=Sale.objects.create(store=store,customer=customer)
     # NULL unit is not unique on PostgreSQL; both lines must be aggregated.
@@ -114,8 +116,9 @@ def test_combined_retail_demand_and_reserved_stock_are_atomic():
     b=SaleItem.objects.create(sale=sale,item=item,quantity=Decimal("6"),unit_price=Decimal("100"))
     with pytest.raises(ValidationError,match="combined sale quantity"):
         sale.complete_sale()
-    bal.refresh_from_db();sale.refresh_from_db()
+    bal.refresh_from_db();sale.refresh_from_db();batch.refresh_from_db()
     assert bal.quantity_in_stock==10 and not sale.inventory_changes_applied
+    assert batch.remaining_quantity==5
     assert not StockLedger.objects.filter(reference_id=sale.pk).exists()
     b.quantity=Decimal("3");b.save()
     bal.quantity_reserved=Decimal("2");bal.save()
@@ -128,12 +131,14 @@ def test_combined_retail_demand_and_reserved_stock_are_atomic():
     assert bal.quantity_in_stock==1
     assert movement.quantity_out==9 and movement.total_cost_snapshot==450
     assert movement.unit_cost_snapshot==50
+    batch.refresh_from_db()
+    assert batch.remaining_quantity==0
 
 @pytest.mark.django_db
 def test_legacy_sale_rejects_batch_goods_and_overpayment():
     branch=Branch.objects.create(name="Retail batch branch")
     store=StoreLocation.objects.create(branch=branch,name="Retail batch store")
-    item=Item.objects.create(category=Category.objects.create(name="Retail expiry"),name="Milk",unit="piece",expiry_tracking=True)
+    item=Item.objects.create(category=Category.objects.create(name="Retail expiry"),name="Milk",unit="piece",expiry_tracking=True,reorder_level=Decimal("0"))
     bal=InventoryBalance.objects.create(item=item,store=store,quantity_in_stock=5)
     customer=Customer.objects.create(name="Batch customer")
     method=PaymentMethod.objects.create(name="Batch test cash")
@@ -176,3 +181,19 @@ def test_legacy_sale_api_property_scope_and_completed_document_lock():
     assert client.post(endpoint,{"store":str(other_store.pk)},format="json").status_code==403
     local.refresh_from_db()
     assert local.note=="" and local.inventory_changes_applied
+
+
+@pytest.mark.django_db
+def test_legacy_sale_blocks_named_lot_without_tracking_flag():
+    branch=Branch.objects.create(name="Named lot branch")
+    store=StoreLocation.objects.create(branch=branch,name="Named lot store")
+    item=Item.objects.create(category=Category.objects.create(name="Named lot"),name="Juice",unit="piece",reorder_level=0)
+    balance=InventoryBalance.objects.create(item=item,store=store,quantity_in_stock=5,weighted_average_cost=20)
+    batch=InventoryBatch.objects.create(item=item,store=store,quantity=5,remaining_quantity=5,unit_cost=20,batch_number="LOT-001")
+    sale=Sale.objects.create(store=store,customer=Customer.objects.create(name="Lot customer"))
+    SaleItem.objects.create(sale=sale,item=item,quantity=1,unit_price=100)
+    with pytest.raises(ValidationError,match="FEFO"):
+        sale.complete_sale()
+    balance.refresh_from_db();batch.refresh_from_db()
+    assert balance.quantity_in_stock==5 and batch.remaining_quantity==5
+    assert not StockLedger.objects.filter(reference_id=sale.pk).exists()

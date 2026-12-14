@@ -19,3 +19,5 @@ Finance/client approval: room tariffs, tax and rounding rules, deposit/refund tr
  
 ## Evidence per phase
 Record commit, automated test links, migration check, test environment, role, source document references, expected/observed quantity and amount, exceptions, acceptance signoff. A green CI run is not witnessed live acceptance. No phase is marked complete merely because a screen or model exists.
+
+Follow-up: ordinary unlabelled GRN receipt layers are reduced FIFO alongside WAC sales. Named lots and expiry/batch-tracked articles remain blocked pending full FEFO and traceability. This is not a historical batch repair.

@@ -10,7 +10,7 @@ from apps.finance.models import CashFlow, PaymentMethod
 from apps.hospitality.models import POSCashReceipt, POSCashReversal, CashierSession, POSCheck, POSOrderLine
 from apps.finance.ledger_service import approve_journal, post_journal
 from apps.hospitality.cash_settlement import inclusive_tax
-from apps.inventory.models import Category, Item, InventoryBalance, StockLedger
+from apps.inventory.models import Category, Item, InventoryBalance, InventoryBatch, StockLedger
 from apps.materials_control.models import FiscalPeriod, OutletAssignment, Recipe, RecipeIngredient
 from rest_framework.exceptions import ValidationError
 from .test_hospitality_api import operational_context
@@ -35,6 +35,7 @@ def test_cash_settlement_atomic_retry_and_draft_journal(operational_context,with
         name="Cash item", unit="piece", reorder_level=0)
     bal = InventoryBalance.objects.create(item=item, store=c["outlet_a"], quantity_in_stock=10,
                                           weighted_average_cost=2000)
+    batch = InventoryBatch.objects.create(item=item,store=c["outlet_a"],quantity=10,remaining_quantity=10,unit_cost=2000)
     recipe = Recipe.objects.create(name="Cash menu", outlet=c["outlet_a"], yield_quantity=1,
                                    target_food_cost_percent=30, selling_price=11800)
     RecipeIngredient.objects.create(recipe=recipe, item=item, quantity=D("1"))
@@ -92,6 +93,8 @@ def test_cash_settlement_atomic_retry_and_draft_journal(operational_context,with
         assert validated.data["settlement_enabled"] is True
         assert POSCashReceipt.objects.count()==0
         assert available_menu()['available_servings']=='10'
+        batch.refresh_from_db()
+        assert batch.remaining_quantity==D("10")
         first=cashier.post(url+"settle-cash/",data,format="json")
         assert first.status_code==201,first.data
         assert first.data["change"]==("7020.00" if with_fee else "8200.00")
@@ -115,6 +118,8 @@ def test_cash_settlement_atomic_retry_and_draft_journal(operational_context,with
     assert detail.status_code==200 and detail.data["receipt"][0]["receipt_no"]==receipt.receipt_number
     assert bal.quantity_in_stock==D("9")
     assert available_menu()['available_servings']=='9'
+    batch.refresh_from_db()
+    assert batch.remaining_quantity==D("9")
     movement=StockLedger.objects.get(reference_id=receipt.pk)
     assert movement.store_id==c['outlet_a'].pk and movement.quantity_out==D('1')
     assert movement.reference_type=='pos_depletion'

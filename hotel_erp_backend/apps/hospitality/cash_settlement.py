@@ -18,7 +18,8 @@ from apps.hospitality.account_charges import resolve_target
 from apps.hospitality.settlement_authorizations import SPECIAL_METHODS, INTERNAL_METHODS, resolve_authorization
 from apps.hospitality.services import require_outlet, require_property
 from apps.hospitality.settlement_preflight import bill_fingerprint, money_amount, validate_tender
-from apps.inventory.models import InventoryBalance, InventoryBatch, StockLedger
+from apps.inventory.models import InventoryBalance, StockLedger
+from apps.inventory.sale_batches import lock_ordinary_sale_batches, consume_ordinary_sale_batches
 from apps.materials_control.models import FiscalPeriod, POSImportBatch
 from apps.materials_control.recipe_costing import expand_recipe_demand
 from core.constants.choices import CashFlowType, LedgerReferenceType
@@ -177,11 +178,8 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
     demand = {key: qty.quantize(QTY) for key, qty in demand.items()}
     balances = {row.item_id: row for row in InventoryBalance.objects.select_for_update().filter(
         store_id=check.outlet_id, item_id__in=demand).order_by("item_id")}
-    # Pilot deliberately rejects tracked/batched goods until a dedicated FEFO
-    # allocation and reversal contract is validated.
-    if InventoryBatch.objects.filter(store_id=check.outlet_id, item_id__in=demand,
-                                    remaining_quantity__gt=0).exists():
-        raise ValidationError("Batch-managed stock requires the FEFO settlement extension.")
+    # GRNs also create anonymous receipt layers for ordinary untracked goods.
+    # Named lots and expiry-tracked goods remain blocked pending FEFO support.
     costs = {}
     for item_id, qty in demand.items():
         bal = balances.get(item_id)
@@ -190,6 +188,10 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
         if not bal.item.is_active or bal.item.batch_tracking or bal.item.expiry_tracking:
             raise ValidationError("Inactive or batch-tracked ingredient requires separate review.")
         costs[item_id] = (qty * bal.weighted_average_cost).quantize(QTY)
+    try:
+        batches = lock_ordinary_sale_batches(check.outlet_id, demand, balances)
+    except DjangoValidationError as exc:
+        raise ValidationError(exc.messages) from exc
     cogs = sum(costs.values(), ZERO).quantize(CENT, rounding=ROUND_HALF_UP)
     expected = {"cash": ("asset", True), "revenue": ("revenue", False),
                 "tax": ("liability", False), "inventory": ("asset", False), "cogs": ("expense", False)}
@@ -277,6 +279,7 @@ def settle_cash(user, check, *, amount, fingerprint, validate_only=False, method
             gross=gross, net=net, tax=tax, tendered=tendered, change=change, cogs=cogs)
     for item_id, qty in demand.items():
         bal = balances[item_id]
+        consume_ordinary_sale_batches(batches[item_id], qty)
         bal.quantity_in_stock -= qty
         bal.save(update_fields=("quantity_in_stock", "updated_at"))
         StockLedger.objects.create(item_id=item_id, store_id=check.outlet_id, business_date=today,
