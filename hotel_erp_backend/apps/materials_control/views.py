@@ -875,20 +875,31 @@ class FiscalPeriodViewSet(CreatedByModelMixin, ModelViewSet):
         ensure_branch_scope(self.request.user, serializer.validated_data["branch"].pk)
         super().perform_create(serializer)
 
+    @transaction.atomic
     def perform_update(self, serializer):
         self._require_finance()
-        if serializer.instance.status == FiscalPeriod.STATUS_CLOSED:
-            raise ValidationError("Closed fiscal periods are immutable.")
-        ensure_branch_scope(self.request.user, serializer.validated_data.get(
-            "branch", serializer.instance.branch
-        ).pk)
+        from apps.finance.ledger_models import LedgerJournal
+        from apps.finance.period_close_models import FinancialPeriodReview
+        old=serializer.instance
+        target=serializer.validated_data.get('branch',old.branch)
+        list(Branch.objects.select_for_update().filter(pk__in=(old.branch_id,target.pk)).order_by('pk'))
+        current=FiscalPeriod.objects.select_for_update().get(pk=old.pk)
+        if current.status==FiscalPeriod.STATUS_CLOSED or LedgerJournal.objects.filter(period=current).exists() or FinancialPeriodReview.objects.filter(period=current).exists():
+            raise ValidationError('A closed, reviewed or ledger-linked fiscal period is immutable.')
+        ensure_branch_scope(self.request.user,target.pk)
+        serializer.instance=current
         serializer.save()
 
+    @transaction.atomic
     def perform_destroy(self, instance):
         self._require_finance()
-        if instance.status == FiscalPeriod.STATUS_CLOSED:
-            raise ValidationError("Closed fiscal periods cannot be deleted.")
-        instance.delete()
+        from apps.finance.ledger_models import LedgerJournal
+        from apps.finance.period_close_models import FinancialPeriodReview
+        Branch.objects.select_for_update().get(pk=instance.branch_id)
+        current=FiscalPeriod.objects.select_for_update().get(pk=instance.pk)
+        if current.status==FiscalPeriod.STATUS_CLOSED or LedgerJournal.objects.filter(period=current).exists() or FinancialPeriodReview.objects.filter(period=current).exists():
+            raise ValidationError('A closed, reviewed or ledger-linked fiscal period cannot be deleted.')
+        current.delete()
 
     @action(detail=True, methods=["get"], url_path="pre-close-checklist")
     def pre_close_checklist(self, request, pk=None):

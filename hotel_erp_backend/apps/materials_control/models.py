@@ -1266,16 +1266,23 @@ class FiscalPeriod(BaseModel):
             "note": "Preview only: no GL journal posted. Invoice-side receipts/credits and transfers are excluded to avoid double counting.",
         }
 
-    def close(self, actor, note):
+    def close(self, actor, note, *, review_id=None):
         if not str(note).strip():
             raise ValidationError("Enter a period-close note.")
         # A stale in-memory period must not pass the close checklist after
         # another Finance request already closed it. Lock the row while
         # validating outstanding documents and setting the closed state.
         with transaction.atomic():
+            from apps.departments.models import Branch
+            from apps.finance.ledger_models import LedgerJournal
+            Branch.objects.select_for_update().get(pk=self.branch_id)
             period = FiscalPeriod.objects.select_for_update().get(pk=self.pk)
             if period.status == self.STATUS_CLOSED:
                 raise ValidationError("This fiscal period is already closed.")
+            review = None
+            if LedgerJournal.objects.filter(branch_id=period.branch_id).exists() or review_id:
+                from apps.finance.period_close import validate_close_review
+                review = validate_close_review(period, actor, review_id)
             checklist = period.pre_close_checklist()
             if not checklist["can_close"]:
                 raise ValidationError(checklist["blockers"])
@@ -1286,6 +1293,12 @@ class FiscalPeriod(BaseModel):
             period.save(update_fields=(
                 "status", "closed_at", "closed_by", "close_note", "updated_at",
             ))
+            if review:
+                review.status = 'approved'
+                review.reviewed_by = actor
+                review.reviewed_at = period.closed_at
+                review.review_note = period.close_note
+                review.save(update_fields=('status','reviewed_by','reviewed_at','review_note'))
             self.status = period.status
             self.closed_at = period.closed_at
             self.closed_by = period.closed_by

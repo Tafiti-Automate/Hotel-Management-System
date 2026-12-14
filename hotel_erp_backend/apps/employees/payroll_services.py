@@ -357,7 +357,13 @@ def approve_period(period, actor, note=""):
 
 @transaction.atomic
 def post_period(period, actor):
+    from apps.departments.models import Branch
+    from apps.materials_control.models import FiscalPeriod
+    Branch.objects.select_for_update().get(pk=period.branch_id)
     period = PayrollPeriod.objects.select_for_update().get(pk=period.pk)
+    first,last,_=_month_bounds(period)
+    if FiscalPeriod.objects.filter(branch_id=period.branch_id,status=FiscalPeriod.STATUS_CLOSED,start_date__lte=last,end_date__gte=first).exists():
+        raise ValidationError('Cannot finalize payroll in a closed fiscal period.')
     if period.status != PayrollPeriod.STATUS_APPROVED:
         raise ValidationError("Finance approval is required before payroll posting.")
     entries = list(period.entries.select_for_update())
