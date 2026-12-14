@@ -18,6 +18,7 @@ from .customer_receipts import CustomerCreditReceipts
 from .supplier_balances import SupplierBalances
 from .bank_statements import BankStatementCentre, BankStatementDetail, BankStatementAction
 from .asset_disposal import AssetDisposals
+from .payroll_ledger import PayrollAccrualCentre
 from .financial_reports import FinancialStatements, FinancialAccounts, FinancialJournals, FinancialJournalAction, FinancialAssets, FinancialAssetReceipts, FinancialAssetAcquisitions, FinancialAssetDepreciation, FinancialPOSReports, FinancialReconciliations, FinancialReconciliationConfirm
 
 from apps.finance.views import (
@@ -77,6 +78,7 @@ urlpatterns = router.urls + [
     path('financial-reports/reconciliations/<uuid:entry_id>/confirm/', FinancialReconciliationConfirm.as_view()),
     path('financial-reports/assets/', FinancialAssets.as_view()),
     path('financial-reports/asset-disposals/', AssetDisposals.as_view()),
+    path('financial-reports/payroll-accruals/', PayrollAccrualCentre.as_view()),
     path('financial-reports/asset-receipts/', FinancialAssetReceipts.as_view()),
     path('financial-reports/asset-acquisitions/', FinancialAssetAcquisitions.as_view()),
     path('financial-reports/assets/<uuid:asset_id>/depreciation/', FinancialAssetDepreciation.as_view()),

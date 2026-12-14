@@ -14,6 +14,7 @@ from .ledger_models import LedgerAccount, LedgerJournal, LedgerLine, LedgerAccou
 from .asset_models import FixedAsset, AssetDepreciation, AssetDisposal  # noqa: F401
 from .reconciliation_models import AccountReconciliation  # noqa: F401
 from .bank_statement_models import BankStatementBatch, BankStatementLine  # noqa: F401
+from .payroll_ledger_models import PayrollAccrual  # noqa: F401
 from .profitability_budget_models import ProfitabilityBudget  # noqa: F401
 from .room_statistics_models import RoomStatistics  # noqa: F401
 

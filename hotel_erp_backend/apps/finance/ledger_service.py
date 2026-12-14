@@ -119,6 +119,9 @@ def post_journal(*, actor, branch_id, journal_id):
             raise ValidationError('Opening balance must precede all posted journals.')
     elif not opening or journal.business_date <= opening.business_date:
         raise ValidationError('Post a verified opening balance dated before this journal first.')
+    if journal.source_key.startswith('payroll-accrual:'):
+        from .payroll_ledger import validate_accrual_post
+        validate_accrual_post(journal)
     if journal.source_key.startswith('asset-disposal:'):
         from .asset_disposal import validate_disposal_post
         validate_disposal_post(journal)
