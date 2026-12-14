@@ -42,6 +42,14 @@ def test_cash_settlement_atomic_retry_and_draft_journal(operational_context,with
     POSOrderLine.objects.create(pos_check=check, recipe=recipe, client_reference="line-cash",
         item_name_snapshot=recipe.name, quantity=1, unit_price_snapshot=11800, line_total=11800,
         entered_by=c["bar_person"])
+    menu_url='/api/v1/hospitality-pos-checks/menu/'
+    menu_params={'outlet':str(c['outlet_a'].pk)}
+    def available_menu():
+        result=cashier.get(menu_url,menu_params)
+        assert result.status_code==200,result.data
+        return next(r for r in result.data if r['id']==str(recipe.pk))
+    assert available_menu()['available_servings']=='10'
+    assert available_menu()['stock_status']=='available'
     today = timezone.localdate()
     CashierSession.objects.create(branch=c["a"], outlet=c["outlet_a"], cashier=employee,
         opened_at=timezone.now(), opening_float=0)
@@ -83,6 +91,7 @@ def test_cash_settlement_atomic_retry_and_draft_journal(operational_context,with
         assert validated.status_code==200,validated.data
         assert validated.data["settlement_enabled"] is True
         assert POSCashReceipt.objects.count()==0
+        assert available_menu()['available_servings']=='10'
         first=cashier.post(url+"settle-cash/",data,format="json")
         assert first.status_code==201,first.data
         assert first.data["change"]==("7020.00" if with_fee else "8200.00")
@@ -105,6 +114,10 @@ def test_cash_settlement_atomic_retry_and_draft_journal(operational_context,with
     detail=report_client.get(report_url+str(check.pk)+"/details/")
     assert detail.status_code==200 and detail.data["receipt"][0]["receipt_no"]==receipt.receipt_number
     assert bal.quantity_in_stock==D("9")
+    assert available_menu()['available_servings']=='9'
+    movement=StockLedger.objects.get(reference_id=receipt.pk)
+    assert movement.store_id==c['outlet_a'].pk and movement.quantity_out==D('1')
+    assert movement.reference_type=='pos_depletion'
     assert CashFlow.objects.filter(reference=receipt.receipt_number).count()==1
     assert StockLedger.objects.filter(reference_id=receipt.pk).count()==1
     assert sum(x.debit for x in receipt.journal.lines.all())==sum(x.credit for x in receipt.journal.lines.all())==D("14980" if with_fee else "13800")

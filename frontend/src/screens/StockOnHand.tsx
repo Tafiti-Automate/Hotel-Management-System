@@ -77,6 +77,11 @@ export default function StockOnHand() {
   }, [app.showWorkflowAlert])
 
   useEffect(() => { void load() }, [load])
+  useEffect(()=>{
+    const refresh=()=>{if(document.visibilityState==='visible')void load()}
+    window.addEventListener('focus',refresh)
+    return()=>window.removeEventListener('focus',refresh)
+  },[load])
 
   const storeOptions = useMemo(() => {
     if (stores.length) return stores

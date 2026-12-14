@@ -645,7 +645,12 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
             outlet_id=outlet_id, status=Recipe.STATUS_PUBLISHED,
             is_sub_recipe=False, selling_price__gt=0,
         ).exclude(pos_menu_profile__hidden=True).select_related('pos_menu_profile').order_by('name')
-        response=Response([{'id': str(row.pk), 'name': row.name, 'price': str(row.selling_price), 'category':getattr(getattr(row,'pos_menu_profile',None),'category','') or 'Uncategorized'} for row in recipes])
+        from apps.hospitality.menu_availability import menu_availability
+        recipes = list(recipes)
+        availability = menu_availability(recipes, outlet_id)
+        response=Response([{'id': str(row.pk), 'name': row.name, 'price': str(row.selling_price),
+            'category':getattr(getattr(row,'pos_menu_profile',None),'category','') or 'Uncategorized',
+            **availability[row.pk]} for row in recipes])
         response['Cache-Control']='no-store'
         return response
 

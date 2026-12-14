@@ -378,6 +378,8 @@ export function BarPosWorkspace() {
   }
   useEffect(() => {
     setLoadedOutlet('');setMenu([]);setSelectedRecipe('');setMenuCategory('')
+  },[outlet])
+  useEffect(() => {
     if (!outlet) return
     let active = true
     void (async () => {
@@ -388,6 +390,13 @@ export function BarPosWorkspace() {
     })()
     return () => {active=false}
   },[outlet,menuRevision])
+  useEffect(()=>{
+    if(!outlet)return
+    const refresh=()=>{if(document.visibilityState==='visible'&&!addLock.current)setMenuRevision(n=>n+1)}
+    window.addEventListener('focus',refresh)
+    const timer=window.setInterval(refresh,30000)
+    return()=>{window.removeEventListener('focus',refresh);window.clearInterval(timer)}
+  },[outlet])
   useEffect(() => {
     setLoadedCheck('');setOrderLines([]);setTickets([])
     if (!selectedCheck) return
@@ -625,7 +634,7 @@ export function BarPosWorkspace() {
         method:val(target.method),target:val(target.id),bill_fingerprint:visibleBill.bill_fingerprint,validate_only:validateOnly,reason:accountReason.trim(),
       })
       if (validateOnly) setAccountReview(row)
-      else {setAccountRecord(row);setAccountReview(null);setBillPreview(null);setSuccess('Account charge recorded. No payment collected.');await load()}
+      else {setAccountRecord(row);setAccountReview(null);setBillPreview(null);setSuccess('Account charge recorded. Outlet stock deducted; no payment collected.');setMenuRevision(n=>n+1);await load()}
     }catch(e){setBillError(errorMessage(e))}
     finally{setBillBusy(false)}
   }
@@ -668,7 +677,8 @@ export function BarPosWorkspace() {
     try {
       const result = await runBackendAction('hospitality-pos-checks', visibleBill.check, 'settle-cash', {amount:tenderAmount,bill_fingerprint:visibleBill.bill_fingerprint})
       setReceipt(result as unknown as CashReceipt);setBillPreview(null);setTillSummary(null)
-      setSuccess('Cash recorded. The finance journal awaits independent approval.')
+      setSuccess('Cash recorded and outlet stock deducted. The finance journal awaits independent approval.')
+      setMenuRevision(n=>n+1)
       await load()
     } catch(e) {setBillError(errorMessage(e))}
     finally {setBillBusy(false)}
@@ -828,13 +838,13 @@ export function BarPosWorkspace() {
     <div hidden={posPane!=='selling'} className="hs-selling-pane">
       {!readyCheck&&<Notice message={selectedCheck?'Loading current order…':'Open or select an order in TABS first.'} kind="info"/>}
       <div className="hs-selling-grid">
-        <section className="hs-panel"><div className="hs-panel-head"><h2>Published menu</h2><span>{menuResults.length} items</span></div><div className="hs-panel-body">
+        <section className="hs-panel"><div className="hs-panel-head"><h2>Published menu</h2><span>{menuResults.length} items · outlet stock estimate</span></div><div className="hs-panel-body">
           <form className="hs-selling-menu-form" onSubmit={e=>{e.preventDefault();if(customOrder&&selectedRecipe)void addOrderLine(selectedRecipe,orderQuantity,orderNote)}}>
             <label>Find menu item<input value={menuSearch} onChange={e => {setMenuSearch(e.target.value);setSelectedRecipe('')}} placeholder="Search published menu" disabled={!canOrder}/></label>
             {menuCategories.length>0&&<div className="hs-category-pills" aria-label="Menu categories">{['',...menuCategories].map(category=><button key={category||'all'} type="button" aria-pressed={menuCategory===category} disabled={saving||billBusy} onClick={()=>{setMenuCategory(category);setSelectedRecipe('')}}>{category||'All'}</button>)}</div>}
             <label className="hs-custom-order-toggle"><input type="checkbox" checked={customOrder} disabled={saving||billBusy} onChange={e=>{setCustomOrder(e.target.checked);setSelectedRecipe('');setOrderQuantity('1');setOrderNote('')}}/> Custom quantity / kitchen note</label>
-            <div className="hs-selling-products" aria-label="Published menu items">{menuResults.map(row=><button type="button" className="hs-selling-product" key={val(row.id)} aria-pressed={customOrder&&selectedRecipe===val(row.id)} disabled={!canOrder} onClick={()=>{if(customOrder)setSelectedRecipe(val(row.id));else void addOrderLine(val(row.id),'1','')}}><span className="hs-product-icon"><Icon name={/drink|beer|wine|cocktail|juice|coffee|beverage/i.test(val(row.category))?'local_bar':'restaurant_menu'} size={24}/></span><strong>{val(row.name)}</strong><span className="hs-product-price">{Number(row.price).toLocaleString('en-UG',{maximumFractionDigits:2})} UGX</span></button>)}{!menuResults.length&&<p className="hs-empty">{loadedOutlet===outlet?'No matching published menu items.':'Choose an outlet or load its menu.'}</p>}</div>
-            {!customOrder&&<p className="hs-selling-choice">Tap a menu item to add one serving. Use custom quantity for other amounts or kitchen notes.</p>}
+            <div className="hs-selling-products" aria-label="Published menu items">{menuResults.map(row=><button type="button" className="hs-selling-product" key={val(row.id)} aria-pressed={customOrder&&selectedRecipe===val(row.id)} disabled={!canOrder} onClick={()=>{if(customOrder)setSelectedRecipe(val(row.id));else void addOrderLine(val(row.id),'1','')}}><span className="hs-product-icon"><Icon name={/drink|beer|wine|cocktail|juice|coffee|beverage/i.test(val(row.category))?'local_bar':'restaurant_menu'} size={24}/></span><strong>{val(row.name)}</strong><span className="hs-product-price">{Number(row.price).toLocaleString('en-UG',{maximumFractionDigits:2})} UGX</span><small className="hs-product-stock" style={{fontSize:11,lineHeight:1.3,color:val(row.stock_status)==='out_of_stock'?'var(--danger,#a33)':undefined}}>{val(row.stock_status)==='recipe_unavailable'?'Stock mapping unavailable':val(row.stock_status)==='stock_review'?'Stock requires review':val(row.available_servings)===''?'Stock unavailable':val(row.available_servings)==='0'?'0 full servings available':Number(row.available_servings).toLocaleString('en-UG')+' servings available'}</small></button>)}{!menuResults.length&&<p className="hs-empty">{loadedOutlet===outlet?'No matching published menu items.':'Choose an outlet or load its menu.'}</p>}</div>
+            {!customOrder&&<p className="hs-selling-choice">Tap a menu item to add one serving. Availability is estimated from posted outlet stock, not reserved by draft orders. Final settlement validates all ingredients.</p>}
             {customOrder&&<div className="hs-custom-order-fields">
             <p className="hs-selling-choice">{selectedRecipe?'Selected: '+val(menu.find(row=>val(row.id)===selectedRecipe)?.name):'Select an item to add to the order.'}</p>
             <label>Quantity<input type="number" step="0.0001" min="0.0001" value={orderQuantity} onChange={e=>setOrderQuantity(e.target.value)} disabled={!canOrder}/></label>
