@@ -25,7 +25,7 @@ from .bank_statements import report as bank_report
 from .reconciliation_models import AccountReconciliation
 from .reconciliation_service import snapshot as account_snapshot
 from .receivables import receivables
-from .payroll_ledger import source as payroll_source
+from .month_end_accruals import payroll_readiness,depreciation_readiness
 from .period_close_models import FinancialPeriodReview
 
 EVIDENCE=('customer','supplier','inventory','payroll','other')
@@ -115,38 +115,33 @@ def close_snapshot(period,actor):
         except (ApiValidationError,ValidationError):
             issue.append('Native receivables require review.')
     item('receivables',issue,ar)
-    issue=[];pay=[]
-    p=PayrollPeriod.objects.filter(branch_id=branch,year=end.year,month=end.month).first()
-    if p:
-        try:
-            day,totals,depts,fingerprint=payroll_source(p)
-            link=getattr(p,'gl_accrual',None)
-            if not link or link.journal.status!='posted' or link.journal.branch_id!=branch or link.journal.business_date!=day or link.source_digest!=fingerprint:
-                issue.append('Finalize payroll and post its valid GL accrual.')
-            else:
-                pay=[str(p.pk),str(link.pk),fingerprint,str(link.journal_id)]
-        except ValidationError:issue.append('Payroll source is not finalized or does not reconcile.')
+    issue,pay=payroll_readiness(branch,end)
     item('payroll',issue,pay)
     issue=[];assets=[]
     if opening:
+        issue,asset_state=depreciation_readiness(branch,end)
         try:
             r=asset_report(actor=actor,branch_id=branch,start=start,end=end)
             if any(Decimal(a['difference'])!=0 for a in r['asset_reconciliation']):
                 issue.append('Fixed asset mapped balances differ from GL.')
-            for a in FixedAsset.objects.filter(branch_id=branch,opening_date__lte=end).filter(Q(acquisition_journal__isnull=True)|Q(acquisition_journal__status='posted')).prefetch_related('depreciations__journal').select_related('disposal__journal'):
-                d=getattr(a,'disposal',None)
-                if d and d.journal.status=='posted' and d.disposal_date<=end:continue
-                acc=a.opening_depreciation;last=month_end(a.opening_date)
-                for dep in sorted(a.depreciations.all(),key=lambda x:x.period_end):
-                    if dep.period_end>end:continue
-                    if dep.journal.status!='posted' or dep.period_end!=next_month_end(last) or dep.amount!=monthly_charge(a.cost,acc,a.residual_value,a.annual_rate):
-                        issue.append('Invalid or pending depreciation: '+a.tag);break
-                    acc+=dep.amount;last=dep.period_end
-                if last<end and monthly_charge(a.cost,acc,a.residual_value,a.annual_rate)>0:
-                    issue.append('Depreciation due through cutoff: '+a.tag)
             assets=r['asset_reconciliation']
         except (ValidationError,ValueError):issue.append('Fixed asset register requires review.')
+        assets={'reconciliation':assets,'source_state':asset_state}
     item('assets',issue,assets)
+    # If nightly accounting has been activated, finish its sequential cutoff
+    # before locking the month; do not force legacy properties into night audit.
+    from apps.hospitality.models import HotelNightAudit
+    audits=HotelNightAudit.objects.filter(branch_id=branch,business_date__lte=end)
+    first=audits.order_by('business_date').values_list('business_date',flat=True).first()
+    issue=[];night_state={}
+    if first:
+        from datetime import timedelta
+        required=max(first,start)
+        dates=set(audits.filter(status='closed',business_date__gte=required).values_list('business_date',flat=True))
+        missing=[str(required+timedelta(days=i)) for i in range(max(0,(end-required).days+1)) if required+timedelta(days=i) not in dates]
+        if missing:issue.append('Complete all activated hotel night audits through financial cutoff.')
+        night_state={'first_required':str(required),'closed_dates':sorted(str(d) for d in dates),'missing_dates':missing}
+    item('night_audit',issue,night_state)
     return {'sections':sections,'can_submit':not any(s['blockers'] for s in sections.values())}
 
 

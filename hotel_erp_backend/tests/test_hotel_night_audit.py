@@ -72,3 +72,60 @@ def test_night_audit_requires_posted_charges_independent_approval_and_locks_date
         prepare_journal(actor=finance.user,branch_id=branch.pk,source_key='late',business_date=day,evidence='Late transaction',lines=[('ar',Decimal('1'),Decimal('0')),('room',Decimal('0'),Decimal('1'))])
     # Today's normal operations remain open.
     prepare_journal(actor=finance.user,branch_id=branch.pk,source_key='today',business_date=today,evidence='Today transaction',lines=[('ar',Decimal('1'),Decimal('0')),('room',Decimal('0'),Decimal('1'))])
+
+
+@pytest.mark.django_db
+def test_month_end_night_audit_waits_for_depreciation_and_fiscal_close_waits_for_night_audit(operational_context,monkeypatch):
+    from apps.finance.asset_calculation import month_end
+    from apps.finance.asset_models import FixedAsset
+    from apps.finance.asset_service import prepare_depreciation
+    from apps.finance.period_close import close_snapshot
+    from apps.hospitality import night_audit
+    c=operational_context
+    fm,finance=c['staff']('Financial Manager','night-month-fin',c['a'])
+    gm,manager=c['staff']('General Manager','night-month-gm',c['a'])
+    branch=c['a']
+    day=month_end(timezone.localdate().replace(day=1)-timedelta(days=1))
+    start=day.replace(day=1);prior=start-timedelta(days=1)
+    old=FiscalPeriod.objects.create(branch=branch,name='Opening day',start_date=prior,end_date=prior,status='closed')
+    p=FiscalPeriod.objects.create(branch=branch,name='Monthly accounting',start_date=start,end_date=day)
+    def account(code,kind):
+        return LedgerAccount.objects.create(branch=branch,code=code,name=code,kind=kind,report_group='Test')
+    cost=account('COST','asset');acc=account('ACC','asset');expense=account('DEP','expense');eq=account('EQ','equity')
+    opening=LedgerJournal.objects.create(branch=branch,period=old,source_key='month-opening',business_date=prior,evidence='Opening evidence',status='posted',is_opening=True,prepared_by=finance.user)
+    LedgerLine.objects.create(journal=opening,account=cost,debit=120000)
+    LedgerLine.objects.create(journal=opening,account=eq,credit=120000)
+    a=FixedAsset.objects.create(branch=branch,tag='MONTH-ASSET',name='Equipment',category='others',opening_date=prior,cost=120000,
+        opening_depreciation=0,residual_value=0,annual_rate=12,cost_account=cost,accumulated_account=acc,expense_account=expense,evidence='Opening asset record',created_by=finance.user)
+    monkeypatch.setattr(night_audit,'next_date',lambda branch_id:day)
+    root='/api/v1/hospitality-night-audit/'
+    report=fm.get(root).data['report']
+    assert not report['can_submit']
+    assert any('Post depreciation due' in b for b in report['blockers'])
+    dep=prepare_depreciation(actor=finance.user,branch_id=branch.pk,asset_id=a.pk,period_end=day)
+    approve_journal(actor=manager.user,branch_id=branch.pk,journal_id=dep.journal_id)
+    post_journal(actor=finance.user,branch_id=branch.pk,journal_id=dep.journal_id)
+    report=fm.get(root).data['report'];assert report['can_submit'],report['blockers']
+    submitted=fm.post(root,dict(action='submit',business_date=day.isoformat(),fingerprint=report['fingerprint'],evidence='Verified month-end accrual and close evidence'),format='json')
+    assert submitted.status_code==201,submitted.data
+    monkeypatch.setattr(FiscalPeriod,'pre_close_checklist',lambda self:{'can_close':True,'blockers':[]})
+    assert close_snapshot(p,finance.user)['sections']['night_audit']['blockers']
+    closed=gm.post(root,dict(action='close',id=submitted.data['id'],note='Independently verified month-end audit'),format='json')
+    assert closed.status_code==200,closed.data
+    assert not close_snapshot(p,finance.user)['sections']['night_audit']['blockers']
+
+
+@pytest.mark.django_db
+def test_month_end_payroll_profile_and_unfinalized_payroll_block_lock(operational_context):
+    from apps.employees.models import PayrollProfile,PayrollPeriod
+    from apps.finance.asset_calculation import month_end
+    from apps.finance.month_end_accruals import payroll_readiness
+    c=operational_context
+    _,person=c['staff']('Financial Manager','night-payroll-fin',c['a'])
+    day=month_end(timezone.localdate().replace(day=1)-timedelta(days=1))
+    assert payroll_readiness(c['a'].pk,day)==([],[])
+    PayrollProfile.objects.create(employee=person,basic_salary=1000000)
+    assert any('Create and finalize' in x for x in payroll_readiness(c['a'].pk,day)[0])
+    PayrollPeriod.objects.create(branch=c['a'],year=day.year,month=day.month)
+    assert any('not finalized' in x for x in payroll_readiness(c['a'].pk,day)[0])
+    assert payroll_readiness(c['b'].pk,day)==([],[])

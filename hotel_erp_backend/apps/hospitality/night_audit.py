@@ -49,6 +49,14 @@ def report(branch,day):
     if posted.filter(is_opening=True,business_date__lt=day).count()!=1:
         blockers.append('Verified posted opening balance dated before this day required.')
     block(journals.exclude(status='posted').count(),'unposted internal GL journals on or before cutoff')
+    month_end_state={}
+    from apps.finance.asset_calculation import month_end
+    if day==month_end(day) and day<timezone.localdate():
+        from apps.finance.month_end_accruals import payroll_readiness,depreciation_readiness
+        payroll_issues,payroll_state=payroll_readiness(branch,day)
+        asset_issues,asset_state=depreciation_readiness(branch,day)
+        blockers.extend(payroll_issues+asset_issues)
+        month_end_state={'payroll':payroll_state,'assets':asset_state}
     day_journals=posted.filter(business_date=day,is_opening=False)
     lines=LedgerLine.objects.filter(journal__in=day_journals)
     block(lines.exclude(account__branch_id=branch).count(),'cross-property journal lines')
@@ -143,7 +151,7 @@ def report(branch,day):
         guest_receivables_at_cutoff=money(guest_ar),guest_advances_at_cutoff=money(guest_advances),
         gl_debit=money(debit),gl_credit=money(credit),gl_revenue=money(amount(lines.filter(account__kind='revenue'),'credit')-amount(lines.filter(account__kind='revenue'),'debit')),
         posted_journals=day_journals.count(),arrivals=arrivals,departures=departures,inhouse_count=len(occupancy),occupancy=occupancy,outlets=outlet_rows,
-        ledger_digest=fingerprint([journal_state,line_state]),notice='Native hotel operational sources and internal GL only. No fiscal invoice, external bank reconciliation, or historical room capacity certification.')
+        ledger_digest=fingerprint([journal_state,line_state]),month_end_accruals=month_end_state,notice='Native hotel operational sources and internal GL only. No fiscal invoice, external bank reconciliation, or historical room capacity certification.')
     data['fingerprint']=fingerprint(data)
     return data
 def record_data(r):
