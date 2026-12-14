@@ -9,6 +9,8 @@ import {
   readBackendRecords, searchGlobalCommands,
 } from '../../lib/api'
 import { useApp } from '../../state/AppContext'
+import { getSessionGeneration } from '../../lib/api'
+import { workspaceScope } from '../shared/registerContinuity'
 
 export type ApiRow = { id?: string; [key: string]: unknown }
 export const str = (value: unknown): string => value == null ? '' : String(value)
@@ -43,12 +45,16 @@ export function useDocumentDrawer(): DrawerContextValue {
 }
 
 export function DocumentDrawerProvider({ children }: { children: ReactNode }) {
-  const { user } = useApp()
-  const [request, setRequest] = useState<DrawerRequest | null>(null)
+  const app=useApp()
+  const {user}=app
+  const scope=workspaceScope(getSessionGeneration(),user,app.currentBranch,app.route)
+  const [target,setTarget]=useState<{scope:string;request:DrawerRequest}|null>(null)
+  const request=target?.scope===scope?target.request:null
+  const close=()=>setTarget(null)
   const [record, setRecord] = useState<ApiRow | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const open = useCallback((req: DrawerRequest) => { setRequest(req); setError(''); setRecord(null) }, [])
+  const open = useCallback((req: DrawerRequest) => {setLoading(true);setTarget({scope,request:req});setError('');setRecord(null)},[scope])
   useEffect(() => {
     if (!request) return
     let active = true
@@ -102,15 +108,7 @@ export function DocumentDrawerProvider({ children }: { children: ReactNode }) {
   const value = useMemo(() => ({ open }), [open])
   return <DrawerContext.Provider value={value}>
     {children}
-    {request && record && !loading && <RecordDetailDrawer
-      title={request.reference} record={record} onClose={() => setRequest(null)}
-      subtitle="Read-only transaction and audit details" />}
-    {request && (loading || error) && <div className="mc-dialog-backdrop" role="presentation" onMouseDown={() => setRequest(null)}>
-      <aside className="mc-mini-drawer" role="dialog" aria-modal="true" aria-label="Document details" onMouseDown={event => event.stopPropagation()}>
-        <header><strong>{request.reference}</strong><button aria-label="Close details" onClick={() => setRequest(null)}><Icon name="close" size={18}/></button></header>
-        <div className="mc-state">{loading ? 'Loading authorised document details…' : error}</div>
-      </aside>
-    </div>}
+    {request && <RecordDetailDrawer title={request.reference} record={record||{}} subtitle="Read-only transaction and audit details" onClose={close} loading={loading} error={error} onRetry={()=>open(request)}/>}
   </DrawerContext.Provider>
 }
 

@@ -42,3 +42,11 @@
  .application-root.screen-app :is(.neo-nav-item,.mc-action,.mc-sort-head){transition:none!important}
 }
 }
+
+@media screen {
+.axis-document-skeleton{display:grid;grid-template-columns:1fr 1fr;gap:12px;min-height:220px}
+.axis-document-skeleton span{min-height:62px;border-radius:6px;background:var(--surface-3);border:1px solid var(--border);animation:axis-placeholder 1.4s ease-in-out infinite alternate}
+@keyframes axis-placeholder{from{opacity:.65}to{opacity:1}}
+@media(max-width:480px){.axis-document-skeleton{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.axis-document-skeleton span{animation:none}}
+}

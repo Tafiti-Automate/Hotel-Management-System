@@ -23,6 +23,7 @@ import { canAccessModule, canAccessRoute, canSwitchModules, canViewReport, opera
 import { labelForRoute, pathForRoute, routeFromPath } from '../lib/navigation'
 import { isUnauthorizedError } from '../features/shared/httpError'
 import { RefreshCoordinator } from '../features/shared/refreshCoordinator'
+import { clearRegisterViews } from '../features/shared/registerContinuity'
 
 export type Screen = 'login' | 'launchpad' | 'app'
 export type Tab = 'overview' | 'procurement' | 'inventory'
@@ -273,22 +274,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
   })
 
   const patch = useCallback((p: Partial<AppState>) => setState((s) => ({ ...s, ...p })), [])
+  const lastWorkspacePath=useRef('')
+  const canNavigate=useCallback(()=>window.dispatchEvent(new Event('hotel:before-navigation',{cancelable:true})),[])
 
   useEffect(() => {
     if (state.screen !== 'app') return
     const nextPath = pathForRoute(state.route)
-    if (!nextPath || window.location.pathname === nextPath) return
+    if (!nextPath || window.location.pathname === nextPath) {lastWorkspacePath.current=window.location.pathname+window.location.search;return}
     // A semantic deep link can refer to a specific document. Preserve it
     // until the user changes workspaces instead of replacing it on mount.
-    if (routeFromPath(window.location.pathname) === state.route) return
+    if (routeFromPath(window.location.pathname) === state.route) {lastWorkspacePath.current=window.location.pathname+window.location.search;return}
     const method = routeFromPath(window.location.pathname) ? 'pushState' : 'replaceState'
     window.history[method]({}, '', nextPath)
+    lastWorkspacePath.current=nextPath
   }, [state.route, state.screen])
 
   useEffect(() => {
     const handlePopState = () => {
       const nextRoute = routeFromPath(window.location.pathname)
       if (!nextRoute || !canAccessRoute(user, nextRoute)) return
+      if(!canNavigate()){
+        if(lastWorkspacePath.current)window.history.pushState({},'',lastWorkspacePath.current)
+        return
+      }
+      lastWorkspacePath.current=window.location.pathname+window.location.search
       setState((current) => ({
         ...current, screen: 'app', route: nextRoute,
         activeModule: nextRoute.startsWith('hr-') ? 'hr' : current.activeModule,
@@ -299,7 +308,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
-  }, [user])
+  }, [user,canNavigate])
 
   const showToast = useCallback((msg: string) => {
     patch({ toast: msg, workflowAlert: null })
@@ -315,6 +324,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const endSession = useCallback((authMessage: string | null = null) => {
     clearLastActivity()
     refreshCoordinator.current.reset()
+    clearRegisterViews()
     loadedGeneration.current=null
     identityRef.current=null
     const request = apiLogout()
@@ -497,6 +507,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // Never retain a snapshot when role/property/permission scope changes.
         const scope=(u:User)=>JSON.stringify([u.id,u.role,u.branchId,u.departmentId,u.isSuperuser,[...u.permissions].sort()])
         if(prior&&scope(prior)!==scope(authenticatedUser)){
+          clearRegisterViews()
           loadedGeneration.current=null
           dataRef.current=emptyData();bumpData()
           patch({apiStatus:'loading',apiSyncedAt:null,currentBranch:''})
@@ -707,6 +718,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const authed = await apiLogin(username, password, remember)
       const signedInUser = toUser(authed)
       refreshCoordinator.current.reset()
+      clearRegisterViews()
       loadedGeneration.current=null
       identityRef.current=signedInUser
       writeLastActivity(Date.now())
@@ -729,39 +741,43 @@ export function AppProvider({ children }: { children: ReactNode }) {
       })
     },
     enterLaunch: () => {
+      if(!canNavigate())return
       const landing = operationsLandingFor(user)
       patch(canSwitchModules(user)
-        ? { screen: 'launchpad', branchOpen: false, settingsOpen: false }
-        : { screen: 'app', activeModule: landing.route.startsWith('hr-') ? 'hr' : 'operations', route: landing.route, navActive: landing.route, crumb: landing.crumb, branchOpen: false, settingsOpen: false })
+        ? { screen: 'launchpad', branchOpen: false, settingsOpen: false,form:null,confirm:null,detail:null }
+        : { screen: 'app', activeModule: landing.route.startsWith('hr-') ? 'hr' : 'operations', route: landing.route, navActive: landing.route, crumb: landing.crumb, branchOpen: false, settingsOpen: false,form:null,confirm:null,detail:null })
     },
     enterApp: () => {
+      if(!canNavigate())return
       const landing = operationsLandingFor(user)
-      patch({ screen: 'app', activeModule: landing.route.startsWith('hr-') ? 'hr' : 'operations', route: landing.route, navActive: landing.route, crumb: landing.crumb })
+      patch({ screen: 'app', activeModule: landing.route.startsWith('hr-') ? 'hr' : 'operations', route: landing.route, navActive: landing.route, crumb: landing.crumb,form:null,confirm:null,detail:null })
     },
     enterHR: () => {
+      if(!canNavigate())return
       if (!canAccessModule(user, 'hr')) {
         showWorkflowAlert('Access restricted', `Human Resources is not part of the ${user.role} role.`, 'warning')
         return
       }
-      patch({ screen: 'app', activeModule: 'hr', route: 'hr-dashboard', navActive: 'hr-dashboard', crumb: 'People overview' })
+      patch({ screen: 'app', activeModule: 'hr', route: 'hr-dashboard', navActive: 'hr-dashboard', crumb: 'People overview',form:null,confirm:null,detail:null })
     },
-    logout: () => endSession(),
+    logout: () => {if(canNavigate())endSession()},
     gotoModules: () => {
-      if (!window.dispatchEvent(new Event('hotel:before-navigation', {cancelable:true}))) return
+      if (!canNavigate()) return
       if (canSwitchModules(user)) {
-        patch({ screen: 'launchpad' })
+        patch({ screen: 'launchpad',form:null,confirm:null,detail:null })
         return
       }
       const landing = operationsLandingFor(user)
-      patch({ screen: 'app', activeModule: landing.route.startsWith('hr-') ? 'hr' : 'operations', route: landing.route, navActive: landing.route, crumb: landing.crumb })
+      patch({ screen: 'app', activeModule: landing.route.startsWith('hr-') ? 'hr' : 'operations', route: landing.route, navActive: landing.route, crumb: landing.crumb,form:null,confirm:null,detail:null })
     },
     navTo: (route, label) => {
-      if (route !== state.route && !window.dispatchEvent(new Event('hotel:before-navigation', {cancelable:true}))) return
+      if(route===state.route)return
+      if (!canNavigate()) return
       if (!canAccessRoute(user, route)) {
         showWorkflowAlert('Access restricted', `${label || 'This area'} is not available to the ${user.role} role.`, 'warning')
         return
       }
-      patch({ route, navActive: route, crumb: label || '', searchTerm: '', itemCategoryFilter: null, detail: null })
+      patch({ route, navActive: route, crumb: label || '', searchTerm: '', itemCategoryFilter: null, detail: null,form:null,confirm:null })
     },
     setTab: (tab) => patch({ tab }),
     toggleMode: () => setState((s) => ({ ...s, mode: s.mode === 'dark' ? 'light' : 'dark' })),
@@ -769,22 +785,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setAccent: (accentName) => patch({ accentName }),
     setDensity: (density) => patch({ density }),
     toggleBranch: () => setState((s) => ({ ...s, branchOpen: !s.branchOpen, settingsOpen: false })),
-    selectBranch: (currentBranch) => { if(window.dispatchEvent(new Event('hotel:before-navigation', {cancelable:true}))) patch({ currentBranch, branchOpen: false }) },
+    selectBranch: (currentBranch) => { if(currentBranch===state.currentBranch){patch({branchOpen:false});return} if(canNavigate())patch({currentBranch,branchOpen:false,form:null,confirm:null,detail:null,searchTerm:'',itemCategoryFilter:null}) },
     toggleSettings: () => setState((s) => ({ ...s, settingsOpen: !s.settingsOpen, branchOpen: false })),
     closePop: () => patch({ branchOpen: false, settingsOpen: false }),
     setSearchTerm: (searchTerm) => patch({ searchTerm }),
-    viewCategoryItems: (category) => patch({
+    viewCategoryItems: (category) => {if(canNavigate())patch({
       route: 'items',
       navActive: 'items',
       crumb: 'Article catalogue',
       searchTerm: '',
       itemCategoryFilter: { id: String(category.id), name: String(category.name || 'Category') },
-      detail: null,
-    }),
+      detail: null,form:null,confirm:null,
+    })},
     clearItemCategoryFilter: () => patch({ itemCategoryFilter: null }),
     consumeProcurementDraft: () => patch({ procurementDraftId: null }),
     consumeInventoryDraft: () => patch({ inventoryDraftId: null }),
     openCreate: (entity, label, preset, initialValues) => {
+      if(!canNavigate())return
       const target = (typeof entity === 'string' ? entity : state.route) as EntityKey
       const next: Partial<AppState> = {
         form: { entity: target, id: null, preset, initialValues },
@@ -800,14 +817,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       patch(next)
     },
-    openEdit: (id, entity, initialValues) => patch({ form: { entity: entity || state.route as EntityKey, id, initialValues } }),
+    openEdit: (id, entity, initialValues) => {if(canNavigate())patch({form:{entity:entity||state.route as EntityKey,id,initialValues}})},
     closeForm: () => patch({ form: null }),
     saveForm,
     requestDelete,
     closeConfirm: () => { if (!deleteRequest.current) patch({ confirm: null }) },
     doDelete,
-    openDetail: (entity, id, from) => patch({ route: 'detail', detail: { entity, id, from } }),
-    backFromDetail: () => patch({ route: (state.detail && state.detail.from) || 'requisitions', detail: null }),
+    openDetail: (entity, id, from) => {if(canNavigate())patch({route:'detail',detail:{entity,id,from},form:null,confirm:null})},
+    backFromDetail: () => {if(canNavigate())patch({route:(state.detail&&state.detail.from)||'requisitions',detail:null,form:null,confirm:null})},
     approveReq,
     rejectReq,
     returnReq,
@@ -816,14 +833,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         showWorkflowAlert('Report access restricted', `This report is not available to the ${user.role} role.`, 'warning')
         return
       }
-      patch({ route: 'reportview', reportId })
+      if(canNavigate())patch({route:'reportview',reportId,form:null,confirm:null})
     },
-    backFromReport: () => patch({ route: 'reports', reportId: null }),
+    backFromReport: () => {if(canNavigate())patch({route:'reports',reportId:null,form:null,confirm:null})},
     showToast,
     closeToast: () => patch({ toast: null }),
     showWorkflowAlert,
     closeWorkflowAlert: () => patch({ workflowAlert: null }),
-  }), [state, user, scopedData, refreshData, patch, endSession, saveForm, requestDelete, doDelete, approveReq, rejectReq, returnReq, showToast, showWorkflowAlert])
+  }), [state, user, scopedData, refreshData, patch, endSession, saveForm, requestDelete, doDelete, approveReq, rejectReq, returnReq, showToast, showWorkflowAlert,canNavigate])
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>
 }

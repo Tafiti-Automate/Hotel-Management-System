@@ -14,6 +14,9 @@ interface RecordDetailDrawerProps {
   preferredKeys?: string[]
   labels?: Record<string, string>
   actions?: ReactNode
+  loading?:boolean
+  error?:string
+  onRetry?:()=>void
 }
 
 const hiddenKeys = new Set(['apiId', 'photo', 'photoUrl', 'photo_url'])
@@ -25,7 +28,7 @@ export default function RecordDetailDrawer({
   subtitle,
   preferredKeys = [],
   labels = {},
-  actions,
+  actions,loading=false,error='',onRetry,
 }: RecordDetailDrawerProps) {
   const drawerRef=useRef<HTMLElement>(null)
   useDrawerFocus(drawerRef,true,onClose)
@@ -42,7 +45,7 @@ export default function RecordDetailDrawer({
   return (
     <>
       <div className="record-detail-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }} />
-      <aside ref={drawerRef} tabIndex={-1} className="record-detail-drawer" role="dialog" aria-modal="true" aria-label={`${title} details`}>
+      <aside ref={drawerRef} tabIndex={-1} className="record-detail-drawer" role="dialog" aria-modal="true" aria-label={`${title} details`} aria-busy={loading}>
         <header style={headerStyle}>
           {record.photo || record.photoUrl || record.photo_url
             ? <Avatar src={String(record.photo || record.photoUrl || record.photo_url)} name={String(subtitle || record.name || title)} size={46} radius={10} />
@@ -56,6 +59,7 @@ export default function RecordDetailDrawer({
         </header>
 
         <div style={{ padding: 20, overflowY: 'auto' }}>
+          {loading?<div className="axis-document-skeleton" role="status" aria-label="Loading authorised document details">{Array.from({length:6},(_,i)=><span key={i}/>)}</div>:error?<div className="mc-state" role="alert">{error}{onRetry&&<button type="button" className="mc-action" onClick={onRetry}>Retry</button>}</div>:<>
           <section className="record-detail-grid">
             {simpleKeys.map((key) => (
               <div key={key} style={fieldStyle}>
@@ -68,10 +72,10 @@ export default function RecordDetailDrawer({
 
           {complexKeys.map((key) => (
             <DetailCollection key={key} title={labels[key] || humanise(key)} value={record[key]} />
-          ))}
+          ))}</>}
         </div>
 
-        {actions && <footer style={{ marginTop: 'auto', padding: '12px 20px', display: 'flex', justifyContent: 'flex-end', gap: 8, borderTop: '1px solid var(--border)', background: 'var(--surface)' }}>{actions}</footer>}
+        {!loading&&!error&&actions && <footer style={{ marginTop: 'auto', padding: '12px 20px', display: 'flex', justifyContent: 'flex-end', gap: 8, borderTop: '1px solid var(--border)', background: 'var(--surface)' }}>{actions}</footer>}
       </aside>
     </>
   )

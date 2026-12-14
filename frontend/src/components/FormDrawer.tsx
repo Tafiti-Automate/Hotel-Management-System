@@ -69,7 +69,6 @@ export default function FormDrawer() {
   const app = useApp()
   const f = app.form
   const drawerRef=useRef<HTMLDivElement>(null)
-  useDrawerFocus(drawerRef,Boolean(f),app.closeForm,app.formSaving)
   const [values, setValues] = useState<Row>({})
   const [step, setStep] = useState(0)
   const [requestedSearchField, setRequestedSearchField] = useState('')
@@ -83,6 +82,20 @@ export default function FormDrawer() {
   const [requestedRole,setRequestedRole]=useState('')
   const [accessReason,setAccessReason]=useState('')
   const registrationKey=useRef('')
+  const dirty=useRef(false)
+  const saving=useRef(false)
+  saving.current=app.formSaving
+  const allowDiscard=()=>!saving.current&&(!dirty.current||window.confirm('Discard unsaved changes?'))
+  const closeDrawer=()=>{if(allowDiscard())app.closeForm()}
+  useDrawerFocus(drawerRef,Boolean(f),closeDrawer,app.formSaving)
+  useEffect(()=>{
+    if(!f)return
+    const guard=(event:Event)=>{if(!allowDiscard())event.preventDefault()}
+    const unload=(event:BeforeUnloadEvent)=>{if(dirty.current||saving.current){event.preventDefault();event.returnValue=''}}
+    window.addEventListener('hotel:before-navigation',guard)
+    window.addEventListener('beforeunload',unload)
+    return ()=>{window.removeEventListener('hotel:before-navigation',guard);window.removeEventListener('beforeunload',unload)}
+  },[Boolean(f)])
   const employeeForm=f?.entity==='employees'
   const newEmployee=employeeForm&&!f?.id
   const roleKey = app.user.role.trim().toLowerCase()
@@ -162,6 +175,7 @@ export default function FormDrawer() {
       seed.registrationDepartmentId=f.id?String(seed.registrationDepartmentId||existing?.departmentId||''):''
       seed.registrationDesignationId=f.id?String(seed.registrationDesignationId||existing?.designationRecordId||''):''
     }
+    dirty.current=false
     setValues(seed)
     setRequestAccess(false);setRequestedRole('');setAccessReason('')
     setEmployeePhoto(null)
@@ -385,8 +399,8 @@ export default function FormDrawer() {
 
   return (
     <>
-      <div className="form-overlay" onClick={app.formSaving ? undefined : app.closeForm} style={{ position: 'fixed', inset: 0, zIndex: 70, background: 'rgba(16,17,33,.4)' }} />
-      <div ref={drawerRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} aria-busy={app.formSaving} className="form-drawer" style={{ position: 'fixed', top: 0, right: 0, bottom: 0, zIndex: 71, width: newEmployee?640:520, maxWidth: '94vw', background: 'var(--surface)', boxShadow: '-8px 0 28px rgba(15,23,42,.16)', display: 'flex', flexDirection: 'column', animation: 'slideIn var(--axis-motion-drawer, 180ms) ease-out' }}>
+      <div className="form-overlay" onClick={app.formSaving ? undefined : closeDrawer} style={{ position: 'fixed', inset: 0, zIndex: 70, background: 'rgba(16,17,33,.4)' }} />
+      <div ref={drawerRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} aria-busy={app.formSaving} className="form-drawer" onChangeCapture={()=>{dirty.current=true}} style={{ position: 'fixed', top: 0, right: 0, bottom: 0, zIndex: 71, width: newEmployee?640:520, maxWidth: '94vw', background: 'var(--surface)', boxShadow: '-8px 0 28px rgba(15,23,42,.16)', display: 'flex', flexDirection: 'column', animation: 'slideIn var(--axis-motion-drawer, 180ms) ease-out' }}>
         <div className="form-page-header" style={{ padding: '18px 22px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div className="form-page-title">
             <div style={{ fontSize: 17, fontWeight: 650, color: 'var(--text)' }}>{title}</div>
@@ -400,7 +414,7 @@ export default function FormDrawer() {
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
             {f.entity === 'supplierItems' && <button type="button" onClick={() => { setStep(0); setRequestedSearchField('article') }} className="hover-surface2" style={{ height: 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, padding: '0 12px', border: '1px solid var(--border)', borderRadius: 9, background: 'var(--surface)', color: 'var(--accent)', cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 750 }}><Icon name="search" size={17} />Search supplier/article</button>}
-            <button type="button" aria-label="Back to the previous page" title="Back" onClick={app.closeForm} disabled={app.formSaving} className="hover-text form-back-button" style={{ width: 32, height: 32, border: 'none', background: 'var(--surface-2)', borderRadius: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: app.formSaving ? 'wait' : 'pointer', color: 'var(--text-muted)' }}>
+            <button type="button" aria-label="Back to the previous page" title="Back" onClick={closeDrawer} disabled={app.formSaving} className="hover-text form-back-button" style={{ width: 32, height: 32, border: 'none', background: 'var(--surface-2)', borderRadius: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: app.formSaving ? 'wait' : 'pointer', color: 'var(--text-muted)' }}>
               <Icon name="arrow_back" size={19} />
             </button>
           </div>
@@ -571,7 +585,6 @@ export default function FormDrawer() {
                       <button
                         type="button"
                         onClick={() => {
-                          app.closeForm()
                           app.navTo('uoms', 'Units & conversions')
                         }}
                         style={{ display: 'block', marginTop: 5, padding: 0, border: 0, background: 'transparent', color: 'var(--accent)', font: 'inherit', fontSize: 12, fontWeight: 650, cursor: 'pointer' }}
@@ -588,7 +601,7 @@ export default function FormDrawer() {
         </div>
 
         <div className="form-footer" style={{ padding: '14px 22px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 9 }}>
-          <button type="button" onClick={app.closeForm} disabled={app.formSaving} className="hover-surface2" style={{ height: 40, padding: '0 15px', border: '1px solid var(--border)', cursor: app.formSaving ? 'wait' : 'pointer', background: 'var(--surface)', color: 'var(--text-muted)', borderRadius: 6, font: 'inherit', fontSize: 12.5, fontWeight: 550 }}>Cancel</button>
+          <button type="button" onClick={closeDrawer} disabled={app.formSaving} className="hover-surface2" style={{ height: 40, padding: '0 15px', border: '1px solid var(--border)', cursor: app.formSaving ? 'wait' : 'pointer', background: 'var(--surface)', color: 'var(--text-muted)', borderRadius: 6, font: 'inherit', fontSize: 12.5, fontWeight: 550 }}>Cancel</button>
           {wizard && step > 0 && <button onClick={() => setStep((value) => value - 1)} className="hover-surface2" style={{ height: 40, padding: '0 15px', border: '1px solid var(--border)', cursor: 'pointer', background: 'var(--surface)', color: 'var(--text)', borderRadius: 6, font: 'inherit', fontSize: 12.5, fontWeight: 550 }}>Back</button>}
           {wizard && step < pageCount - 1
             ? <button type="button" disabled={app.formSaving} onClick={() => {if(validateRegistrationStep(step))setStep((value) => value + 1)}} className="hover-accent" style={{ height: 40, padding: '0 17px', border: 0, cursor: 'pointer', background: 'var(--accent)', color: '#fff', borderRadius: 6, font: 'inherit', fontSize: 12.5, fontWeight: 600 }}>Continue</button>

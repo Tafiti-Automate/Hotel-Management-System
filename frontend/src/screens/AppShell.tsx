@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react'
+import { getSessionGeneration } from '../lib/api'
+import { workspaceScope,readWorkspaceScroll,writeWorkspaceScroll } from '../features/shared/registerContinuity'
 import { useApp } from '../state/AppContext'
 import Sidebar from '../components/Sidebar'
 import Header from '../components/Header'
@@ -111,9 +113,18 @@ export default function AppShell() {
   const role = String(app.user.role || '').trim().toLowerCase()
   const { route } = app
 
-  useEffect(() => {
-    workspaceRef.current?.focus({ preventScroll: true })
-  }, [route])
+  const scrollScope=workspaceScope(getSessionGeneration(),app.user,app.currentBranch,route)
+  useEffect(()=>{
+    const workspace=workspaceRef.current
+    if(!workspace)return
+    workspace.focus({preventScroll:true})
+    const root=document.scrollingElement
+    const saved=readWorkspaceScroll(scrollScope)
+    const frame=requestAnimationFrame(()=>{if(root)root.scrollTop=saved?.document||0;workspace.scrollTop=saved?.workspace||0})
+    const remember=()=>writeWorkspaceScroll(scrollScope,{document:root?.scrollTop||0,workspace:workspace.scrollTop})
+    document.addEventListener('scroll',remember,{passive:true});workspace.addEventListener('scroll',remember,{passive:true})
+    return ()=>{cancelAnimationFrame(frame);document.removeEventListener('scroll',remember);workspace.removeEventListener('scroll',remember)}
+  },[scrollScope])
 
   let content: ReactNode = null
   if (!canAccessRoute(app.user, route)) content = <section className="mc-access-denied" role="alert">

@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { getSessionGeneration } from '../lib/api'
+import { readRegisterView, writeRegisterView, workspaceScope } from '../features/shared/registerContinuity'
 import { useApp } from '../state/AppContext'
 import { Icon } from '../components/Icon'
 import { Avatar } from '../components/Avatar'
@@ -30,6 +32,12 @@ function cellStyle(column: ColumnDef): CSSProperties {
 }
 
 export default function ListView() {
+  const app=useApp()
+  const scope=workspaceScope(getSessionGeneration(),app.user,app.currentBranch,app.route)
+  return <RegisterView key={scope} viewKey={scope}/>
+}
+
+function RegisterView({viewKey}:{viewKey:string}) {
   const app = useApp()
   const route = app.route
   const config = cfg[route]
@@ -51,19 +59,24 @@ export default function ListView() {
   const canAdd = !storeKeeperCannotCreateDepartmentRequest && (costControllerMasterDataCreate || !permissionName || app.user.isSuperuser || app.user.permissions.includes(`${permissionName.split('.')[0]}.add_${permissionName.split('.')[1]}`) || (!hasPermissionMetadata && app.user.isStaff))
   const canChange = costControllerMasterDataCreate || !permissionName || app.user.isSuperuser || app.user.permissions.includes(`${permissionName.split('.')[0]}.change_${permissionName.split('.')[1]}`) || (!hasPermissionMetadata && app.user.isStaff)
   const canDelete = !costControllerMasterDataCreate && (!permissionName || app.user.isSuperuser || app.user.permissions.includes(`${permissionName.split('.')[0]}.delete_${permissionName.split('.')[1]}`) || (!hasPermissionMetadata && app.user.isStaff))
-  const [sortKey, setSortKey] = useState('')
-  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
-  const [statusFilter, setStatusFilter] = useState('')
-  const [dateFrom, setDateFrom] = useState('')
-  const [dateTo, setDateTo] = useState('')
-  const [page, setPage] = useState(1)
+  const [saved]=useState(()=>readRegisterView(viewKey))
+  const [sortKey,setSortKey]=useState(saved?.sortKey||'')
+  const [sortDirection,setSortDirection]=useState<'asc'|'desc'>(saved?.sortDirection||'asc')
+  const [statusFilter,setStatusFilter]=useState(saved?.statusFilter||'')
+  const [dateFrom,setDateFrom]=useState(saved?.dateFrom||'')
+  const [dateTo,setDateTo]=useState(saved?.dateTo||'')
+  const [page,setPage]=useState(saved?.page||1)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [detailRecord, setDetailRecord] = useState<Row | null>(null)
   const [columnsOpen, setColumnsOpen] = useState(false)
-  const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(new Set())
-  const [supplierFilter, setSupplierFilter] = useState('')
-  const [articleFilter, setArticleFilter] = useState('')
-  const [categoryFilter, setCategoryFilter] = useState('')
+  const [hiddenColumns,setHiddenColumns]=useState<Set<string>>(()=>new Set(saved?.hiddenColumns||[]))
+  const [supplierFilter,setSupplierFilter]=useState(saved?.supplierFilter||'')
+  const [articleFilter,setArticleFilter]=useState(saved?.articleFilter||'')
+  const [categoryFilter,setCategoryFilter]=useState(saved?.categoryFilter||'')
+  const filterKey=JSON.stringify([app.searchTerm,statusFilter,supplierFilter,articleFilter,categoryFilter,dateFrom,dateTo,app.itemCategoryFilter?.id||''])
+  const previousFilter=useRef(saved?.filterKey||filterKey)
+  const requestVersion=useRef(0)
+  const activeRecord=useRef('')
   const [importing, setImporting] = useState(false)
   const [quotationAttachments, setQuotationAttachments] = useState<Row[]>([])
   const [uploadingQuotation, setUploadingQuotation] = useState(false)
@@ -121,8 +134,15 @@ export default function ListView() {
     : statusFilter
       ? `No records match the selected status${branchLabel}.`
       : `No ${config.title.toLowerCase()} are available${branchLabel}.`
-  useEffect(() => { setPage(1); setSelected(new Set()); setDetailRecord(null) }, [route, term, statusFilter, supplierFilter, articleFilter, categoryFilter, dateFrom, dateTo])
-  useEffect(() => { if (page > pageCount) setPage(pageCount) }, [page, pageCount])
+  useLayoutEffect(()=>{
+    if(previousFilter.current!==filterKey){previousFilter.current=filterKey;setPage(1);setSelected(new Set());setDetailRecord(null);activeRecord.current='';requestVersion.current++}
+  },[filterKey])
+  useLayoutEffect(()=>{
+    writeRegisterView(viewKey,{sortKey,sortDirection,statusFilter,dateFrom,dateTo,page,hiddenColumns:[...hiddenColumns],supplierFilter,articleFilter,categoryFilter,filterKey})
+  },[viewKey,sortKey,sortDirection,statusFilter,dateFrom,dateTo,page,hiddenColumns,supplierFilter,articleFilter,categoryFilter,filterKey])
+  useEffect(()=>{if(app.apiStatus==='live'&&!app.apiRefreshing&&page>pageCount)setPage(pageCount)},[page,pageCount,app.apiStatus,app.apiRefreshing])
+  useEffect(()=>()=>{requestVersion.current++;activeRecord.current=''},[])
+  useEffect(()=>{if(detailRecord&&!unfilteredRows.some(row=>row.id===detailRecord.id)){activeRecord.current='';requestVersion.current++;setDetailRecord(null);setQuotationAttachments([])}},[detailRecord,unfilteredRows])
 
   const exportRows = (records: Row[]) => {
     const quote = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`
@@ -141,6 +161,8 @@ export default function ListView() {
     if (route === 'requisitions' || route === 'approvals') app.openDetail('requisitions', row.id, route)
     else if (route === 'orders') app.openDetail('orders', row.id, 'orders')
     else {
+      const version=++requestVersion.current
+      activeRecord.current=String(row.id)
       setDetailRecord(row)
       if (route === 'supplierItems') {
         setQuotationAttachments([])
@@ -151,8 +173,9 @@ export default function ListView() {
           const summary = history.length
             ? history.map((entry) => `${entry.effective_from}–${entry.effective_to}: ${entry.currency} ${entry.unit_price}${entry.changed_by_name ? ` by ${entry.changed_by_name}` : ''}`).join('\n')
             : 'No previous prices — this is the first recorded price.'
+          if(version!==requestVersion.current||activeRecord.current!==String(row.id))return
           setDetailRecord((current) => current?.id === row.id ? { ...current, priceHistory: summary, quotationFiles: attachments.map((file) => file.original_name).join(', ') || 'No quotation file attached' } : current)
-          setQuotationAttachments(attachments)
+          if(version===requestVersion.current&&activeRecord.current===String(row.id))setQuotationAttachments(attachments)
         }).catch(() => undefined)
       }
     }
@@ -170,12 +193,15 @@ export default function ListView() {
   }
   const uploadQuotation = async (file?: File) => {
     if (!file || !detailRecord) return
+    const targetId=String(detailRecord.id),version=requestVersion.current
     setUploadingQuotation(true)
     try {
       await uploadProcurementAttachment('supplier_catalogue', String(detailRecord.id), 'quotation', file)
       const attachments = await readBackendRecords(`procurement-attachments?document_type=supplier_catalogue&document_id=${detailRecord.id}`)
-      setQuotationAttachments(attachments)
-      setDetailRecord((current) => current ? { ...current, quotationFiles: attachments.map((entry) => entry.original_name).join(', ') } : current)
+      if(version===requestVersion.current&&activeRecord.current===targetId){
+        setQuotationAttachments(attachments)
+        setDetailRecord((current)=>current&&String(current.id)===targetId?{...current,quotationFiles:attachments.map(entry=>entry.original_name).join(', ')}:current)
+      }
       app.showToast('Supplier quotation attached to this price quote')
     } catch (error) {
       app.showWorkflowAlert('Quotation upload failed', errorMessage(error))
@@ -295,7 +321,7 @@ export default function ListView() {
         record={detailRecord}
         preferredKeys={config.cols.map((column) => column.key)}
         labels={{ ...Object.fromEntries(config.cols.map((column) => [column.key, column.label])), priceHistory: 'Previous prices', quotationFiles: 'Supplier quotation files' }}
-        onClose={() => setDetailRecord(null)}
+        onClose={()=>{activeRecord.current='';requestVersion.current++;setDetailRecord(null);setQuotationAttachments([])}}
         actions={(route === 'categories' || route === 'suppliers' || route === 'balances' || (config.editable && (canChange || canDelete))) ? <>
           {route === 'categories' && <button type="button" onClick={() => app.viewCategoryItems(detailRecord)} style={drawerPrimary}><Icon name="inventory_2" size={17} color="#fff" />View articles ({String(detailRecord.itemsCount || 0)})</button>}
           {route === 'suppliers' && <button type="button" onClick={() => { app.navTo('supplierItems', 'Supplier catalogue'); app.setSearchTerm(String(detailRecord.name || '')) }} style={drawerSecondary}><Icon name="contract" size={17} />View supplied goods</button>}
