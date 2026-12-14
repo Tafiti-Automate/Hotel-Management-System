@@ -61,6 +61,16 @@ try {
       console.log('Synthetic navigation timing',mode,JSON.stringify(timings))
     }
     await screen(page,'dashboard-'+mode+'-'+viewport.label)
+    if(viewport.label==='mobile'&&mode==='light'){
+      await ctx.setOffline(true)
+      await page.locator('.axis-connection-notice[data-state=offline]').waitFor()
+      assert.ok(await page.locator('.axis-connection-notice').getByText('Connection lost',{exact:true}).isVisible())
+      await screen(page,'mobile-offline-notice')
+      await ctx.setOffline(false)
+      await page.locator('.axis-connection-notice[data-state=recovered],.axis-connection-notice[data-state=server]').waitFor()
+      await page.getByRole('button',{name:'Refresh confirmed data'}).click()
+      await page.locator('.axis-connection-notice').waitFor({state:'hidden'})
+    }
     assert.equal(await page.locator('.neo-nav-item').filter({hasText:'Security Centre'}).count(),0,'Cost Controller must not see Security Centre')
     if(viewport.label==='desktop'){
       const supplier=page.locator('.neo-nav-item').filter({hasText:'Supplier prices'}).first()

@@ -4,6 +4,7 @@ import { workspaceScope,readWorkspaceScroll,writeWorkspaceScroll } from '../feat
 import { useApp } from '../state/AppContext'
 import Sidebar from '../components/Sidebar'
 import Header from '../components/Header'
+import ConnectionNotice from '../components/ConnectionNotice'
 import WorkspaceErrorBoundary from '../components/WorkspaceErrorBoundary'
 import Dashboard from './DashboardV2'
 import { canAccessRoute } from '../lib/access'
@@ -236,6 +237,7 @@ export default function AppShell() {
     <Sidebar />
     <div className="neo-app-main">
       <Header />
+      <ConnectionNotice />
       <main ref={workspaceRef} id="main-workspace" tabIndex={-1} className={`neo-workspace route-${route}`} data-route={route}>
         <EnterpriseDocumentHotspots>
           <WorkspaceErrorBoundary key={route} onHome={() => app.navTo('dashboard', 'Overview')}>

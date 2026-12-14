@@ -178,13 +178,16 @@ const API_TIMEOUT_MS = 20_000
 
 async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
   const controller = new AbortController()
+  const method=(init.method || 'GET').toUpperCase()
+  const mutation=!['GET','HEAD','OPTIONS'].includes(method)
   const timeout = window.setTimeout(() => controller.abort(), API_TIMEOUT_MS)
   try {
     return await fetch(input, { ...init, signal: controller.signal })
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
-      throw new Error('The server took too long to respond. Please retry.')
+      throw new Error(mutation?'The server did not confirm this operation. Check the original document or reference before retrying.':'The server took too long to respond. Refresh when the connection is stable.')
     }
+    if(error instanceof TypeError)throw new Error(mutation?'Connection interrupted. The operation outcome is unknown; verify the original record before retrying.':'Connection unavailable. Check the network and refresh.')
     throw error
   } finally {
     window.clearTimeout(timeout)
@@ -192,6 +195,7 @@ async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit = {}
 }
 
 function singleFlightMutation<T>(key: string, operation: () => Promise<T>): Promise<T> {
+  key=String(sessionGeneration)+':'+key
   const existing = inFlightMutations.get(key)
   if (existing) return existing as Promise<T>
 

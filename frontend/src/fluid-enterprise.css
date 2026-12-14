@@ -137,3 +137,27 @@
 .application-root.screen-app .hs-table button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--text)}
 @media(prefers-reduced-motion:reduce){.application-root.screen-app .axis-hr-skeleton span{animation:none}}
 }
+
+/* Connectivity and coarse-pointer controls: screen-only, preserve print layouts. */
+@media screen {
+.application-root.screen-app .axis-connection-notice{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 16px;background:var(--surface-2);border-bottom:1px solid var(--border);color:var(--text);font-size:12px;min-width:0}
+.application-root.screen-app .axis-connection-notice>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.application-root.screen-app .axis-connection-notice strong{display:block;font-size:13px}
+.application-root.screen-app .axis-connection-notice button{flex-shrink:0;min-height:36px}
+.application-root.screen-app .axis-connection-notice[data-state=offline]{border-left:3px solid #B88723}
+.application-root.screen-app .axis-connection-notice[data-state=server]{border-left:3px solid #BE554C}
+.application-root.screen-app .axis-connection-notice[data-state=recovered]{border-left:3px solid var(--accent)}
+@media(max-width:900px),(pointer:coarse){
+.application-root.screen-app :is(.axis-room-tile,.axis-room-filter,.axis-register-pager button,.axis-connection-notice button,.hs-button,.neo-header-icon,.neo-mobile-menu,.form-back-button){min-height:44px}
+.application-root.screen-app :is(.axis-register-search input,.axis-reception-filters input,.axis-reception-filters select,.ed-filters input,.ed-filters select,.hs-selling-workspace input){min-height:44px;font-size:16px}
+.application-root.screen-app :is(.form-drawer,.record-detail-drawer){max-width:100vw;max-height:100dvh;overscroll-behavior:contain}
+.application-root.screen-app .axis-register-pager>div{min-width:0}
+.application-root.screen-app :is(.ed-table-scroll,.axis-finance-table,.hs-table-wrap,.hr-register-scroll){max-width:100%;overscroll-behavior-inline:contain}
+}
+@media(max-width:520px){
+.application-root.screen-app .axis-connection-notice{padding:9px 12px}
+.application-root.screen-app .axis-connection-notice button{width:100%}
+.application-root.screen-app .axis-register-pager>div{width:100%;justify-content:space-between}
+}
+}
+@media print{.axis-connection-notice{display:none!important}}

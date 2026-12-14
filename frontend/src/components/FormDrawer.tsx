@@ -82,6 +82,7 @@ export default function FormDrawer() {
   const [requestedRole,setRequestedRole]=useState('')
   const [accessReason,setAccessReason]=useState('')
   const registrationKey=useRef('')
+  const seededTarget=useRef<typeof f>(null)
   const dirty=useRef(false)
   const saving=useRef(false)
   saving.current=app.formSaving
@@ -109,9 +110,11 @@ export default function FormDrawer() {
   const locksStoreIdentity = f?.entity === 'storeRequisitions' && !canRequestOnBehalf
   const locksPurchaseIdentity = f?.entity === 'requisitions' && !canPurchaseOnBehalf
 
-  // Seed the form whenever a new target opens.
+  // Refreshes must not overwrite a draft or regenerate its request reference.
   useEffect(() => {
-    if (!f) return
+    if (!f) {seededTarget.current=null;dirty.current=false;return}
+    if(seededTarget.current===f&&(dirty.current||saving.current))return
+    seededTarget.current=f
     if(f.entity==='employees'&&!f.id)registrationKey.current=crypto.randomUUID()
     const conf = cfg[f.entity]
     const existing = f.id ? app.data[f.entity].find((x) => x.id === f.id) : null
