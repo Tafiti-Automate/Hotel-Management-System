@@ -10,5 +10,6 @@ class AuditLogViewSet(ReadOnlyModelViewSet):
     serializer_class = AuditLogSerializer
     permission_classes = [IsAdminUser]
     filterset_fields = ("actor", "action", "entity_type", "entity_id")
-    search_fields = ("action", "entity_type")
-    ordering_fields = ("created_at", "action", "entity_type")
+    search_fields = ("action", "entity_type", "entity_id")
+    ordering_fields = ("created_at", "action", "entity_type", "id")
+    ordering = ("-created_at", "-id")

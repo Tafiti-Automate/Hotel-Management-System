@@ -186,7 +186,7 @@ export function EnterpriseArticleMaster() {
     actions={<button className={primary} onClick={()=>app.navTo('items','Article Management')}><Icon name="add" size={15}/> Manage Articles</button>}>
     <StateMessage loading={loading} error={error}/>
     {!loading&&!error&&<div className="mc-split mc-admin-split">
-      <EnterpriseTable<ApiRow> label="Article catalogue" rows={items} columns={cols} onOpen={row=>setSelected(str(row.id))}/>
+      <EnterpriseTable<ApiRow> label="Article catalogue" rows={items} columns={cols} allowVirtual onOpen={row=>setSelected(str(row.id))}/>
       <div className="mc-dense-panel mc-form-panel">
         <header className="mc-panel-title">{article?str(article.name):'Article conversion inspector'}</header>
         {!article?<div className="mc-empty-state">Choose an Article to inspect configured units and inventory mapping.</div>:<>

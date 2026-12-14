@@ -1,5 +1,6 @@
 import { operationalStatus, signalStyle } from '../lib/operationalSignals'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { virtualRange, VIRTUAL_ROW_HEIGHT } from '../features/shared/virtualRange'
 import {
   flexRender, getCoreRowModel, getFilteredRowModel, getPaginationRowModel,
   getSortedRowModel, useReactTable,
@@ -20,7 +21,7 @@ export type EnterpriseColumn<T extends { id?: string }> = {
 export default function EnterpriseTable<T extends { id?: string }>({
   rows, columns, onOpen, onSelectionChange, emptyText = 'No records match this selection.',
   emptyTitle = 'No records found', emptyActionLabel, onEmptyAction,
-  label, pageSize = 25, actions,
+  label, pageSize = 25, actions, allowVirtual = false,
 }: {
   rows: T[]
   columns: EnterpriseColumn<T>[]
@@ -33,6 +34,7 @@ export default function EnterpriseTable<T extends { id?: string }>({
   label: string
   pageSize?: number
   actions?: ReactNode
+  allowVirtual?: boolean
 }) {
   const [sorting, setSorting] = useState<SortingState>([])
   const [search, setSearch] = useState('')
@@ -45,6 +47,12 @@ export default function EnterpriseTable<T extends { id?: string }>({
   const [selection, setSelection] = useState<RowSelectionState>({})
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize })
   const [composing,setComposing]=useState(false)
+  const [virtualEnabled,setVirtualEnabled]=useState(false)
+  const virtual=allowVirtual&&!onSelectionChange&&virtualEnabled
+  const scrollRef=useRef<HTMLDivElement>(null)
+  const [scrollTop,setScrollTop]=useState(0)
+  const [viewportHeight,setViewportHeight]=useState(440)
+  const pendingFocus=useRef<string|null>(null)
   // Transaction selection tables retain deliberate search/confirmation semantics.
   const automaticSearch=!onSelectionChange
   useEffect(()=>{
@@ -97,6 +105,30 @@ export default function EnterpriseTable<T extends { id?: string }>({
     autoResetPageIndex: true,
   })
 
+  const pageRows=table.getRowModel().rows
+  const range=virtual?virtualRange(pageRows.length,scrollTop,viewportHeight):{start:0,end:pageRows.length,top:0,bottom:0}
+  const renderedRows=pageRows.slice(range.start,range.end)
+  useLayoutEffect(()=>{
+    const el=scrollRef.current
+    if(!el)return
+    el.scrollTop=0;setScrollTop(0);pendingFocus.current=null
+  },[virtual,pagination.pageIndex,pagination.pageSize,search,activeStatus,sorting])
+  useLayoutEffect(()=>{
+    const el=scrollRef.current
+    if(!virtual||!el)return
+    const resize=()=>setViewportHeight(el.clientHeight)
+    resize();const observer=new ResizeObserver(resize);observer.observe(el)
+    return ()=>observer.disconnect()
+  },[virtual])
+  useLayoutEffect(()=>{
+    if(!pendingFocus.current)return
+    const target=Array.from(scrollRef.current?.querySelectorAll<HTMLElement>('[data-axis-row-id]')||[]).find(el=>el.dataset.axisRowId===pendingFocus.current)
+    if(target){target.focus({preventScroll:true});pendingFocus.current=null}
+  },[range.start,range.end,pageRows])
+  const toggleVirtual=()=>{
+    setVirtualEnabled(!virtual)
+    setPagination({pageIndex:0,pageSize:virtual?pageSize:250})
+  }
   return <section className="mc-dense-panel" aria-label={label}>
     <div className="mc-dense-toolbar tw:flex tw:items-center tw:justify-between tw:gap-3 tw:flex-wrap">
       <div style={{display:'flex',alignItems:'center',gap:6}}><div className="mc-search-wrap"><Icon name="search" size={15}/><input
@@ -107,10 +139,10 @@ export default function EnterpriseTable<T extends { id?: string }>({
         <button type="button" className="mc-action" onClick={()=>{setSearch(searchDraft);setPagination(current=>({...current,pageIndex:0}))}}>Search</button>
         {(search || searchDraft) && <button type="button" className="mc-action" onClick={()=>{setSearch('');setSearchDraft('');setPagination(current=>({...current,pageIndex:0}))}}>Clear</button>}
       </div>
-      <div className="mc-toolbar-end">{!onSelectionChange && statusOptions.length > 1 && <label style={{display:'inline-flex',alignItems:'center',gap:6}}>Status <select aria-label={'Filter ' + label + ' by status'} value={activeStatus} onChange={event=>{setStatusFilter(event.target.value);setPagination(current=>({...current,pageIndex:0}))}}><option value="">All statuses</option>{statusOptions.map(status=><option key={status} value={status}>{status}</option>)}</select></label>}{actions}<span className="mc-count" role="status" aria-live="polite">{automaticSearch&&searchDraft!==search&&!composing?'Filtering…':table.getFilteredRowModel().rows.length.toLocaleString()+' records'}</span>
+      <div className="mc-toolbar-end">{!onSelectionChange && statusOptions.length > 1 && <label style={{display:'inline-flex',alignItems:'center',gap:6}}>Status <select aria-label={'Filter ' + label + ' by status'} value={activeStatus} onChange={event=>{setStatusFilter(event.target.value);setPagination(current=>({...current,pageIndex:0}))}}><option value="">All statuses</option>{statusOptions.map(status=><option key={status} value={status}>{status}</option>)}</select></label>}{actions}{allowVirtual&&!onSelectionChange&&<button type="button" className="mc-action" aria-pressed={virtual} onClick={toggleVirtual}>{virtual?'Standard pages':'Compact scrolling'}</button>}<span className="mc-count" role="status" aria-live="polite">{automaticSearch&&searchDraft!==search&&!composing?'Filtering…':table.getFilteredRowModel().rows.length.toLocaleString()+' records'}</span>
         {onOpen && <span className="mc-key-hint">↑ ↓ Navigate · Enter Open</span>}</div>
     </div>
-    <div className="mc-dense-scroll"><table className="mc-dense-table">
+    <div ref={scrollRef} className={`mc-dense-scroll${virtual?' axis-virtual-scroll':''}`} onScroll={virtual?event=>setScrollTop(event.currentTarget.scrollTop):undefined} tabIndex={virtual?0:undefined} aria-label={virtual?label+' scrollable records':undefined}><table className="mc-dense-table" aria-rowcount={virtual?pageRows.length+1:undefined}>
       <thead>{table.getHeaderGroups().map((group) => <tr key={group.id}>{group.headers.map((header) => <th
         key={header.id} scope="col" className={columns.find(col => col.id === header.column.id)?.numeric ? 'mc-num' : undefined}
         style={{width: columns.find(col => col.id === header.column.id)?.width,
@@ -121,7 +153,7 @@ export default function EnterpriseTable<T extends { id?: string }>({
           {header.column.getIsSorted() ? <Icon name={header.column.getIsSorted() === 'asc' ? 'arrow_upward' : 'arrow_downward'} size={12} /> : null}
         </button> : flexRender(header.column.columnDef.header, header.getContext())}
       </th>)}</tr>)}</thead>
-      <tbody>{table.getRowModel().rows.map((row) => <tr key={row.id} className={row.getIsSelected() ? 'mc-row-selected' : ''}
+      <tbody>{virtual&&range.top>0&&<tr aria-hidden="true" className="axis-virtual-spacer"><td colSpan={definitions.length} style={{height:range.top}}/></tr>}{renderedRows.map((row,index) => <tr key={row.id} data-axis-row-id={row.id} aria-rowindex={virtual?range.start+index+2:undefined} className={virtual?'axis-virtual-row':row.getIsSelected()?'mc-row-selected':''}
         tabIndex={onOpen ? 0 : -1}
         onClick={(event) => { if (onOpen && !(event.target as HTMLElement).closest('button,input,select,a,textarea,label,[role="button"]')) onOpen(row.original) }}
         onKeyDown={(event) => {
@@ -129,16 +161,27 @@ export default function EnterpriseTable<T extends { id?: string }>({
           if (event.key === 'Enter' && onOpen) { event.preventDefault(); onOpen(row.original) }
           if (onOpen && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
             event.preventDefault()
-            const sibling = event.key === 'ArrowDown' ? event.currentTarget.nextElementSibling : event.currentTarget.previousElementSibling
-            if (sibling instanceof HTMLElement) sibling.focus()
+            if(virtual){
+              const next=range.start+index+(event.key==='ArrowDown'?1:-1)
+              if(next<0||next>=pageRows.length)return
+              const id=pageRows[next].id
+              const el=scrollRef.current
+              const target=Array.from(el?.querySelectorAll<HTMLElement>('[data-axis-row-id]')||[]).find(node=>node.dataset.axisRowId===id)
+              if(target){target.focus();return}
+              if(el){pendingFocus.current=id;el.scrollTop=Math.max(0,next*VIRTUAL_ROW_HEIGHT-2*VIRTUAL_ROW_HEIGHT);setScrollTop(el.scrollTop)}
+            }else{
+              const sibling=event.key==='ArrowDown'?event.currentTarget.nextElementSibling:event.currentTarget.previousElementSibling
+              if(sibling instanceof HTMLElement)sibling.focus()
+            }
           }
         }}>
         {row.getVisibleCells().map((cell) => <td key={cell.id} className={columns.find((col) => col.id === cell.column.id)?.numeric ? 'mc-num' : ''}
           style={columns.find(col => col.id === cell.column.id)?.numeric ? {textAlign:'right',fontVariantNumeric:'tabular-nums',whiteSpace:'nowrap'} : undefined}>
-          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+          {virtual?<div className="axis-virtual-cell" title={String(cell.getValue()??'')}>{flexRender(cell.column.columnDef.cell,cell.getContext())}</div>:flexRender(cell.column.columnDef.cell,cell.getContext())}
         </td>)}
       </tr>)}
-      {!table.getRowModel().rows.length && <tr><td colSpan={definitions.length}><div className="mc-no-records">
+      {virtual&&range.bottom>0&&<tr aria-hidden="true" className="axis-virtual-spacer"><td colSpan={definitions.length} style={{height:range.bottom}}/></tr>}
+      {!pageRows.length && <tr><td colSpan={definitions.length}><div className="mc-no-records">
         <span className="mc-empty-icon"><Icon name={search ? 'search_off' : 'inbox'} size={22} /></span>
         <strong>{search || activeStatus ? 'No matching records' : emptyTitle}</strong>
         <p>{search || activeStatus ? 'Try another search term or clear the current filters.' : emptyText}</p>
@@ -153,7 +196,7 @@ export default function EnterpriseTable<T extends { id?: string }>({
       <span>Page {table.getState().pagination.pageIndex + 1} of {Math.max(1, table.getPageCount())}</span>
       <div className="mc-toolbar-end">
         <label>Rows <select aria-label="Rows per page" value={pagination.pageSize} onChange={event => table.setPageSize(Number(event.target.value))}>
-          {[10, 25, 50, 100].map(value => <option key={value} value={value}>{value}</option>)}</select></label>
+          {(virtual?[100,250,500]:[10,25,50,100]).map(value => <option key={value} value={value}>{value}</option>)}</select></label>
         <button type="button" onClick={() => table.previousPage()} disabled={!table.getCanPreviousPage()} aria-label="Previous page"><Icon name="chevron_left" size={17}/></button>
         <button type="button" onClick={() => table.nextPage()} disabled={!table.getCanNextPage()} aria-label="Next page"><Icon name="chevron_right" size={17}/></button>
       </div>
