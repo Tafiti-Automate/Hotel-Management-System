@@ -607,6 +607,9 @@ class SupplierItemPriceHistorySerializer(serializers.ModelSerializer):
 
 
 class StockLedgerSerializer(serializers.ModelSerializer):
+    item_name = serializers.CharField(source="item.name", read_only=True)
+    item_sku = serializers.CharField(source="item.sku", read_only=True)
+    store_name = serializers.CharField(source="store.name", read_only=True)
     accounting_date = serializers.SerializerMethodField()
 
     def get_accounting_date(self, instance):
@@ -624,7 +627,10 @@ class StockLedgerSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "item",
+            "item_name",
+            "item_sku",
             "store",
+            "store_name",
             "quantity_in",
             "quantity_out",
             "net_quantity",
@@ -653,6 +659,9 @@ class StockLedgerSerializer(serializers.ModelSerializer):
 
 
 class InventoryBatchSerializer(serializers.ModelSerializer):
+    item_name = serializers.CharField(source="item.name", read_only=True)
+    item_sku = serializers.CharField(source="item.sku", read_only=True)
+    store_name = serializers.CharField(source="store.name", read_only=True)
     is_depleted = serializers.BooleanField(read_only=True)
 
     class Meta:

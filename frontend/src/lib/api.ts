@@ -730,7 +730,9 @@ function groupBy(rows: ApiRecord[], field: string): Map<string, ApiRecord[]> {
   rows.forEach((row) => {
     const key = text(row[field])
     if (!key) return
-    out.set(key, [...(out.get(key) || []), row])
+    const group=out.get(key)
+    if(group)group.push(row)
+    else out.set(key,[row])
   })
   return out
 }
@@ -1309,6 +1311,11 @@ export async function fetchBackendData(core?:Awaited<ReturnType<typeof fetchWork
   const itemPrice = new Map(Array.from(priceByItem.entries()).map(([itemId, row]) => [itemId, num(row.unit_price)]))
 
   const itemNames = mapById(raw.items)
+  const itemById=new Map(raw.items.map(row=>[idOf(row),row]))
+  const balanceByItemStore=new Map<string,ApiRecord>()
+  for(const row of raw.balances){const key=JSON.stringify([text(row.item),text(row.store)]);if(!balanceByItemStore.has(key))balanceByItemStore.set(key,row)}
+  const storeReqLinesById=groupBy(raw.storeReqItems,'requisition')
+  const issueLinesById=groupBy(raw.stockIssueItems,'issue')
   const itemUnits = new Map(raw.items.map((row) => {
     const itemId = idOf(row)
     const unit = unitNames.get(text(row.base_unit)) || text(row.unit)
@@ -1477,7 +1484,7 @@ export async function fetchBackendData(core?:Awaited<ReturnType<typeof fetchWork
     return {
       id: idOf(row),
       item: itemNames.get(itemId) || shortId(itemId),
-      category: categoryNames.get(text(raw.items.find((item) => idOf(item) === itemId)?.category)) || '',
+      category: categoryNames.get(text(itemById.get(itemId)?.category)) || '',
       store: storeNames.get(text(row.store)) || shortId(row.store),
       onHand,
       reserved: num(row.quantity_reserved),
@@ -1512,7 +1519,7 @@ export async function fetchBackendData(core?:Awaited<ReturnType<typeof fetchWork
   data.reorderRules = raw.reorderRules.map((row) => {
     const itemId = text(row.item)
     const storeId = text(row.store)
-    const balance = raw.balances.find((b) => text(b.item) === itemId && (!storeId || text(b.store) === storeId))
+    const balance = storeId?balanceByItemStore.get(JSON.stringify([itemId,storeId])):balanceByItem.get(itemId)
     const onHand = num(balance?.quantity_in_stock)
     const minimum = num(row.minimum_level)
     return {
@@ -1529,8 +1536,7 @@ export async function fetchBackendData(core?:Awaited<ReturnType<typeof fetchWork
   })
 
   data.storeRequisitions = raw.storeRequisitions.map((row) => {
-    const requestItems = (raw.storeReqItems || [])
-      .filter((line) => text(line.requisition) === idOf(row))
+    const requestItems = (storeReqLinesById.get(idOf(row)) || [])
       .map((line) => ({
         item: itemNames.get(text(line.item)) || shortId(line.item),
         unit: itemUnits.get(text(line.unit)) || shortId(line.unit),
@@ -1572,7 +1578,7 @@ export async function fetchBackendData(core?:Awaited<ReturnType<typeof fetchWork
     request: shortId(row.requisition),
     store: storeNames.get(text(row.store)) || shortId(row.store),
     issuedBy: employeeNames.get(text(row.issued_by)) || shortId(row.issued_by),
-    count: (raw.stockIssueItems || []).filter((item) => text(item.issue) === idOf(row)).length,
+    count: (issueLinesById.get(idOf(row)) || []).length,
     status: bool(row.inventory_changes_applied) ? 'Applied' : 'Pending',
     branchId: storeBranches.get(text(row.store)) || '',
   }))

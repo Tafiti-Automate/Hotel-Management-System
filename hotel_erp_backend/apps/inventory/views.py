@@ -726,9 +726,10 @@ class StockLedgerViewSet(ReadOnlyModelViewSet):
 class InventoryBatchViewSet(CreatedByModelMixin, ModelViewSet):
     queryset = InventoryBatch.objects.select_related("item", "store", "purchase_order_item")
     serializer_class = InventoryBatchSerializer
-    filterset_fields = ("item", "store", "expiry_date", "purchase_order_item")
-    search_fields = ("item__name", "item__sku", "store__name")
-    ordering_fields = ("expiry_date", "remaining_quantity", "unit_cost", "created_at")
+    filterset_fields = {"item": ["exact"], "store": ["exact"], "store__branch": ["exact"], "expiry_date": ["exact", "gte", "lte"], "purchase_order_item": ["exact"]}
+    search_fields = ("batch_number", "item__name", "item__sku", "store__name")
+    ordering_fields = ("expiry_date", "remaining_quantity", "unit_cost", "created_at", "received_date", "id")
+    ordering = ("expiry_date", "received_date", "id")
 
     def get_queryset(self):
         queryset = super().get_queryset()
