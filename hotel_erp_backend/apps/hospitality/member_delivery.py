@@ -185,6 +185,8 @@ class MembershipCentre(APIView):
                 if amount(invoice.receipts.all())+v['amount']>invoice.amount:raise ValidationError('Payment exceeds unallocated balance, including pending receipts.')
                 reference=v['reference'].strip().upper()
                 from .models import FolioSettlement, POSElectronicEvidence, ElectronicClearingPayout, CustomerCreditReceipt
+                from apps.finance.event_finance_models import EventAdvance
+                if EventAdvance.objects.filter(booking__branch_id=branch,reference__iexact=reference).exists():raise ValidationError('Reference already used for an event advance.')
                 if CustomerCreditReceipt.objects.filter(branch_id=branch,reference__iexact=reference).exists():raise ValidationError('Reference already used for a customer credit receipt.')
                 if ElectronicClearingPayout.objects.filter(branch_id=branch,reference__iexact=reference).exists():raise ValidationError('Reference already used for an electronic clearing payout.')
                 if POSElectronicEvidence.objects.filter(pos_check__branch_id=branch,reference__iexact=reference,status__in=('pending','matched','settled')).exists():raise ValidationError('Reference already recorded as POS electronic evidence.')

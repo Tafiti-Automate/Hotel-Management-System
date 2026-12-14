@@ -46,9 +46,16 @@ def inspect(charge, branch):
     try:
         account=original_account(charge,branch,charge.gross)
         rows=list(charge.credit_receipts.select_related('journal'))
+        from .event_finance_models import EventAdvanceAllocation
+        from .event_finance import allocation_matches_charge
+        advances=list(EventAdvanceAllocation.objects.filter(charge=charge).select_related('journal','advance__booking','advance__journal'))
+        if any(not allocation_matches_charge(r,charge,branch) for r in advances):
+            raise ValueError('Invalid event advance allocation.')
+        if any(r.receivable_id!=account.pk for r in advances):
+            raise ValueError('Event allocation receivable differs from original charge.')
         if any(r.receivable_id!=account.pk or r.branch_id!=branch for r in rows):
             raise ValueError('Invalid linked receipt.')
-        posted,pending=allocated(rows,branch,timezone.localdate(),account)
+        posted,pending=allocated(rows+advances,branch,timezone.localdate(),account)
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
     if not account.is_active or posted+pending>charge.gross:
@@ -56,7 +63,11 @@ def inspect(charge, branch):
     return account,charge.gross-posted-pending
 
 
-def conflict(branch, reference, exclude=None):
+def conflict(branch, reference, exclude=None, *, event_exclude=None):
+    from .event_finance_models import EventAdvance
+    event_refs=EventAdvance.objects.filter(booking__branch_id=branch,reference__iexact=reference)
+    if event_exclude:event_refs=event_refs.exclude(pk=event_exclude)
+    if event_refs.exists():return True
     q=CustomerCreditReceipt.objects.filter(branch_id=branch,reference__iexact=reference)
     if exclude:q=q.exclude(pk=exclude)
     return (q.exists()

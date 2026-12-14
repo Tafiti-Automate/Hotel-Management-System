@@ -105,6 +105,8 @@ def settle(request,employee,v):
         if FolioSettlement.objects.filter(branch_id=branch,reference=reference,deposit__isnull=True).exists():
             raise ValidationError('Bank reference already used for a guest payment.')
         from .models import MembershipReceipt,ElectronicClearingPayout,CustomerCreditReceipt
+        from apps.finance.event_finance_models import EventAdvance
+        if EventAdvance.objects.filter(booking__branch_id=branch,reference__iexact=reference).exists():raise ValidationError('Reference already used for an event advance.')
         if CustomerCreditReceipt.objects.filter(branch_id=branch,reference__iexact=reference).exists():raise ValidationError('Reference already used for a customer credit receipt.')
         if ElectronicClearingPayout.objects.filter(branch_id=branch,reference__iexact=reference).exists():raise ValidationError('Reference already used for an electronic clearing payout.')
         if MembershipReceipt.objects.filter(branch_id=branch,reference__iexact=reference).exists():

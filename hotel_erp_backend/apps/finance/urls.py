@@ -21,6 +21,7 @@ from .asset_disposal import AssetDisposals
 from .payroll_ledger import PayrollAccrualCentre
 from .department_performance import DepartmentPerformance
 from .period_close import PeriodCloseCentre, PeriodCloseDetail, PeriodCloseDecision
+from .event_finance import EventFinanceCentre, EventFinanceDetail
 from .financial_reports import FinancialStatements, FinancialAccounts, FinancialJournals, FinancialJournalAction, FinancialAssets, FinancialAssetReceipts, FinancialAssetAcquisitions, FinancialAssetDepreciation, FinancialPOSReports, FinancialReconciliations, FinancialReconciliationConfirm
 
 from apps.finance.views import (
@@ -82,6 +83,8 @@ urlpatterns = router.urls + [
     path('financial-reports/asset-disposals/', AssetDisposals.as_view()),
     path('financial-reports/payroll-accruals/', PayrollAccrualCentre.as_view()),
     path('financial-reports/department-performance/', DepartmentPerformance.as_view()),
+    path('financial-reports/event-finance/', EventFinanceCentre.as_view()),
+    path('financial-reports/event-finance/<uuid:booking_id>/', EventFinanceDetail.as_view()),
     path('financial-reports/period-close/', PeriodCloseCentre.as_view()),
     path('financial-reports/period-close/<uuid:period_id>/', PeriodCloseDetail.as_view()),
     path('financial-reports/period-close/<uuid:period_id>/decision/', PeriodCloseDecision.as_view()),

@@ -107,6 +107,8 @@ class ClearingCentre(FinancialBase):
         if len(set(v['receipts']))!=len(v['receipts']):raise ValidationError('Duplicate receipt selection.')
         Branch.objects.select_for_update().get(pk=branch)
         reference=v['reference'].strip().upper()
+        from apps.finance.event_finance_models import EventAdvance
+        if EventAdvance.objects.filter(booking__branch_id=branch,reference__iexact=reference).exists():raise ValidationError('Reference already used for an event advance.')
         if CustomerCreditReceipt.objects.filter(branch_id=branch,reference__iexact=reference).exists():raise ValidationError('Reference already used for a customer credit receipt.')
         if ElectronicClearingPayout.objects.filter(branch_id=branch,reference__iexact=reference).exists():raise ValidationError('Bank credit reference already allocated; do not post twice.')
         if MembershipReceipt.objects.filter(branch_id=branch,reference__iexact=reference).exists() or FolioSettlement.objects.filter(branch_id=branch,deposit__isnull=True,reference__iexact=reference).exists():raise ValidationError('Bank reference already used by another payment workflow.')

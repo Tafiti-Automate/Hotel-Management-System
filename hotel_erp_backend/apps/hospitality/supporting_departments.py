@@ -344,6 +344,9 @@ def update(request,module,branch,roles,row,action,v,note):
             require_write(module,roles);state(row,'in_use');row.billing_reference=clean_text(v.get('billing_reference'),120) if v.get('billing_reference') else '';row.status='completed'
         elif action=='cancel':
             require_write(module,roles);state(row,'reserved')
+            from apps.finance.event_finance_models import EventAdvance
+            if module=='events' and EventAdvance.objects.filter(booking=row).exists():
+                raise ValidationError('Event advances require a controlled financial resolution before cancellation.')
             if row.event_authorization_id and (row.event_authorization.status!='closed' or row.event_authorization.charges.exists()):
                 raise ValidationError('Finance must close unused event credit before cancellation; existing charges require separate resolution.')
             row.status='cancelled'

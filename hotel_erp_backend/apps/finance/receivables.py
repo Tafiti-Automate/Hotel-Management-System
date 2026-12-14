@@ -94,14 +94,18 @@ def receivables(branch, as_of):
             folio_links = list(source.folio_settlements.select_related('journal'))
             deposits = list(source.deposit_allocations.select_related('journal','deposit'))
             receipts = list(source.credit_receipts.select_related('journal'))
-            links = folio_links + deposits + receipts
+            from .event_finance_models import EventAdvanceAllocation
+            from .event_finance import allocation_matches_charge
+            event_allocations=list(EventAdvanceAllocation.objects.filter(charge=source).select_related('journal','advance__booking','advance__journal'))
+            links = folio_links + deposits + receipts + event_allocations
             valid = source.session.branch_id == branch and source.pos_check.status == 'settled' and source.business_date == source.journal.business_date
             if kind == 'room_charge':
-                valid = valid and not receipts and bool(source.folio_id and source.folio.branch_id == branch and source.folio.reservation.branch_id == branch and source.folio.reservation.customer_id == source.customer_id)
+                valid = valid and not receipts and not event_allocations and bool(source.folio_id and source.folio.branch_id == branch and source.folio.reservation.branch_id == branch and source.folio.reservation.customer_id == source.customer_id)
                 valid = valid and all(s.branch_id == branch and s.folio_id == source.folio_id for s in folio_links)
                 valid = valid and all(s.deposit.reservation_id == source.folio.reservation_id for s in deposits) if source.folio_id else False
             else:
                 valid = valid and not folio_links and not deposits and all(r.branch_id == branch for r in receipts)
+                valid = valid and all(allocation_matches_charge(a,source,branch) for a in event_allocations)
                 if kind == 'event_charge':
                     valid = valid and bool(source.authorization_id and source.authorization.branch_id == branch and source.authorization.customer_id == source.customer_id and source.authorization.outlet_id == source.pos_check.outlet_id and source.authorization.method == kind)
         else:
