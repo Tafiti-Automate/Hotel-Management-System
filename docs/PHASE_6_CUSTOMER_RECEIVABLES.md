@@ -1,0 +1,7 @@
+# Phase 6A–B — receivables baseline
+
+Existing chart import (including legacy XLS), GM chart approval and approved account mapping already exist; no client accounts or opening balances are inferred or deployed in this increment. Review the actual client workbook, source ledger mapping and signed opening trial balance at cutover.
+
+Financial Reports > Customer Receivables & Charge Age: Finance/GM only, assigned property, selected historical business-date cutoff. Read-only native posted accommodation, room POS, credit POS, event POS and membership invoice sources. Validates original debit account, existing allocation credit and scope; flags invalid sources. Pending allocations are separate. Membership aging uses contractual due date, other source age uses charge date. Per-customer totals and per-observed-account GL variance are provisional. No unallocated manual GL movement is assigned to a customer; no arbitrary opening balance, write-off, receipt or revenue generated. Export CSV is source detail only. Max 5,000 per source category; no historical revision snapshot or full customer statement/AR collection allocation yet.
+
+Remaining: customer credit/event receipt posting and allocation with approved bank evidence; statement export, verified opening customer balances, complete approved AR account universe, bank import/matching, asset disposal and period close. Client mapping and production acceptance still needed.
