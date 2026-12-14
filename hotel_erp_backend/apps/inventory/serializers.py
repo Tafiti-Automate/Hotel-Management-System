@@ -34,7 +34,7 @@ from apps.inventory.models import (
     StoreKeeperAssignment,
     UnitOfMeasure,
 )
-from core.constants.choices import StoreRequisitionStatus
+from core.constants.choices import StoreRequisitionStatus, LedgerReferenceType
 
 
 def validate_configured_item_unit(item, unit):
@@ -390,6 +390,80 @@ class StoreKeeperAssignmentSerializer(serializers.ModelSerializer):
         return attrs
 
 
+ISSUED_MOVEMENT_TYPES = (
+    LedgerReferenceType.STOCK_ISSUE,
+    LedgerReferenceType.STOCK_TRANSFER,
+    LedgerReferenceType.TRANSIT_DISPATCH,
+)
+RESERVATION_STATUSES = (
+    StoreRequisitionStatus.APPROVED,
+    StoreRequisitionStatus.PARTIALLY_APPROVED,
+    StoreRequisitionStatus.PARTIALLY_ISSUED,
+)
+
+
+def reservation_lines():
+    return StoreRequisitionItem.objects.filter(
+        requisition__status__in=RESERVATION_STATUSES,
+        quantity_approved__gt=models.F("quantity_issued"),
+    ).select_related(
+        "requisition", "requisition__department", "requisition__requested_by__user"
+    )
+
+
+def allocation_record(line):
+    return {
+        "request_id": str(line.requisition_id),
+        "request_number": line.requisition.requisition_no,
+        "department": line.requisition.department.name,
+        "requester": str(line.requisition.requested_by),
+        "approved_quantity": line.quantity_approved,
+        "issued_quantity": line.quantity_issued,
+        "outstanding_quantity": line.outstanding_quantity,
+        "status": line.requisition.status,
+    }
+
+
+class InventoryBalancePageSerializer(serializers.ListSerializer):
+    """Batch only the already authorized, paginated item/store pairs."""
+
+    def to_representation(self, data):
+        view = self.context.get("view")
+        if getattr(view, "action", None) != "list":
+            return super().to_representation(data)
+        rows = list(data)
+        if not rows or len(rows) > 100:
+            return super().to_representation(rows)
+        pairs = {(row.item_id, row.store_id) for row in rows}
+        items_by_store = {}
+        for item_id, store_id in pairs:
+            items_by_store.setdefault(store_id, set()).add(item_id)
+        ledger_filter = models.Q()
+        allocation_filter = models.Q()
+        for store_id, item_ids in items_by_store.items():
+            ledger_filter |= models.Q(store_id=store_id, item_id__in=item_ids)
+            allocation_filter |= models.Q(requisition__store_id=store_id, item_id__in=item_ids)
+
+        totals = {
+            (row["item_id"], row["store_id"]): row["total"]
+            for row in StockLedger.objects.filter(
+                ledger_filter, reference_type__in=ISSUED_MOVEMENT_TYPES,
+            ).order_by().values("item_id", "store_id").annotate(total=Sum("quantity_out"))
+        }
+        allocations = {}
+        for line in reservation_lines().filter(allocation_filter):
+            key = (line.item_id, line.requisition.store_id)
+            allocations.setdefault(key, []).append(allocation_record(line))
+
+        self.child._page_issued_totals = totals
+        self.child._page_allocations = allocations
+        try:
+            return super().to_representation(rows)
+        finally:
+            del self.child._page_issued_totals
+            del self.child._page_allocations
+
+
 class InventoryBalanceSerializer(serializers.ModelSerializer):
     item_name = serializers.CharField(source="item.name", read_only=True)
     item_sku = serializers.CharField(source="item.sku", read_only=True)
@@ -424,45 +498,27 @@ class InventoryBalanceSerializer(serializers.ModelSerializer):
         # Posted outbound stock movements are the source of truth; pending
         # requisitions/reservations must not be counted as issued stock.
         # Exclude sales, waste, returns to vendors and adjustments.
-        from core.constants.choices import LedgerReferenceType
+        if hasattr(self, "_page_issued_totals"):
+            return self._page_issued_totals.get(
+                (balance.item_id, balance.store_id), Decimal("0.0000")
+            )
         result = StockLedger.objects.filter(
             item_id=balance.item_id,
             store_id=balance.store_id,
-            reference_type__in=(
-                LedgerReferenceType.STOCK_ISSUE,
-                LedgerReferenceType.STOCK_TRANSFER,
-                LedgerReferenceType.TRANSIT_DISPATCH,
-            ),
+            reference_type__in=ISSUED_MOVEMENT_TYPES,
         ).aggregate(total=Sum("quantity_out"))
         return result["total"] or Decimal("0.0000")
 
     def get_reserved_allocations(self, balance):
+        if hasattr(self, "_page_allocations"):
+            return self._page_allocations.get((balance.item_id, balance.store_id), [])
         cache = getattr(self, "_reserved_allocations_cache", {})
         if balance.pk in cache:
             return cache[balance.pk]
-        lines = StoreRequisitionItem.objects.filter(
-            item=balance.item,
-            requisition__store=balance.store,
-            requisition__status__in=(
-                StoreRequisitionStatus.APPROVED,
-                StoreRequisitionStatus.PARTIALLY_APPROVED,
-                StoreRequisitionStatus.PARTIALLY_ISSUED,
-            ),
-            quantity_approved__gt=models.F("quantity_issued"),
-        ).select_related("requisition", "requisition__department", "requisition__requested_by")
-        allocations = [
-            {
-                "request_id": str(line.requisition_id),
-                "request_number": line.requisition.requisition_no,
-                "department": line.requisition.department.name,
-                "requester": str(line.requisition.requested_by),
-                "approved_quantity": line.quantity_approved,
-                "issued_quantity": line.quantity_issued,
-                "outstanding_quantity": line.outstanding_quantity,
-                "status": line.requisition.status,
-            }
-            for line in lines
-        ]
+        lines = reservation_lines().filter(
+            item_id=balance.item_id, requisition__store_id=balance.store_id
+        )
+        allocations = [allocation_record(line) for line in lines]
         cache[balance.pk] = allocations
         self._reserved_allocations_cache = cache
         return allocations
@@ -478,6 +534,7 @@ class InventoryBalanceSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = InventoryBalance
+        list_serializer_class = InventoryBalancePageSerializer
         fields = "__all__"
         read_only_fields = ("id", "is_below_reorder", "available_quantity", "quantity_quarantined", "reserved_allocations", "calculated_reserved_quantity", "reservation_variance", "created_at", "updated_at", "created_by")
 
@@ -491,7 +548,12 @@ class SupplierItemPriceSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source="item.category.name", read_only=True)
     base_unit_price = serializers.DecimalField(max_digits=15, decimal_places=2, read_only=True)
     is_lowest = serializers.SerializerMethodField()
-    history_count = serializers.IntegerField(source="price_history.count", read_only=True)
+    history_count = serializers.SerializerMethodField()
+
+    def get_history_count(self, obj):
+        if hasattr(obj, "_history_count"):
+            return obj._history_count
+        return obj.price_history.count()
 
     class Meta:
         model = SupplierItemPrice

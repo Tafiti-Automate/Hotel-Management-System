@@ -5,7 +5,8 @@ from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Count, Exists, OuterRef, Q, Subquery, IntegerField, Value
+from django.db.models.functions import Coalesce
 from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework.decorators import action
@@ -594,6 +595,19 @@ class SupplierItemPriceViewSet(CostControllerAuthorityMixin, CreatedByModelMixin
     queryset = SupplierItemPrice.objects.select_related("supplier", "item", "item__category", "unit")
     serializer_class = SupplierItemPriceSerializer
     filterset_fields = ("supplier", "item", "item__category", "unit", "is_preferred", "is_active")
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if self.action != "list":
+            return queryset
+        history_counts = SupplierItemPriceHistory.objects.filter(
+            supplier_item_price_id=OuterRef("pk"),
+        ).order_by().values("supplier_item_price_id").annotate(
+            total=Count("pk"),
+        ).values("total")
+        return queryset.annotate(
+            _history_count=Coalesce(Subquery(history_counts, output_field=IntegerField()), Value(0)),
+        )
     search_fields = ("supplier__name", "item__name", "item__sku", "supplier_sku")
     ordering_fields = ("unit_price", "lead_time_days", "minimum_order_quantity", "last_quoted_at", "created_at")
 
