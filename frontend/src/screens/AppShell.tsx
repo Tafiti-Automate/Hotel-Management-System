@@ -12,6 +12,7 @@ const EmployeeDirectory = lazy(() => import('./EmployeeDirectory'))
 const DetailView = lazy(() => import('./DetailView'))
 const FinancialReports = lazy(() => import('./FinancialReports'))
 const Reports = lazy(() => import('./Reports'))
+const POSReportCentre = lazy(() => import('./POSReportCentre'))
 const ReportView = lazy(() => import('./ReportView'))
 const HotelProfile = lazy(() => import('./HotelProfile'))
 const WorkflowHub = lazy(() => import('./WorkflowHub'))
@@ -185,6 +186,7 @@ export default function AppShell() {
   else if (route==='employees'&&(app.user.isSuperuser||['hr manager','system administrator'].includes(role))) content = <EmployeeDirectory />
   else if (listRoutes.has(route)) content = <ListView />
   else if (route === 'detail') content = <DetailView />
+  else if (route === 'pos-report-centre') content = <POSReportCentre />
   else if (route === 'financial-reports') content = <FinancialReports />
   else if (route === 'reports') content = <Reports />
   else if (route === 'menu-engineering') content = <EnterpriseMenuEngineering />

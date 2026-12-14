@@ -229,7 +229,10 @@ export default function Sidebar() {
   const financialGroups = app.activeModule !== 'hr' && canAccessRoute(app.user, 'financial-reports')
     ? [...rawGroups, { heading: 'Financial Reports', items: [{ route: 'financial-reports', label: 'Financial Reports', icon: 'account_balance' }] }]
     : rawGroups
-  const groups = financialGroups
+  const reportingGroups = app.activeModule !== 'hr' && canAccessRoute(app.user, 'pos-report-centre')
+    ? [...financialGroups, { heading: 'POS Reports', items: [{ route: 'pos-report-centre', label: 'Point of Sale Reports', icon: 'bar_chart' }] }]
+    : financialGroups
+  const groups = reportingGroups
     .map((group) => ({ ...group, items: group.items.filter((item) => canAccessRoute(app.user, item.route)) }))
     .filter((group) => group.items.length)
 

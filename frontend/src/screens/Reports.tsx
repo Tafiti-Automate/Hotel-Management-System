@@ -1,6 +1,6 @@
 import { useEffect,useMemo,useState } from 'react'
 import { Icon } from '../components/Icon'
-import { canViewReport, reportIdsForUser } from '../lib/access'
+import { canAccessRoute, canViewReport, reportIdsForUser } from '../lib/access'
 import { reports, type ReportCard } from '../lib/data'
 import { useApp } from '../state/AppContext'
 import { reportPreferenceKey,readReportPreferences,emptyReportPreferences,type ReportPreferences } from '../lib/reportPreferences'
@@ -113,6 +113,7 @@ export default function Reports() {
         </form>
       </header>
 
+      {canAccessRoute(app.user,'pos-report-centre') && <button type="button" className="tafiti-report-link" onClick={()=>app.navTo('pos-report-centre','Point of Sale Reports')}><span className="tafiti-report-link-icon"><Icon name="point_of_sale" size={18}/></span><span className="tafiti-report-link-copy"><strong>Point of Sale Reports</strong><small>Sales, settlements, costing, reservations and audit evidence</small></span><span className="tafiti-report-link-open">Open <Icon name="arrow_forward" size={13}/></span></button>}
       {prefKey && <nav aria-label="Report shortcuts" style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:12}}>{([['all','All reports'],['favorites','Favourites'],['recent','Recently opened']] as const).map(([id,label])=><button key={id} type="button" aria-pressed={filter===id} onClick={()=>setFilter(id)} style={{padding:'7px 12px',borderRadius:6,border:'1px solid var(--border)',background:filter===id?'var(--accent)':'var(--surface)',color:filter===id?'#fff':'var(--text)',cursor:'pointer',fontWeight:650}}>{label}</button>)}</nav>}
       {groups.length > 0 ? (
         <div className="tafiti-report-groups">
