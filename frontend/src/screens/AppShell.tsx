@@ -54,6 +54,7 @@ const ReceptionWorkspace = lazy(() => import('./HospitalityWorkspaces').then(mod
 const RoomManagementWorkspace = lazy(() => import('./RoomManagementWorkspace'))
 const FrontOfficeWorkspace = lazy(() => import('./FrontOfficeWorkspace'))
 const AccommodationBilling = lazy(() => import('./AccommodationBilling'))
+const HotelNightAudit = lazy(() => import('./HotelNightAudit'))
 const BarPosWorkspace = lazy(() => import('./HospitalityWorkspaces').then(module => ({default: module.BarPosWorkspace})))
 const UnitManagement = lazy(() => import('./UnitManagement'))
 const MaterialsControl = lazy(() => import('./MaterialsControl'))
@@ -191,6 +192,7 @@ export default function AppShell() {
   else if (route==='employees'&&(app.user.isSuperuser||['hr manager','system administrator'].includes(role))) content = <EmployeeDirectory />
   else if (listRoutes.has(route)) content = <ListView />
   else if (route === 'detail') content = <DetailView />
+  else if (route === 'hotel-night-audit') content = <HotelNightAudit />
   else if (route === 'accommodation-billing') content = <AccommodationBilling />
   else if (route === 'membership-centre') content = <MembershipCentre />
   else if (route === 'delivery-centre') content = <DeliveryCentre />

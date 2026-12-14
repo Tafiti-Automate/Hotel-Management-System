@@ -44,7 +44,7 @@ const limitations: Record<string, string> = {
   'front-office-assignments': 'Room moves are checked under a property lock, then recorded in the immutable audit trail. New bookings still begin at Reservations Desk.',
   'front-office-folios': 'Folio creation is available after check-in. Use Accommodation Billing for contracted rates, nightly charge preparation and posted balances. Use the same workspace for verified bank receipts, deposit allocation and scheduled checkout.',
   'front-office-cashier': 'Cashier custody and financial reconciliation are not interchangeable. This screen does not calculate a tender variance or post receipts.',
-  'front-office-night-audit': 'Night audit closing is not enabled; this is a live exception register, not a certified financial closing.',
+  'front-office-night-audit': 'This is a live exception register. Use Hotel Night Audit for completed-date reconciliation and independent approval.',
   'front-office-config': 'Room types and room master data are managed under Room Management. Other configuration requires authorized backend settings.',
 }
 
@@ -162,6 +162,7 @@ export default function FrontOfficeWorkspace({ section }: { section: string }) {
     </header>
     {!property && <div className="hs-notice hs-notice-error" role="alert">This account has no assigned property. Contact the administrator.</div>}
     {limitations[section] && <div className="hs-notice hs-notice-info" role="status">{limitations[section]}</div>}
+    {section==='front-office-night-audit'&&<button className="hs-button" onClick={()=>go('hotel-night-audit','Hotel Night Audit')}>Open Hotel Night Audit</button>}
     {['front-office-folios','front-office-departures'].includes(section)&&<button className="hs-button" onClick={()=>go('accommodation-billing','Accommodation Billing')}>Open Accommodation Billing & Checkout</button>}
     {loading && <div className="hs-notice hs-notice-info" role="status">Loading property records…</div>}
     {failures.map(error => <div key={error} className="hs-notice hs-notice-error" role="alert">{error}</div>)}

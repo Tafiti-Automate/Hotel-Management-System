@@ -21,6 +21,9 @@ def _scope(actor, branch_id, roles=REPORT_ROLES):
 
 
 def _period(branch_id, business_date):
+    from apps.hospitality.models import HotelNightAudit
+    if HotelNightAudit.objects.filter(branch_id=branch_id,business_date=business_date,status='closed').exists():
+        raise ValidationError('Hotel business date is closed. Use a controlled adjustment on an open date.')
     periods = list(FiscalPeriod.objects.select_for_update().filter(branch_id=branch_id,
                    start_date__lte=business_date, end_date__gte=business_date))
     if len(periods) != 1 or periods[0].status != FiscalPeriod.STATUS_OPEN:

@@ -657,10 +657,31 @@ class POSImportBatchViewSet(CreatedByModelMixin, ModelViewSet):
         if not has_role(self.request.user, "cost"):
             raise PermissionDenied("Only F&B Cost Control can operate POS depletion imports.")
 
+    @transaction.atomic
     def perform_create(self, serializer):
         self._require_cost_control()
-        ensure_branch_scope(self.request.user, serializer.validated_data["outlet"].branch_id)
+        outlet=serializer.validated_data["outlet"]
+        ensure_branch_scope(self.request.user, outlet.branch_id)
+        from apps.departments.models import Branch
+        from apps.hospitality.models import HotelNightAudit
+        Branch.objects.select_for_update().get(pk=outlet.branch_id)
+        if HotelNightAudit.objects.filter(branch_id=outlet.branch_id,business_date=serializer.validated_data["business_date"],status='closed').exists():
+            raise ValidationError("Hotel business date is closed.")
         super().perform_create(serializer)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        self._require_cost_control()
+        from apps.departments.models import Branch
+        from apps.hospitality.models import HotelNightAudit
+        old=serializer.instance
+        outlet=serializer.validated_data.get("outlet",old.outlet)
+        day=serializer.validated_data.get("business_date",old.business_date)
+        ensure_branch_scope(self.request.user,outlet.branch_id)
+        list(Branch.objects.select_for_update().filter(pk__in=(old.outlet.branch_id,outlet.branch_id)).order_by("pk"))
+        if HotelNightAudit.objects.filter(branch_id=old.outlet.branch_id,business_date=old.business_date,status='closed').exists() or HotelNightAudit.objects.filter(branch_id=outlet.branch_id,business_date=day,status='closed').exists():
+            raise ValidationError("Hotel business date is closed.")
+        serializer.save()
 
     @action(detail=True, methods=["post"], url_path="run-depletion")
     def run_depletion(self, request, pk=None):

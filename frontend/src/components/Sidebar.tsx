@@ -233,7 +233,7 @@ export default function Sidebar() {
     ? [...financialGroups, { heading: 'POS Reports', items: [{ route: 'pos-report-centre', label: 'Point of Sale Reports', icon: 'bar_chart' }] }]
     : financialGroups
   const operationalGroups = app.activeModule !== 'hr' ? [...reportingGroups,{heading:'POS operations',items:[{route:'membership-centre',label:'Membership Centre',icon:'group'},{route:'delivery-centre',label:'Delivery Centre',icon:'local_shipping'}]}] : reportingGroups
-  const billingGroups = app.activeModule !== 'hr' ? [...operationalGroups,{heading:'Hotel billing',items:[{route:'accommodation-billing',label:'Accommodation Billing',icon:'receipt_long'}]}] : operationalGroups
+  const billingGroups = app.activeModule !== 'hr' ? [...operationalGroups,{heading:'Hotel billing',items:[{route:'accommodation-billing',label:'Accommodation Billing',icon:'receipt_long'},{route:'hotel-night-audit',label:'Hotel Night Audit',icon:'fact_check'}]}] : operationalGroups
   const groups = billingGroups
     .map((group) => ({ ...group, items: group.items.filter((item) => canAccessRoute(app.user, item.route)) }))
     .filter((group) => group.items.length)
