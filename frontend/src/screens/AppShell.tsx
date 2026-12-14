@@ -11,6 +11,7 @@ const ListView = lazy(() => import('./ListView'))
 const EmployeeDirectory = lazy(() => import('./EmployeeDirectory'))
 const DetailView = lazy(() => import('./DetailView'))
 const FinancialReports = lazy(() => import('./FinancialReports'))
+const ChartCentre = lazy(() => import('./ChartCentre'))
 const Reports = lazy(() => import('./Reports'))
 const POSReportCentre = lazy(() => import('./POSReportCentre'))
 const MembershipCentre = lazy(() => import('./MembershipDelivery').then(m=>({default:m.MembershipCentre})))
@@ -193,6 +194,7 @@ export default function AppShell() {
   else if (route === 'membership-centre') content = <MembershipCentre />
   else if (route === 'delivery-centre') content = <DeliveryCentre />
   else if (route === 'pos-report-centre') content = <POSReportCentre />
+  else if (route === 'chart-centre') content = <ChartCentre />
   else if (route === 'financial-reports') content = <FinancialReports />
   else if (route === 'reports') content = <Reports />
   else if (route === 'menu-engineering') content = <EnterpriseMenuEngineering />

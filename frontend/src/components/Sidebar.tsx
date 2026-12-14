@@ -227,7 +227,7 @@ export default function Sidebar() {
     ? roleNavigation[role]
     : app.activeModule === 'hr' ? hrNavigation : (roleNavigation[role] || adminNavigation)
   const financialGroups = app.activeModule !== 'hr' && canAccessRoute(app.user, 'financial-reports')
-    ? [...rawGroups, { heading: 'Financial Reports', items: [{ route: 'financial-reports', label: 'Financial Reports', icon: 'account_balance' }] }]
+    ? [...rawGroups, { heading: 'Financial Reports', items: [{ route: 'financial-reports', label: 'Financial Reports', icon: 'account_balance' }, { route: 'chart-centre', label: 'Chart of Accounts', icon: 'receipt_long' }] }]
     : rawGroups
   const reportingGroups = app.activeModule !== 'hr' && canAccessRoute(app.user, 'pos-report-centre')
     ? [...financialGroups, { heading: 'POS Reports', items: [{ route: 'pos-report-centre', label: 'Point of Sale Reports', icon: 'bar_chart' }] }]

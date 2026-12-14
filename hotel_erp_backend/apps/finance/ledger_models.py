@@ -4,6 +4,37 @@ from django.conf import settings
 from django.db import models
 
 
+class LedgerAccountGroup(models.Model):
+    """Non-posting account hierarchy; source codes are informational."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    branch = models.ForeignKey('departments.Branch', on_delete=models.PROTECT)
+    parent = models.ForeignKey('self', on_delete=models.PROTECT, null=True, blank=True, related_name='children')
+    name = models.CharField(max_length=150)
+    path = models.CharField(max_length=500)
+    source_code = models.CharField(max_length=50, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('branch','path'), name='fin_coa_group_branch_path')]
+
+
+class ChartImport(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    branch = models.ForeignKey('departments.Branch', on_delete=models.PROTECT)
+    filename = models.CharField(max_length=250)
+    source_hash = models.CharField(max_length=64)
+    source_groups = models.JSONField(default=list)
+    source_rows = models.JSONField(default=list)
+    reviewed_rows = models.JSONField(default=list)
+    status = models.CharField(max_length=12, default='draft', choices=[(s,s.title()) for s in ('draft','submitted','approved','rejected')])
+    prepared_by = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name='+')
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name='+',null=True,blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    submitted_at = models.DateTimeField(null=True,blank=True)
+    reviewed_at = models.DateTimeField(null=True,blank=True)
+    review_note = models.CharField(max_length=500,blank=True)
+    result = models.JSONField(default=dict)
+
+
 class LedgerAccount(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     branch = models.ForeignKey('departments.Branch', on_delete=models.PROTECT)
@@ -11,6 +42,7 @@ class LedgerAccount(models.Model):
     name = models.CharField(max_length=150)
     kind = models.CharField(max_length=10, choices=[(x, x.title()) for x in ('asset', 'liability', 'equity', 'revenue', 'expense')])
     report_group = models.CharField(max_length=100)
+    group = models.ForeignKey('finance.LedgerAccountGroup', on_delete=models.PROTECT, null=True, blank=True, related_name='accounts')
     is_cash = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
 
