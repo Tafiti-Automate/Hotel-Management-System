@@ -178,3 +178,78 @@ def test_preventive_recurrence_schedules_once_on_independent_verification(operat
     assert MaintenanceWorkOrder.objects.filter(previous_order_id=key).count()==1
     ok(send(front,'maintenance',action='cancel',id=str(successor.pk)))
     assert not MaintenanceWorkOrder.objects.filter(previous_order=successor).exists()
+
+
+@pytest.mark.django_db
+def test_laundry_supply_links_signed_department_consumption_once(operational_context):
+    from apps.inventory.models import (Category,Item,StoreRequisition,StoreRequisitionItem,
+        StockIssue,StockIssueItem,DepartmentConsumption,StockLedger)
+    from apps.departments.models import Department
+    from apps.hospitality.models import HotelSupplyEvidence
+    c=operational_context
+    hk,employee=c['staff']('Housekeeping Supervisor','supply-laundry',c['a'])
+    gm,_=c['staff']('General Manager','supply-gm',c['a'])
+    remote,_=c['staff']('Housekeeping Supervisor','supply-remote',c['b'])
+    other,other_employee=c['staff']('Housekeeping Supervisor','supply-other-dept',c['a'])
+    other_employee.department=Department.objects.create(name='Other supply cost centre')
+    other_employee.save(update_fields=['department'])
+    item=Item.objects.create(category=Category.objects.create(name='Laundry test supplies'),name='Detergent',unit='kg',reorder_level=0)
+    req=StoreRequisition.objects.create(department=employee.department,requested_by=employee,store=c['outlet_a'])
+    req_line=StoreRequisitionItem.objects.create(requisition=req,item=item,quantity_requested=2)
+    issue=StockIssue.objects.create(requisition=req,store=c['outlet_a'],issued_by=employee)
+    line=StockIssueItem.objects.create(issue=issue,requisition_item=req_line,item=item,quantity=2,dispatched_unit_cost=1250)
+    consumption=DepartmentConsumption.objects.create(department=employee.department,stock_issue_item=line,item=item,quantity=2,unit_cost=1250,consumed_on=timezone.localdate())
+    payload=dict(action='record_supply',source=str(consumption.pk))
+    assert send(hk,'laundry',**payload).status_code==400
+    issue.fulfillment_status=StockIssue.STATUS_COMPLETED
+    issue.inventory_changes_applied=True
+    issue.signed_at=timezone.now()
+    issue.received_by=employee
+    issue.save()
+    assert send(remote,'laundry',**payload).status_code==400
+    assert send(other,'laundry',**payload).status_code==400
+    before=StockLedger.objects.count()
+    assert len(get(hk,'laundry').data['options']['supply_sources'])==1
+    record(send(hk,'laundry',**payload))
+    assert send(hk,'laundry',**payload).status_code==400
+    assert get(hk,'laundry').data['options']['supply_sources']==[]
+    assert 'issued_cost_ugx' not in get(hk,'laundry').data['supplies'][0]
+    assert get(gm,'laundry').data['supplies'][0]['issued_cost_ugx']=='2500.00'
+    assert get(other,'laundry').data['supplies']==[]
+    assert StockLedger.objects.count()==before
+    assert HotelSupplyEvidence.objects.count()==DepartmentConsumption.objects.count()==1
+
+
+@pytest.mark.django_db
+def test_minibar_supply_requires_completed_assigned_outlet_and_matching_recipe(operational_context):
+    from apps.inventory.models import Category,Item,InventoryBalance,StockTransfer,StockTransferItem,StockLedger
+    from apps.materials_control.models import OutletAssignment,RecipeIngredient
+    from apps.hospitality.models import HotelSupplyEvidence
+    c=operational_context
+    hk,employee=c['staff']('Housekeeping Supervisor','supply-minibar',c['a'])
+    gm,_=c['staff']('General Manager','minibar-supply-gm',c['a'])
+    from apps.inventory.models import StoreLocation
+    source=StoreLocation.objects.create(branch=c['a'],name='Minibar main store')
+    item=Item.objects.create(category=Category.objects.create(name='Minibar test stock'),name='Bottled water',unit='each',reorder_level=0)
+    recipe=Recipe.objects.create(name='Minibar water',outlet=c['outlet_a'],yield_quantity=1,target_food_cost_percent=30,selling_price=1000)
+    RecipeIngredient.objects.create(recipe=recipe,item=item,quantity=1)
+    recipe.publish(employee.user)
+    wrong=Recipe.objects.create(name='Wrong outlet',outlet=c['outlet_b'],yield_quantity=1,target_food_cost_percent=30,selling_price=1000,status='published')
+    InventoryBalance.objects.create(store=source,item=item,quantity_in_stock=10,weighted_average_cost=500)
+    transfer=StockTransfer.objects.create(from_store=source,to_store=c['outlet_a'],requested_by=employee)
+    line=StockTransferItem.objects.create(stock_transfer=transfer,item=item,quantity=5)
+    payload=dict(action='record_supply',source=str(line.pk),recipe=str(recipe.pk))
+    OutletAssignment.objects.create(employee=employee,outlet=c['outlet_a'],is_active=True)
+    assert send(hk,'minibar',**payload).status_code==400
+    transfer.approve(approved_by=employee)
+    transfer.dispatch(dispatched_by=employee)
+    assert send(hk,'minibar',**payload).status_code==400
+    transfer.receive(received_by=employee)
+    assert send(hk,'minibar',**dict(payload,recipe=str(wrong.pk))).status_code==400
+    before=StockLedger.objects.count()
+    record(send(hk,'minibar',**payload))
+    assert send(hk,'minibar',**payload).status_code==400
+    assert StockLedger.objects.count()==before
+    assert InventoryBalance.objects.get(store=c['outlet_a'],item=item).quantity_in_stock==5
+    assert get(gm,'minibar').data['supplies'][0]['recipe']=='Minibar water'
+    assert HotelSupplyEvidence.objects.count()==1

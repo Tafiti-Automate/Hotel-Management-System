@@ -11,8 +11,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from apps.departments.models import Branch
 from apps.finance.asset_models import FixedAsset
-from apps.materials_control.models import Recipe
-from .models import (MaintenanceWorkOrder,LaundryBatch,MinibarObservation,HotelFacility,FacilityBooking,LostProperty,Room,GuestFolio,POSOrderLine,POSAccountCharge)
+from apps.materials_control.models import Recipe, OutletAssignment
+from apps.inventory.models import DepartmentConsumption, StockIssue, StockTransferItem
+from .models import (MaintenanceWorkOrder,LaundryBatch,MinibarObservation,HotelFacility,FacilityBooking,LostProperty,Room,GuestFolio,POSOrderLine,POSAccountCharge,HotelSupplyEvidence)
 from .services import assigned_employee
 from .housekeeping import event
 GM='General Manager';FO='Front Office Manager';HK='Housekeeping Supervisor';REC='Receptionist';FB='F&B Manager'
@@ -86,6 +87,78 @@ def state(row,*allowed):
 def facility_options(branch,module):
     return HotelFacility.objects.filter(branch_id=branch,kind__in=FACILITY_KINDS[module])
 def slots(q):return q.exclude(status__in=('cancelled',))
+def supply_sources(module, emp):
+    """Return only signed, already-posted sources within the employee's responsibility."""
+    if module == 'laundry':
+        if not emp.department_id:
+            return DepartmentConsumption.objects.none()
+        return DepartmentConsumption.objects.filter(
+            department_id=emp.department_id,
+            stock_issue_item__issue__store__branch_id=emp.branch_id,
+            stock_issue_item__issue__requisition__department_id=emp.department_id,
+            stock_issue_item__issue__requisition__requested_by__branch_id=emp.branch_id,
+            stock_issue_item__issue__fulfillment_status=StockIssue.STATUS_COMPLETED,
+            stock_issue_item__issue__inventory_changes_applied=True,
+            stock_issue_item__issue__signed_at__isnull=False,
+            stock_issue_item__issue__received_by__isnull=False,
+            quantity__gt=0,
+        ).exclude(pk__in=HotelSupplyEvidence.objects.filter(consumption__isnull=False).values('consumption_id'))
+    outlets=OutletAssignment.objects.filter(employee=emp,is_active=True,outlet__branch_id=emp.branch_id,outlet__is_active=True).values('outlet_id')
+    return StockTransferItem.objects.filter(
+        stock_transfer__to_store_id__in=outlets,
+        stock_transfer__from_store__branch_id=emp.branch_id,
+        stock_transfer__status='completed',stock_transfer__inventory_changes_applied=True,
+        stock_transfer__received_at__isnull=False,stock_transfer__received_by__isnull=False,
+        base_quantity__gt=0,
+    ).exclude(pk__in=HotelSupplyEvidence.objects.filter(transfer_line__isnull=False).values('transfer_line_id'))
+
+def supply_payload(module, emp, roles):
+    records=HotelSupplyEvidence.objects.filter(branch_id=emp.branch_id)
+    if module=='laundry':
+        records=records.filter(consumption__isnull=False)
+        if GM not in roles:
+            records=records.filter(consumption__department_id=emp.department_id)
+        records=records.select_related('consumption__item','consumption__stock_issue_item__issue')
+        rows=[]
+        for r in records.order_by('-created_at','pk')[:500]:
+            c=r.consumption
+            row=dict(id=str(r.pk),item=c.item.name,quantity=str(c.quantity),unit=c.item.unit,
+                     reference=c.stock_issue_item.issue.issue_no,recorded_at=r.created_at.isoformat(),note=r.note)
+            if GM in roles:
+                row['issued_cost_ugx']=str(c.total_cost.quantize(Decimal('.01')))
+            rows.append(row)
+        sources=[dict(id=str(c.pk),label=c.stock_issue_item.issue.issue_no+' · '+c.item.name+' × '+str(c.quantity))
+                 for c in supply_sources(module,emp).select_related('item','stock_issue_item__issue')[:500]] if can_write(module,roles) else []
+    else:
+        records=records.filter(transfer_line__isnull=False)
+        if GM not in roles:
+            outlets=OutletAssignment.objects.filter(employee=emp,is_active=True,outlet__branch_id=emp.branch_id).values('outlet_id')
+            records=records.filter(transfer_line__stock_transfer__to_store_id__in=outlets)
+        rows=[dict(id=str(r.pk),item=r.transfer_line.item.name,quantity=str(r.transfer_line.base_quantity),
+                   unit=r.transfer_line.item.unit,reference=str(r.transfer_line.stock_transfer_id),
+                   outlet=r.transfer_line.stock_transfer.to_store.name,recipe=r.recipe.name,
+                   recorded_at=r.created_at.isoformat(),note=r.note)
+              for r in records.select_related('transfer_line__item','transfer_line__stock_transfer__to_store','recipe').order_by('-created_at','pk')[:500]]
+        sources=[dict(id=str(l.pk),label=l.stock_transfer.to_store.name+' · '+l.item.name+' × '+str(l.base_quantity)+' · '+str(l.stock_transfer_id))
+                 for l in supply_sources(module,emp).select_related('item','stock_transfer__to_store')[:500]] if can_write(module,roles) else []
+    return rows,sources
+
+def record_supply(request,module,emp,roles,v,note):
+    require_write(module,roles)
+    if module not in ('laundry','minibar'):
+        raise ValidationError('Supply evidence is available only for laundry and minibar.')
+    source=get(supply_sources(module,emp),v.get('source'),'An unused, completed supply source in your assigned scope is required.')
+    if module=='laundry':
+        if source.quantity!=source.stock_issue_item.base_quantity or source.item_id!=source.stock_issue_item.item_id:
+            raise ValidationError('Consumption does not match the signed issue line.')
+        row=HotelSupplyEvidence.objects.create(branch_id=emp.branch_id,created_by=request.user,consumption=source,note=note)
+    else:
+        recipe=get(Recipe.objects.filter(outlet_id=source.stock_transfer.to_store_id,status='published',
+                   is_sub_recipe=False,ingredients__item_id=source.item_id),v.get('recipe'),
+                   'Choose a published menu item at the receiving outlet containing this direct Article.')
+        row=HotelSupplyEvidence.objects.create(branch_id=emp.branch_id,created_by=request.user,transfer_line=source,recipe=recipe,note=note)
+    return Response(dict(id=str(row.pk)),status=201)
+
 def create(request,module,branch,roles,v,note):
     require_write(module,roles);user=request.user
     if module=='maintenance':
@@ -232,17 +305,21 @@ class SupportingDepartment(APIView):
         if module in FACILITY_KINDS:
             options['facilities']=[dict(id=str(r.pk),label=r.name+' · '+str(r.capacity)+' capacity') for r in facility_options(branch,module).order_by('name')]
             options['facility_register']=[dict(id=str(r.pk),name=r.name,kind=r.kind,capacity=r.capacity) for r in facility_options(branch,module).order_by('name')]
+        supplies=[]
+        if module in ('laundry','minibar'):
+            supplies,options['supply_sources']=supply_payload(module,emp,roles)
         # Lost property custody evidence stays within the authorized custody roles and GM.
         related={'maintenance':('room','asset'),'laundry':(),'minibar':('room','recipe','charge'),'events':('facility',),'recreation':('facility',),'lost-property':('room',)}[module]
         rows=(q.select_related(*related) if related else q).order_by('-created_at','pk')[:500]
         counts={s:q.filter(status=s).count() for s in q.order_by().values_list('status',flat=True).distinct()}
-        response=Response(dict(records=[serial(r,module) for r in rows],count=q.count(),counts=counts,options=options,can_write=can_write(module,roles),manager=GM in roles,front_manager=FO in roles))
+        response=Response(dict(records=[serial(r,module) for r in rows],count=q.count(),counts=counts,options=options,supplies=supplies,can_write=can_write(module,roles),manager=GM in roles,front_manager=FO in roles))
         response['Cache-Control']='no-store';return response
     @transaction.atomic
     def post(self,request,module):
         emp,roles=scope(request,module);branch=emp.branch_id;v=request.data;action=v.get('action')
         note=clean_text(v.get('note'),250,8)
         Branch.objects.select_for_update().get(pk=branch)
+        if action=='record_supply':return record_supply(request,module,emp,roles,v,note)
         if action=='facility':
             require_write(module,roles)
             if module not in FACILITY_KINDS:raise ValidationError('Facility module required.')

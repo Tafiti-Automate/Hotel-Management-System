@@ -1,0 +1,7 @@
+# Phase 4H increment 2 — stores supply evidence
+
+Laundry links original signed departmental consumption lines (same property and cost centre). The General Manager sees original recorded issue cost; operational users see quantities only. Existing requisition, procurement, dispatch, pickup and period controls remain authoritative. The entire source line can be linked once; no per-wash allocation, replacement valuation, or second expense.
+
+Minibar links completed valued stock transfers into a currently assigned active POS outlet, with a published menu recipe containing that direct Article. Transfers must be within the same property and physically received. A source line can be linked once. POS remains responsible for actual sales/consumption, COGS and guest folio posting; the evidence does not create room inventory, reserve stock, or deduct it. Operators need an existing OutletAssignment; no automatic privilege grants. Sub-recipes and inter-property transfers are excluded from this initial workflow.
+
+Both registers are read-only after creation through the API; no separate stock balance, journal or production seed is created. Latest 500 evidence rows and eligible sources shown. Tests cover signed/received state, department/property scope, duplicate linkage, menu relationship and no duplicate stock posting. Physical room par levels, linen lifetime register and batch-level costing remain outstanding; client-approved workflows and mappings are required.
