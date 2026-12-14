@@ -119,12 +119,16 @@ def add_pos_line(user, check, recipe, quantity, client_reference, order_note="",
             raise ValidationError({"check": "Only open, undelivered checks accept order lines."})
         from apps.hospitality.electronic_evidence import require_unheld
         require_unheld(locked)
+        note = str(order_note or "").strip()
+        if len(note) > 250:
+            raise ValidationError({"order_note": "Kitchen note must be 250 characters or fewer."})
         existing = POSOrderLine.objects.filter(
             pos_check=locked, client_reference=client_reference,
         ).first()
         if existing:
-            if existing.recipe_id != recipe.pk or existing.quantity != quantity:
-                raise ValidationError({"client_reference": "This request reference was already used for different items."})
+            if (existing.recipe_id != recipe.pk or existing.quantity != quantity
+                    or existing.order_note != note):
+                raise ValidationError({"client_reference": "This request reference was already used for a different order line."})
             return existing
         active = Recipe.objects.select_for_update().filter(
             pk=recipe.pk, outlet_id=locked.outlet_id,
@@ -146,9 +150,6 @@ def add_pos_line(user, check, recipe, quantity, client_reference, order_note="",
             if not valid:
                 raise ValidationError({"recipe":"Menu price changed. Refresh the menu and confirm the new price."})
         total = (quantity * unit).quantize(Decimal("0.01"))
-        note = str(order_note or "").strip()
-        if len(note) > 250:
-            raise ValidationError({"order_note": "Kitchen note must be 250 characters or fewer."})
         line = POSOrderLine(
             pos_check=locked, recipe=active, client_reference=client_reference,
             item_name_snapshot=active.name, quantity=quantity,
