@@ -1080,12 +1080,14 @@ class MaintenanceWorkOrder(models.Model):
     priority = models.CharField(max_length=12)
     due_date = models.DateField()
     preventive = models.BooleanField(default=False)
+    recurrence_days = models.PositiveSmallIntegerField(default=0)
+    previous_order = models.OneToOneField('self', on_delete=models.PROTECT, null=True, blank=True, related_name='next_order')
     technician = models.CharField(max_length=120,blank=True)
     repair_cost = models.DecimalField(max_digits=18,decimal_places=2,default=0)
     cost_reference = models.CharField(max_length=120,blank=True)
     completed_by = models.ForeignKey('accounts.User',on_delete=models.PROTECT,related_name='+',null=True,blank=True)
     class Meta:
-        constraints=[models.CheckConstraint(condition=models.Q(repair_cost__gte=0),name='hotel_maintenance_cost_nonnegative')]
+        constraints=[models.CheckConstraint(condition=models.Q(repair_cost__gte=0),name='hotel_maintenance_cost_nonnegative'), models.CheckConstraint(condition=models.Q(recurrence_days=0)|models.Q(preventive=True,priority__in=('normal','urgent'),recurrence_days__gte=1,recurrence_days__lte=365),name='hotel_maintenance_recurrence_valid')]
 
 
 class LaundryBatch(models.Model):

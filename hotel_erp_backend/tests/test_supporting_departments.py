@@ -144,3 +144,37 @@ def test_lost_property_independent_claim_and_return(operational_context):
     ok(send(manager,'lost-property',action='verify_claim',id=key,claim_reference='CLAIM-002'))
     assert ok(send(c['front'],'lost-property',action='return',id=key))['status']=='returned'
     assert send(c['front'],'lost-property',action='return',id=key).status_code==400
+
+@pytest.mark.django_db
+def test_preventive_recurrence_schedules_once_on_independent_verification(operational_context):
+    from apps.hospitality.models import MaintenanceWorkOrder
+    c=operational_context
+    front,_=c['staff']('Front Office Manager','recurring-front',c['a'])
+    gm,_=c['staff']('General Manager','recurring-gm',c['a'])
+    remote,_=c['staff']('General Manager','recurring-remote',c['b'])
+    today=timezone.localdate()
+    due=today+timedelta(days=2)
+    payload=dict(action='create',room=str(c['room_a'].pk),location='Room HVAC',category='hvac',
+                 description='Periodic filter inspection',priority='normal',due_date=due.isoformat(),
+                 preventive=True,recurrence_days=30)
+    assert send(front,'maintenance',**dict(payload,preventive=False)).status_code==400
+    assert send(front,'maintenance',**dict(payload,priority='critical')).status_code==400
+    assert send(front,'maintenance',**dict(payload,recurrence_days=366)).status_code==400
+    key=record(send(front,'maintenance',**payload))
+    ok(send(front,'maintenance',action='assign',id=key,technician='Approved technician'))
+    ok(send(front,'maintenance',action='start',id=key))
+    ok(send(front,'maintenance',action='complete',id=key,repair_cost='0'))
+    assert not MaintenanceWorkOrder.objects.filter(previous_order_id=key).exists()
+    assert send(remote,'maintenance',action='verify',id=key).status_code==400
+    assert send(front,'maintenance',action='verify',id=key).status_code==403
+    row=ok(send(gm,'maintenance',action='verify',id=key))
+    successor=MaintenanceWorkOrder.objects.get(previous_order_id=key)
+    assert successor.due_date==due+timedelta(days=30)
+    assert successor.branch_id==c['a'].pk and successor.room_id==c['room_a'].pk
+    assert successor.status=='reported' and successor.recurrence_days==30
+    assert successor.repair_cost==0 and not successor.technician
+    assert any(e['action']=='next_service_scheduled' and e['next_order']==str(successor.pk) for e in row['history'])
+    assert send(gm,'maintenance',action='verify',id=key).status_code==400
+    assert MaintenanceWorkOrder.objects.filter(previous_order_id=key).count()==1
+    ok(send(front,'maintenance',action='cancel',id=str(successor.pk)))
+    assert not MaintenanceWorkOrder.objects.filter(previous_order=successor).exists()

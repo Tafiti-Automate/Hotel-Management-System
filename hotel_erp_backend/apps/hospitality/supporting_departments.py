@@ -58,8 +58,9 @@ def serial(row,module):
             v=getattr(row,k)
             d[k]=v.isoformat() if hasattr(v,'isoformat') else str(v) if isinstance(v,Decimal) else v
     if module=='maintenance':
-        fields('location','category','description','priority','due_date','preventive','technician','repair_cost','cost_reference')
+        fields('location','category','description','priority','due_date','preventive','recurrence_days','technician','repair_cost','cost_reference')
         d['room']=row.room.number if row.room_id else '';d['asset']=row.asset.tag+' — '+row.asset.name if row.asset_id else ''
+        d['previous_order']=str(row.previous_order_id) if row.previous_order_id else ''
     elif module=='laundry':
         fields('linen_type','source','quantity','clean_quantity','damaged_quantity','missing_quantity','released_quantity','destination')
     elif module=='minibar':
@@ -90,7 +91,11 @@ def create(request,module,branch,roles,v,note):
     if module=='maintenance':
         room=room_for(branch,v.get('room'));asset=get(FixedAsset.objects.filter(branch_id=branch),v['asset'],'Asset at this property required.') if v.get('asset') else None
         priority=choice(v.get('priority'),('normal','urgent','critical'))
-        return MaintenanceWorkOrder.objects.create(**base(user,branch,note,'reported'),room=room,asset=asset,location=clean_text(v.get('location'),150),category=choice(v.get('category'),('electrical','plumbing','hvac','equipment','building','other')),description=clean_text(v.get('description'),500),priority=priority,due_date=day(v.get('due_date')),preventive=serializers.BooleanField().run_validation(v.get('preventive',False)))
+        preventive=serializers.BooleanField().run_validation(v.get('preventive',False))
+        recurrence=serializers.IntegerField(min_value=0,max_value=365).run_validation(v.get('recurrence_days',0))
+        if recurrence and (not preventive or priority=='critical'):
+            raise ValidationError('Recurring schedules require normal or urgent preventive work. Critical defects must be managed separately.')
+        return MaintenanceWorkOrder.objects.create(**base(user,branch,note,'reported'),room=room,asset=asset,location=clean_text(v.get('location'),150),category=choice(v.get('category'),('electrical','plumbing','hvac','equipment','building','other')),description=clean_text(v.get('description'),500),priority=priority,due_date=day(v.get('due_date')),preventive=preventive,recurrence_days=recurrence)
     if module=='laundry':
         return LaundryBatch.objects.create(**base(user,branch,note,'received'),linen_type=clean_text(v.get('linen_type'),100),source=clean_text(v.get('source'),150),quantity=integer(v.get('quantity'),1))
     if module=='minibar':
@@ -115,6 +120,14 @@ def update(request,module,branch,roles,row,action,v,note):
             require_manager(roles);state(row,'awaiting_verification')
             if row.completed_by_id==user.pk:raise PermissionDenied('Independent repair verification required.')
             row.status='verified'
+            if row.recurrence_days:
+                # Completion-based recurrence; an early verification never advances the planned due date.
+                next_due=max(row.due_date,timezone.localdate())+timedelta(days=row.recurrence_days)
+                successor=MaintenanceWorkOrder.objects.create(
+                    **base(user,branch,note,'reported'),previous_order=row,room=row.room,asset=row.asset,
+                    location=row.location,category=row.category,description=row.description,priority=row.priority,
+                    due_date=next_due,preventive=True,recurrence_days=row.recurrence_days)
+                history(row,user,'next_service_scheduled',note,next_order=str(successor.pk),due_date=next_due.isoformat())
         else:
             require_write(module,roles)
             if action=='assign':
