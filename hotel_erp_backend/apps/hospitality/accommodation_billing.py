@@ -68,15 +68,20 @@ def folio_summary(folio):
     allocations=list(ReservationDepositAllocation.objects.filter(deposit__in=deposits,charge__in=charges,journal__branch_id=folio.branch_id).select_related('journal'))
     def total(rows,field,status=True):
         return sum((getattr(r,field) for r in rows if (r.journal.status=='posted')==status),ZERO)
-    ac=total(nights,'gross');pos=total(charges,'gross');applied=total(allocations,'amount')
-    return dict(id=str(folio.pk),name=folio.reservation.reference+' · '+folio.reservation.customer.name,
-        accommodation=str(ac),pos=str(pos),applied=str(applied),posted_balance=str(ac+pos-applied),
+    from .folio_settlement import settlement_details, checkout_blockers
+    settlements=list(folio.settlements.select_related('journal'))
+    applications=[s for s in settlements if s.deposit_id]
+    payments=[s for s in settlements if not s.deposit_id]
+    ac=total(nights,'gross');pos=total(charges,'gross');applied=total(allocations,'amount')+total(applications,'amount')
+    paid=total(payments,'amount')
+    return dict(id=str(folio.pk),arrival=folio.reservation.arrival_date.isoformat(),departure=folio.reservation.departure_date.isoformat(),name=folio.reservation.reference+' · '+folio.reservation.customer.name,
+        accommodation=str(ac),pos=str(pos),applied=str(applied),payments=str(paid),posted_balance=str(ac+pos-applied-paid),
         pending_charges=str(total(nights,'gross',False)+total(charges,'gross',False)),
         unapplied_deposits=str(total(deposits,'amount')-applied),
-        pending_deposits=str(total(deposits,'amount',False)),pending_allocations=str(total(allocations,'amount',False)),
+        pending_deposits=str(total(deposits,'amount',False)),pending_allocations=str(total(allocations,'amount',False)+total(applications,'amount',False)),pending_payments=str(total(payments,'amount',False)),
         missing_nights=len(set(actual_nights(folio.reservation))-{r.night for r in nights}),
-        status=folio.status,
-        overstay=folio.reservation.status=='checked_in' and folio.reservation.departure_date<=timezone.localdate(),
+        status=folio.status,checkout_blockers=checkout_blockers(folio),**settlement_details(folio),
+        overstay=folio.reservation.status=='checked_in' and folio.reservation.departure_date<timezone.localdate(),
         agreed_rate=str(folio.reservation.rate_agreement.gross) if hasattr(folio.reservation,'rate_agreement') else None,
         nights=[dict(id=str(r.pk),night=r.night.isoformat(),gross=str(r.gross),net=str(r.net),tax=str(r.tax),status=r.journal.status) for r in nights])
 def validate_night_post(journal):
@@ -106,10 +111,19 @@ class AccommodationBilling(APIView):
             plans=[dict(id=str(r.pk),name=r.name+' · '+r.room_type.name,gross=str(r.gross),tax_rate=str(r.tax_rate),valid_from=r.valid_from.isoformat(),valid_to=r.valid_to.isoformat(),active=r.active) for r in plans],
             reservations=[dict(id=str(r.pk),name=r.reference+' · '+r.customer.name,arrival=r.arrival_date.isoformat(),departure=r.departure_date.isoformat(),rate=str(r.rate_agreement.gross) if hasattr(r,'rate_agreement') else None) for r in reservations],
             folios=[folio_summary(r) for r in folios])
+        from .models import GuestCheckout
+        data['departures']=[dict(id=str(c.pk),room=c.room_number,closed_at=c.closed_at.isoformat(),statement=c.snapshot) for c in GuestCheckout.objects.filter(folio__branch_id=branch).order_by('-closed_at')[:100]]
         result=Response(data);result['Cache-Control']='no-store';return result
     @transaction.atomic
     def post(self,request):
         emp=scope(request);branch=emp.branch_id
+        from .folio_settlement import SettleInput, CheckoutInput, settle, checkout
+        if request.data.get('action')=='settle':
+            row=settle(request,emp,fields(SettleInput,request))
+            return Response({'id':str(row.pk)},status=201)
+        if request.data.get('action')=='checkout':
+            row=checkout(request,emp,fields(CheckoutInput,request))
+            return Response({'id':str(row.pk),'statement':row.snapshot},status=201)
         if not request.user.groups.filter(name='Financial Manager').exists():
             raise PermissionDenied('Financial Manager required to configure or prepare charges.')
         Branch.objects.select_for_update().get(pk=branch)

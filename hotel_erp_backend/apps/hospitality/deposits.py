@@ -33,7 +33,7 @@ def sum_amount(rows):
     return rows.aggregate(total=Sum("amount"))["total"] or ZERO
 
 def remaining(row):
-    return row.amount-sum_amount(row.allocations.all())
+    return row.amount-sum_amount(row.allocations.all())-sum_amount(row.folio_settlements.all())
 
 def booking_remaining(booking):
     return sum((remaining(row) for row in booking.cash_deposits.all()),ZERO)
@@ -74,8 +74,8 @@ def deposit_options(user,session):
     return result
 
 def deposit_payload(row):
-    allocated=sum_amount(row.allocations.all())
-    posted=sum_amount(row.allocations.filter(journal__status="posted"))
+    allocated=sum_amount(row.allocations.all())+sum_amount(row.folio_settlements.all())
+    posted=sum_amount(row.allocations.filter(journal__status="posted"))+sum_amount(row.folio_settlements.filter(journal__status="posted"))
     booking=row.pos_reservation or row.reservation
     return {"id":str(row.pk),"reference":row.reference,"booking":booking.reference,
         "kind":"restaurant" if row.pos_reservation_id else "accommodation","amount":format(row.amount,".2f"),
@@ -167,7 +167,7 @@ def matching_charges(deposit):
     return q.filter(method="credit_sale",pos_check__pos_reservation_id=booking.pk,customer_id=booking.membership.customer_id)
 
 def allocation_options(deposit):
-    return [{"id":str(row.pk),"reference":row.reference,"available":format(row.gross-sum_amount(row.deposit_allocations.all()),".2f")}
+    return [{"id":str(row.pk),"reference":row.reference,"available":format(row.gross-sum_amount(row.deposit_allocations.all())-sum_amount(row.folio_settlements.all()),".2f")}
             for row in matching_charges(deposit).order_by("business_date","pk") if row.gross>sum_amount(row.deposit_allocations.all())]
 
 def allocation_payload(row):
@@ -194,7 +194,8 @@ def allocate(user,branch_id,deposit_id,*,charge_id,request_id,amount,note):
     if deposit.journal.status!="posted" or amount>remaining(deposit):
         raise ValidationError("Posted deposit and sufficient unapplied balance required.")
     charge=matching_charges(deposit).select_for_update().filter(pk=charge_id).first()
-    if not charge or amount>charge.gross-sum_amount(charge.deposit_allocations.all()):
+    if charge and charge.folio_id and charge.folio.status!='open':raise ValidationError('Guest folio already closed.')
+    if not charge or amount>charge.gross-sum_amount(charge.deposit_allocations.all())-sum_amount(charge.folio_settlements.all()):
         raise ValidationError("Matching posted receivable and sufficient outstanding amount required.")
     liability=LedgerAccount.objects.select_for_update().filter(pk=deposit.liability_account_id,branch_id=branch_id,kind="liability",is_active=True,is_cash=False).first()
     receivable_lines=list(charge.journal.lines.filter(account__kind="asset",account__is_cash=False,debit__gt=0,credit=0).select_related("account"))

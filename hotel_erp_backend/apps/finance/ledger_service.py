@@ -126,6 +126,9 @@ def post_journal(*, actor, branch_id, journal_id):
     if journal.source_key.startswith('pms-night:'):
         from apps.hospitality.accommodation_billing import validate_night_post
         validate_night_post(journal)
+    if journal.source_key.startswith('pms-settlement:'):
+        from apps.hospitality.folio_settlement import validate_settlement_post
+        validate_settlement_post(journal)
     journal.status, journal.posted_by, journal.posted_at = 'posted', actor, timezone.now()
     journal.save(update_fields=('status', 'posted_by', 'posted_at'))
     return journal

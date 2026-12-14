@@ -402,8 +402,10 @@ class GuestFolio(BaseModel):
         super().clean()
         if self.reservation_id and self.branch_id and self.reservation.branch_id != self.branch_id:
             raise ValidationError({"reservation": "Guest folio belongs to another hotel property."})
-        if self.reservation_id and self.reservation.status != Reservation.STATUS_CHECKED_IN:
-            raise ValidationError({"reservation": "A guest folio requires an active checked-in reservation."})
+        if self.reservation_id and self.status == 'open' and self.reservation.status != Reservation.STATUS_CHECKED_IN:
+            raise ValidationError({"reservation": "An open guest folio requires an active checked-in reservation."})
+        if self.reservation_id and self.status == 'closed' and self.reservation.status != Reservation.STATUS_CHECKED_OUT:
+            raise ValidationError({"reservation": "A closed guest folio requires a checked-out reservation."})
 
 
 class CashierSession(BaseModel):
@@ -859,3 +861,44 @@ class AccommodationNight(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['folio','night'],name='pms_one_charge_per_night'), models.CheckConstraint(condition=models.Q(gross__gt=0,net__gte=0,tax__gte=0,gross=models.F('net')+models.F('tax')),name='pms_night_balanced')]
+
+
+class FolioSettlement(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    folio = models.ForeignKey('hospitality.GuestFolio', on_delete=models.PROTECT, related_name='settlements')
+    night = models.ForeignKey('hospitality.AccommodationNight', on_delete=models.PROTECT, related_name='settlements', null=True, blank=True)
+    charge = models.ForeignKey('hospitality.POSAccountCharge', on_delete=models.PROTECT, related_name='folio_settlements', null=True, blank=True)
+    deposit = models.ForeignKey('hospitality.ReservationDeposit', on_delete=models.PROTECT, related_name='folio_settlements', null=True, blank=True)
+    journal = models.OneToOneField('finance.LedgerJournal', on_delete=models.PROTECT)
+    receivable = models.ForeignKey('finance.LedgerAccount', on_delete=models.PROTECT, related_name='folio_settlement_receivables')
+    debit_account = models.ForeignKey('finance.LedgerAccount', on_delete=models.PROTECT, related_name='folio_settlement_debits')
+    amount = models.DecimalField(max_digits=15, decimal_places=2)
+    reference = models.CharField(max_length=100)
+    branch = models.ForeignKey('departments.Branch', on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(amount__gt=0),name='pms_settlement_positive'), models.CheckConstraint(condition=models.Q(night__isnull=False,charge__isnull=True)|models.Q(night__isnull=True,charge__isnull=False),name='pms_settlement_one_charge'), models.UniqueConstraint(fields=['branch','reference'],condition=models.Q(deposit__isnull=True),name='pms_unique_external_payment')]
+
+    def save(self,*args,**kwargs):
+        if not self._state.adding:raise ValidationError('Finalized source records are immutable.')
+        return super().save(*args,**kwargs)
+
+    def delete(self,*args,**kwargs):
+        raise ValidationError('Use a controlled correction workflow; deletion is prohibited.')
+
+
+class GuestCheckout(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    folio = models.OneToOneField('hospitality.GuestFolio', on_delete=models.PROTECT, related_name='checkout_record')
+    closed_by = models.ForeignKey('employees.Employee', on_delete=models.PROTECT, related_name='guest_checkouts')
+    closed_at = models.DateTimeField(auto_now_add=True)
+    room_number = models.CharField(max_length=20)
+    note = models.CharField(max_length=250)
+    snapshot = models.JSONField(default=dict)
+
+    def save(self,*args,**kwargs):
+        if not self._state.adding:raise ValidationError('Finalized source records are immutable.')
+        return super().save(*args,**kwargs)
+
+    def delete(self,*args,**kwargs):
+        raise ValidationError('Use a controlled correction workflow; deletion is prohibited.')
