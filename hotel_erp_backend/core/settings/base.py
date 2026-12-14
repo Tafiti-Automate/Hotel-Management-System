@@ -55,6 +55,7 @@ LOCAL_APPS = [
 INSTALLED_APPS = JAZZMIN_APPS + DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
 MIDDLEWARE = [
+    "core.middleware.request_telemetry.RequestTelemetryMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -218,3 +219,14 @@ POS_MOMO_BASE_URL = os.environ.get("POS_MOMO_BASE_URL", "")
 POS_MOMO_API_USER = os.environ.get("POS_MOMO_API_USER", "")
 POS_MOMO_API_KEY = os.environ.get("POS_MOMO_API_KEY", "")
 POS_MOMO_SUBSCRIPTION_KEY = os.environ.get("POS_MOMO_SUBSCRIPTION_KEY", "")
+
+# Opt in after log-volume and retention review. No request payloads are logged.
+AXIS_REQUEST_TELEMETRY = os.environ.get("AXIS_REQUEST_TELEMETRY", "").lower() in {"1", "true", "yes"}
+AXIS_SLOW_REQUEST_MS = max(1, int(os.environ.get("AXIS_SLOW_REQUEST_MS", "1000")))
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"axis_metrics": {"format": "%(message)s"}},
+    "handlers": {"axis_metrics": {"class": "logging.StreamHandler", "formatter": "axis_metrics"}},
+    "loggers": {"axis.request_metrics": {"handlers": ["axis_metrics"], "level": "INFO", "propagate": False}},
+}

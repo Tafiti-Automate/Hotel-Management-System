@@ -136,11 +136,16 @@ try {
     },{administrator,mode})
     await ctx.addInitScript(installObservers)
     const page=await ctx.newPage()
-    let failOverview=false
+    let failOverview=false,failHealth=false
     const failShared=viewport.label==='desktop'&&mode==='light'
     await page.route('**/api/**',async route=>{
      const path=new URL(route.request().url()).pathname.replace(/\/$/,'')
      if(failShared&&path.endsWith('/items')){await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({detail:'Synthetic catalogue outage'})});return}
+     if(path.endsWith('/system-health')){
+      const healthFixture={as_of:fixture.as_of,scope:'Installation-wide',application:{status:'responding'},database:{status:'available',latency_ms:4.2},payment_attention:{unknown:1,mismatch:2,pending_over_15m:3,evidence_pending:4},external_monitoring:{uptime:'Unverified',api_history:'Unverified',database_resources:'Unverified',scheduled_jobs:'Unverified',deployment:'Unverified',backup_restore:'Unverified'}}
+      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(failHealth?[]:healthFixture)})
+      return
+     }
      if(path.endsWith('/security-centre')){
       await route.fulfill({status:failOverview?503:200,contentType:'application/json',body:JSON.stringify(failOverview?{detail:'QA unavailable'}:fixture)})
       return
@@ -164,15 +169,19 @@ try {
     await page.locator('.security-centre').waitFor()
     if(failShared){assert.equal(await page.locator('.neo-workspace').getAttribute('data-snapshot-mode'),'core');assert.equal(await page.locator('.axis-connection-notice[data-state=server]').count(),0)}
     await page.locator('.security-card').filter({hasText:'Active sessions'}).locator('strong').filter({hasText:'12'}).waitFor()
-    assert.equal(await page.locator('.security-card').count(),6)
-    assert.equal(await page.locator('.security-backup-row strong').filter({hasText:'Unverified'}).count(),4)
+    assert.equal(await page.locator('.security-kpis').first().locator('.security-card').count(),6)
+    const healthPanel=page.getByRole('region',{name:'System health and reliability'})
+    await healthPanel.getByText('4.2 ms',{exact:true}).waitFor()
+    assert.equal(await healthPanel.locator('.security-card').count(),6)
+    assert.equal(await page.locator('.security-bottom > .security-panel').filter({hasText:'Backup health'}).locator('.security-backup-row strong').filter({hasText:'Unverified'}).count(),4)
     assert.equal(await page.locator('.security-panel').filter({hasText:'Recent suspicious activities'}).getByText('192.0.*.*',{exact:true}).count(),1)
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Security Centre should fit '+viewport.label)
     await screen(page,'security-centre-'+mode+'-'+viewport.label)
     if(viewport.label==='desktop'&&mode==='light'){
-     failOverview=true
+     failOverview=true;failHealth=true
      await page.getByRole('button',{name:'Refresh',exact:true}).click()
-     await page.locator('.security-error').waitFor()
+     await page.getByRole('alert').filter({hasText:'Reliability snapshot unavailable'}).waitFor()
+     await page.locator('.security-card').filter({hasText:'Active sessions'}).locator('strong').filter({hasText:'—'}).waitFor()
      assert.equal(await page.locator('.security-card').filter({hasText:'Active sessions'}).locator('strong').textContent(),'—')
     }
    }finally{await ctx.close()}

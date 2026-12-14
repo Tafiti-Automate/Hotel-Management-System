@@ -24,7 +24,7 @@ export default function SecurityCentre(){
   const current=captureSessionGuard()
   setLoading(true);setError('');setHealthError('');setHealth(null)
   const security=readBackendPayload<Overview>('security-centre/').then(value=>{if(current())setData(value)}).catch(e=>{if(current()){setData(null);setError(e instanceof Error?e.message:'Security data unavailable')}})
-  const reliability=readBackendPayload<Health>('system-health/').then(value=>{if(current())setHealth(value)}).catch(()=>{if(current())setHealthError('Reliability snapshot unavailable. Do not interpret missing data as normal.')})
+  const reliability=readBackendPayload<Health>('system-health/').then(value=>{if(!value||typeof value.as_of!=='string'||!value.application||!value.database||!value.external_monitoring)throw new Error('Invalid reliability response');if(current())setHealth(value)}).catch(()=>{if(current())setHealthError('Reliability snapshot unavailable. Do not interpret missing data as normal.')})
   await Promise.all([security,reliability])
   if(current())setLoading(false)
  },[])
