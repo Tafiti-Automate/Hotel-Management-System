@@ -4,7 +4,7 @@ from django.conf.urls.static import static
 from django.urls import include, path
 from django.views.generic import RedirectView
 
-from core.views import health_check
+from core.views import health_check, readiness_check
 
 
 admin.site.site_header = "Tafiti AXIS"
@@ -34,6 +34,7 @@ urlpatterns = [
     path("", RedirectView.as_view(pattern_name="admin:index", permanent=False), name="site-root"),
     path("admin/", admin.site.urls),
     path("api/v1/health/", health_check, name="health-check"),
+    path("api/v1/ready/", readiness_check, name="readiness-check"),
     path("api/v1/", include(api_patterns)),
 ]
 

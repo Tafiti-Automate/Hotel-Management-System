@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { readBackendPayload } from '../lib/api'
+import { readBackendPayload, captureSessionGuard } from '../lib/api'
 import { Icon } from '../components/Icon'
 
 interface Overview {
@@ -10,11 +10,24 @@ interface Overview {
  audit_count:number; audit:{id:string;time:string;action:string;actor:string}[];
  backup:{status:string;last_backup:string|null;restore_test:string|null;retention:string|null;storage_health:string|null};
 }
+interface Health {
+ as_of:string; application:{status:string}; database:{status:string;latency_ms:number|null};
+ payment_attention:{unknown:number;mismatch:number;pending_over_15m:number;evidence_pending:number}|null;
+ external_monitoring:Record<string,string>;
+}
 const format=(value:string)=>new Date(value).toLocaleString('en-UG',{timeZone:'Africa/Kampala',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})
 const label=(s:string)=>s.replace(/_/g,' ')
 export default function SecurityCentre(){
  const [data,setData]=useState<Overview|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true)
- const refresh=useCallback(async()=>{setLoading(true);setError('');try{setData(await readBackendPayload<Overview>('security-centre/'))}catch(e){setData(null);setError(e instanceof Error?e.message:'Security data unavailable')}finally{setLoading(false)}},[])
+ const [health,setHealth]=useState<Health|null>(null),[healthError,setHealthError]=useState('')
+ const refresh=useCallback(async()=>{
+  const current=captureSessionGuard()
+  setLoading(true);setError('');setHealthError('');setHealth(null)
+  const security=readBackendPayload<Overview>('security-centre/').then(value=>{if(current())setData(value)}).catch(e=>{if(current()){setData(null);setError(e instanceof Error?e.message:'Security data unavailable')}})
+  const reliability=readBackendPayload<Health>('system-health/').then(value=>{if(current())setHealth(value)}).catch(()=>{if(current())setHealthError('Reliability snapshot unavailable. Do not interpret missing data as normal.')})
+  await Promise.all([security,reliability])
+  if(current())setLoading(false)
+ },[])
  useEffect(()=>{void refresh()},[refresh])
  const cards=[
   ['monitor','Active sessions',data?.sessions,'Unexpired API credentials; not live devices','neutral'],
@@ -31,6 +44,23 @@ export default function SecurityCentre(){
   <header className="security-hero"><span className="security-emblem"><Icon name="verified_user" size={32}/></span><div><h1>Tafiti AXIS Security Centre</h1><p>Administrative security overview · Installation-wide</p></div><div className="security-refresh"><span>{data?'Updated '+format(data.as_of):'Live data pending'}</span><button type="button" onClick={()=>void refresh()} disabled={loading}>{loading?'Loading…':'Refresh'}</button></div></header>
   {error&&<p role="alert" className="security-error">{error}</p>}
   <div className="security-kpis">{cards.map(([icon,title,value,detail,tone])=><article className="security-card" key={title}><header><span data-tone={tone}><Icon name={icon} size={20}/></span><h2>{title}</h2></header><strong>{typeof value==='number'?value.toLocaleString('en-UG'):value??'—'}</strong><small>{detail}</small></article>)}</div>
+  <section className="security-panel" aria-label="System health and reliability">
+   <h2>System health and reliability</h2>
+   <p className="security-note">{health?'Point-in-time snapshot · '+format(health.as_of):'Snapshot unavailable or loading'}. Database round-trip is not API p95 or uptime.</p>
+   {healthError&&<p role="alert" className="security-error">{healthError}</p>}
+   <div className="security-kpis">
+   {[
+     ['monitor','Application',health?.application.status],
+     ['storage','Database',health?.database.status],
+     ['speed','Database probe',health?.database.latency_ms!=null?health.database.latency_ms+' ms':undefined],
+     ['warning','Unknown payments',health?.payment_attention?.unknown],
+     ['warning','Payment mismatches',health?.payment_attention?.mismatch],
+     ['schedule','Pending over 15 min',health?.payment_attention?.pending_over_15m],
+   ].map(([icon,title,value])=><article className="security-card" key={title}><header><span><Icon name={String(icon)} size={20}/></span><h2>{title}</h2></header><strong>{value??'—'}</strong></article>)}
+   </div>
+   <p className="security-note">Electronic evidence awaiting review: {health?.payment_attention?.evidence_pending??'Unavailable'}. Counts may overlap; investigate in Finance. Do not automatically retry collections.</p>
+   <div className="security-bottom">{Object.entries(health?.external_monitoring??{}).map(([key,value])=><div className="security-backup-row" key={key}><span>{label(key)}</span><strong>{value}</strong></div>)}</div>
+  </section>
   <div className="security-middle">
    <section className="security-panel security-charts"><div><h2>Failed login attempts (7 days)</h2>{data?<div className="security-bars" aria-label="Daily recorded login failures">{data.failed_login_trend.map(row=><div key={row.date}><strong>{row.count}</strong><span style={{height:row.count/max*120}}/><small>{row.date.slice(5)}</small></div>)}</div>:<p>Data unavailable</p>}</div><div><h2>Session distribution</h2><div className="security-donut" style={{background:data?.sessions?'conic-gradient(#36514B 0% '+split+'%, #D4A62A '+split+'% 100%)':'var(--border)'}}><span><strong>{data?.sessions??'—'}</strong><small>API credentials</small></span></div>{data?.session_distribution.map(row=><p className="security-legend" key={row.label}>{label(row.label)} <strong>{row.count}</strong></p>)}</div></section>
    <section className="security-panel"><h2>Recent suspicious activities</h2><p className="security-note">5 or more recorded failures from one IP in 24 hours. Signals require investigation.</p><div className="security-scroll"><table><thead><tr><th>Last seen</th><th>Masked IP</th><th>Attempts</th><th>Severity</th><th>Status</th></tr></thead><tbody>{data?.suspicious.map((row,i)=><tr key={i}><td>{format(row.last_seen)}</td><td>{row.source}</td><td>{row.count}</td><td><span className="security-chip" data-tone={row.severity==='high'?'danger':'warning'}>{row.severity}</span></td><td>Needs review</td></tr>)}</tbody></table>{data?.suspicious.length===0&&<p>No matching recorded signals.</p>}{!data&&<p>Data unavailable.</p>}</div></section>
