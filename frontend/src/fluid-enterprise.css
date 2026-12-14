@@ -73,3 +73,9 @@
 .application-root.screen-app .hs-selling-product:not(:disabled):active{background:var(--accent-soft)!important;border-color:var(--accent)!important}
 @media(prefers-reduced-motion:reduce){.application-root.screen-app .hs-selling-product{transition:none!important}}
 }
+
+@media screen {
+.application-root .axis-icon{flex-shrink:0;vertical-align:middle;line-height:1;overflow:visible}
+.application-root.screen-app .neo-nav-icon{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.application-root.screen-app .neo-nav-icon .axis-icon{width:20px;height:20px;stroke-width:1.8;stroke:currentColor}
+}

@@ -22,7 +22,7 @@ const roleNavigation: Record<string, NavGroup[]> = {
     { route: 'front-office-guests', label: 'Guest Profiles', icon: 'person' },
     { route: 'front-office-folios', label: 'Guest Folios & Billing', icon: 'receipt_long' },
     { route: 'front-office-cashier', label: 'Cashier & Shift Reconciliation', icon: 'payments' },
-    { route: 'front-office-night-audit', label: 'Night Audit Review', icon: 'fact_check' },
+    { route: 'front-office-night-audit', label: 'Night Audit Review', icon: 'history' },
     { route: 'front-office-reports', label: 'Front Office Reports', icon: 'bar_chart' },
     { route: 'front-office-config', label: 'Front Office Configuration', icon: 'settings' },
   ] }],
@@ -68,7 +68,7 @@ const roleNavigation: Record<string, NavGroup[]> = {
       { route: 'transfer-dispatch', label: 'Transfer fulfillment', icon: 'local_shipping' },
       { route: 'workflow-stores', label: 'Issue requests', icon: 'inventory' },
       { route: 'store-transfers', label: 'Transfers', icon: 'sync_alt' },
-      { route: 'stock-on-hand', label: 'Stock on Hand Control', icon: 'inventory_2' },
+      { route: 'stock-on-hand', label: 'Stock on Hand Control', icon: 'inventory' },
       { route: 'locations', label: 'Stores & locations', icon: 'warehouse' },
       { route: 'store-purchase-requests', label: 'Purchase requests', icon: 'shopping_cart' },
     ] },
@@ -79,16 +79,16 @@ const roleNavigation: Record<string, NavGroup[]> = {
     ] },
     { heading: 'Control desk', items: [
       { route: 'dashboard', label: 'Overview', icon: 'space_dashboard' },
-      { route: 'stock-on-hand', label: 'Stock on Hand', icon: 'inventory_2' },
+      { route: 'stock-on-hand', label: 'Stock on Hand', icon: 'inventory' },
       { route: 'workflow-stores', label: 'Request control', icon: 'fact_check' },
       { route: 'waste-control', label: 'Waste audit', icon: 'delete_sweep' },
       { route: 'recipes-production', label: 'Recipe costing', icon: 'menu_book' },
       { route: 'pos-menu-management', label: 'Points of Sale Management', icon: 'restaurant_menu' },
       { route: 'pos-reconciliation', label: 'POS reconciliation', icon: 'point_of_sale' },
-      { route: 'store-inventory', label: 'Manage inventory', icon: 'fact_check' },
-      { route: 'stocktake-sheet', label: 'Physical stocktake', icon: 'playlist_add_check' },
-      { route: 'stocktake-variance', label: 'Stocktake variances', icon: 'analytics' },
-      { route: 'month-end-stocktake', label: 'Month-end stocktake', icon: 'inventory_2' },
+      { route: 'store-inventory', label: 'Manage inventory', icon: 'inventory_2' },
+      { route: 'stocktake-sheet', label: 'Physical stocktake', icon: 'checklist' },
+      { route: 'stocktake-variance', label: 'Stocktake variances', icon: 'difference' },
+      { route: 'month-end-stocktake', label: 'Month-end stocktake', icon: 'calendar_month' },
       { route: 'menu-engineering', label: 'Menu sales analysis', icon: 'scatter_plot' },
     ] },
     { heading: 'Master data', items: [
@@ -98,8 +98,8 @@ const roleNavigation: Record<string, NavGroup[]> = {
       { route: 'locations', label: 'Stores management', icon: 'warehouse' },
       { route: 'departments', label: 'Departments management', icon: 'account_tree' },
       { route: 'categories', label: 'Major & Item Groups', icon: 'category' },
-      { route: 'usage-groups', label: 'Usage Groups', icon: 'category' },
-      { route: 'items', label: 'Articles', icon: 'inventory_2' },
+      { route: 'usage-groups', label: 'Usage Groups', icon: 'layers' },
+      { route: 'items', label: 'Articles', icon: 'category' },
       { route: 'uoms', label: 'Units & conversions', icon: 'straighten' },
     ] },
     { heading: 'Insights', items: [{ route: 'store-usage', label: 'Usage', icon: 'monitoring' }, { route: 'store-analysis', label: 'Stock analysis', icon: 'bar_chart' }, { route: 'reports', label: 'All reports', icon: 'bar_chart' }] },
@@ -130,7 +130,7 @@ const roleNavigation: Record<string, NavGroup[]> = {
       { route: 'workflow-pay', label: 'Invoices & payments', icon: 'payments' },
       { route: 'hr-payroll', label: 'Payroll approval', icon: 'account_balance_wallet' },
       { route: 'finance-budgets', label: 'Monthly budgets', icon: 'table_chart' },
-      { route: 'month-end-stocktake', label: 'Month-end inventory approval', icon: 'inventory_2' },
+      { route: 'month-end-stocktake', label: 'Month-end inventory approval', icon: 'calendar_month' },
       { route: 'finance-period-close', label: 'Month-end close', icon: 'lock' },
       { route: 'finance-invoice-matching', label: '3-way invoice matching', icon: 'fact_check' },
       { route: 'finance-governance', label: 'Finance governance', icon: 'account_balance' },
@@ -227,14 +227,14 @@ export default function Sidebar() {
     ? roleNavigation[role]
     : app.activeModule === 'hr' ? hrNavigation : (roleNavigation[role] || adminNavigation)
   const financialGroups = app.activeModule !== 'hr' && canAccessRoute(app.user, 'financial-reports')
-    ? [...rawGroups, { heading: 'Financial Reports', items: [{ route: 'financial-reports', label: 'Financial Reports', icon: 'account_balance' }, { route: 'chart-centre', label: 'Chart of Accounts', icon: 'receipt_long' }, { route: 'account-mapping', label: 'Operational Account Mapping', icon: 'account_tree' }, { route: 'electronic-clearing', label: 'Electronic Clearing', icon: 'account_balance_wallet' }] }]
+    ? [...rawGroups, { heading: 'Financial Reports', items: [{ route: 'financial-reports', label: 'Financial Reports', icon: 'assessment' }, { route: 'chart-centre', label: 'Chart of Accounts', icon: 'book_2' }, { route: 'account-mapping', label: 'Operational Account Mapping', icon: 'account_tree' }, { route: 'electronic-clearing', label: 'Electronic Clearing', icon: 'account_balance_wallet' }] }]
     : rawGroups
   const reportingGroups = app.activeModule !== 'hr' && canAccessRoute(app.user, 'pos-report-centre')
-    ? [...financialGroups, { heading: 'POS Reports', items: [{ route: 'pos-report-centre', label: 'Point of Sale Reports', icon: 'bar_chart' }] }]
+    ? [...financialGroups, { heading: 'POS Reports', items: [{ route: 'pos-report-centre', label: 'Point of Sale Reports', icon: 'assessment' }] }]
     : financialGroups
   const operationalGroups = app.activeModule !== 'hr' ? [...reportingGroups,{heading:'POS operations',items:[{route:'membership-centre',label:'Membership Centre',icon:'group'},{route:'delivery-centre',label:'Delivery Centre',icon:'local_shipping'}]}] : reportingGroups
-  const billingGroups = app.activeModule !== 'hr' ? [...operationalGroups,{heading:'Hotel billing',items:[{route:'accommodation-billing',label:'Accommodation Billing',icon:'receipt_long'},{route:'hotel-night-audit',label:'Hotel Night Audit',icon:'fact_check'}]}] : operationalGroups
-  const hotelGroups = app.activeModule !== 'hr' ? [...billingGroups,{heading:'Hotel operations',items:[{route:'housekeeping-centre',label:'Housekeeping Management',icon:'cleaning_services'},{route:'maintenance-centre',label:'Engineering & Maintenance',icon:'build'},{route:'laundry-centre',label:'Laundry & Linen',icon:'local_laundry_service'},{route:'minibar-centre',label:'Minibar Management',icon:'local_bar'},{route:'events-centre',label:'Conference & Events',icon:'event'},{route:'recreation-centre',label:'Recreation & Wellness',icon:'pool'},{route:'lost-property-centre',label:'Lost & Found',icon:'inventory_2'}]}] : billingGroups
+  const billingGroups = app.activeModule !== 'hr' ? [...operationalGroups,{heading:'Hotel billing',items:[{route:'accommodation-billing',label:'Accommodation Billing',icon:'receipt_long'},{route:'hotel-night-audit',label:'Hotel Night Audit',icon:'schedule'}]}] : operationalGroups
+  const hotelGroups = app.activeModule !== 'hr' ? [...billingGroups,{heading:'Hotel operations',items:[{route:'housekeeping-centre',label:'Housekeeping Management',icon:'cleaning_services'},{route:'maintenance-centre',label:'Engineering & Maintenance',icon:'build'},{route:'laundry-centre',label:'Laundry & Linen',icon:'local_laundry_service'},{route:'minibar-centre',label:'Minibar Management',icon:'local_bar'},{route:'events-centre',label:'Conference & Events',icon:'event'},{route:'recreation-centre',label:'Recreation & Wellness',icon:'pool'},{route:'lost-property-centre',label:'Lost & Found',icon:'lost_property'}]}] : billingGroups
   const groups = hotelGroups
     .map((group) => ({ ...group, items: group.items.filter((item) => canAccessRoute(app.user, item.route)) }))
     .filter((group) => group.items.length)
@@ -323,13 +323,14 @@ export default function Sidebar() {
                   data-route={item.route}
                   className={`neo-nav-item ${active ? 'is-active' : ''}`}
                   aria-current={active ? 'page' : undefined}
+                  aria-label={item.label}
                   title={collapsed ? item.label : undefined}
                   onClick={() => {
                     app.navTo(item.route, item.label)
                     setMobileOpen(false)
                   }}
                 >
-                  <span className="neo-nav-icon"><Icon name={item.icon || 'chevron_right'} size={18} /></span>
+                  <span className="neo-nav-icon"><Icon name={item.icon || 'chevron_right'} size={20} /></span>
                   {!collapsed && <span>{item.label}</span>}
                   {!collapsed && active && <i aria-hidden="true" />}
                 </button>
