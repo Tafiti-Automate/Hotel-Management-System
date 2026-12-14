@@ -132,7 +132,7 @@ export function EnterpriseApprovalInbox() {
       <div className="mc-dense-panel mc-detail-panel">
         {!selected ? <div className="mc-empty-state">Select a document to examine its lines, authorisation level and budget impact.</div> : <>
           <div className="mc-panel-title"><span>Document review</span><StatusPill status={selected.status}/></div>
-          {!queueWindow.rows.some(row=>str(row.id)===id)&&<div className="mc-alert">Selected document is outside the current list view. Review its reference before deciding.</div>
+          {!queueWindow.rows.some(row=>str(row.id)===id)&&<div className="mc-alert">Selected document is outside the current list view. Review its reference before deciding.</div>}
           <div className="mc-detail-meta">
             <InfoLine label="Reference" value={requisition?.requisition_number || selected.lpo_number || selected.id}/>
             <InfoLine label="Approval stage" value={selected.stage_name || expectedLevel}/>

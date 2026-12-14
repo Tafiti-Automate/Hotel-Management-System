@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { getToken } from '../lib/api'
-import { currency, text } from './HRWorkspaceKit'
+import { getToken,getSessionGeneration } from '../lib/api'
+import {useApp} from '../state/AppContext'
+import {workspaceScope} from '../features/shared/registerContinuity'
+import RegisterPager from '../components/RegisterPager'
+import {formatFinancialAmount,registerPage} from '../features/shared/transactionWorkspace'
+import { text } from './HRWorkspaceKit'
 
 type RegisterKind = 'text' | 'date' | 'number' | 'money'
 type RegisterColumn = { key: string; label: string; kind: RegisterKind; width: number }
@@ -18,7 +22,7 @@ const registerEndpoint = (id: string, action: string) =>
 
 function displayCell(value: RegisterCell | undefined, kind: RegisterKind): string {
   if (value === undefined || value === null || value === '') return '—'
-  if (kind === 'money') return currency(value)
+  if (kind === 'money') return formatFinancialAmount(value)
   if (kind === 'number') {
     const numeric = Number(value)
     return Number.isFinite(numeric) ? numeric.toLocaleString('en-UG', { maximumFractionDigits: 2 }) : text(value)
@@ -41,15 +45,19 @@ function FileButtons({ busy, disabled, exportFile, print }: {
   </div>
 }
 
-export default function HRPayrollRegister({ periodId, periodStatus, onPayslip }: {
-  periodId: string; periodStatus: string; onPayslip?: (entryId: string) => void
-}) {
+type PayrollRegisterProps={periodId:string;periodStatus:string;onPayslip?:(entryId:string)=>void}
+export default function HRPayrollRegister(props:PayrollRegisterProps){
+ const app=useApp()
+ return <ScopedPayrollRegister key={workspaceScope(getSessionGeneration(),app.user,app.currentBranch,'payroll-register:'+props.periodId)} {...props}/>
+}
+function ScopedPayrollRegister({periodId,periodStatus,onPayslip}:PayrollRegisterProps) {
   const [layout, setLayout] = useState<RegisterLayout | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [revision, setRevision] = useState(0)
   const [employeeFilter, setEmployeeFilter] = useState('')
+  const [page,setPage]=useState(1)
 
   useEffect(() => {
     if (!periodId) { setLayout(null); setError(''); setLoading(false); return }
@@ -84,6 +92,7 @@ export default function HRPayrollRegister({ periodId, periodStatus, onPayslip }:
     !query || [row.department_and_name, row.dept_section].some(value => text(value).toLocaleLowerCase().includes(query)),
   ), [layout, query])
 
+  const view=registerPage(rows,page,25)
   const exportFile = async (kind: 'register.csv' | 'register.xlsx') => {
     if (!periodId || periodStatus === 'draft' || busy) return
     setBusy(true); setError('')
@@ -128,13 +137,13 @@ export default function HRPayrollRegister({ periodId, periodStatus, onPayslip }:
       </div>
       <div className="hr-register-actions">
         <label className="hr-register-search">Find employee
-          <input type="search" placeholder="Name or department" value={employeeFilter} onChange={event => setEmployeeFilter(event.target.value)} />
+          <input type="search" placeholder="Name or department" value={employeeFilter} onChange={event => {setEmployeeFilter(event.target.value);setPage(1)}} />
         </label>
         <button type="button" className="hr-btn" onClick={() => setRevision(value => value + 1)} disabled={loading || busy}>Refresh register</button>
         {layout && <FileButtons busy={busy} disabled={periodStatus === 'draft'} exportFile={kind => void exportFile(kind)} print={print}/>}
       </div>
     </header>
-    {loading && <p className="hr-register-hint" role="status">Loading the official payroll register…</p>}
+    {loading && <div className="axis-hr-skeleton" role="status" aria-label="Loading the official payroll register">{Array.from({length:5},(_,i)=><span key={i}/>)}</div>}
     {error && <p className="hr-register-error" role="alert">{error}</p>}
     {!periodId && <p className="hr-empty">Open or select a payroll period to review the register.</p>}
     {layout && <>
@@ -146,7 +155,7 @@ export default function HRPayrollRegister({ periodId, periodStatus, onPayslip }:
               className={`hr-register-column-${index < 2 ? index : 'normal'} ${layout.unconfirmed.includes(column.key) ? 'is-unconfirmed' : ''}`}>
               {column.label}
             </th>)}</tr></thead>
-          <tbody>{rows.map(row => <tr key={text(row.serial)}>
+          <tbody>{view.rows.map(row => <tr key={text(row.serial)}>
             {headings.map((column, colIndex) => <td key={column.key}
               className={`hr-register-column-${colIndex < 2 ? colIndex : 'normal'} ${column.kind === 'money' || column.kind === 'number' ? 'is-number' : ''} ${layout.unconfirmed.includes(column.key) ? 'is-unconfirmed' : ''}`}>
               {column.key === 'department_and_name' && periodStatus === 'posted' && onPayslip && row.entry_id
@@ -161,6 +170,7 @@ export default function HRPayrollRegister({ periodId, periodStatus, onPayslip }:
           </td>)}</tr></tfoot>
         </table>
       </div>
+      <RegisterPager window={view} onPage={setPage} disabled={loading||busy}/>
       <p className="hr-register-hint">The total is for the full payroll period, even when search filters the displayed employees. Blank columns indicate unconfirmed client formulas.</p>
       <details className="hr-register-notes"><summary>Calculation notes & fields requiring client confirmation ({layout.notes.length})</summary>
         <ol>{layout.notes.map(note => <li key={note}>{note}</li>)}</ol>

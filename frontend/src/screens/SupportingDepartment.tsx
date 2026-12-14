@@ -1,4 +1,10 @@
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
+import {useApp} from '../state/AppContext'
+import {getSessionGeneration} from '../lib/api'
+import {workspaceScope} from '../features/shared/registerContinuity'
+import RegisterPager from '../components/RegisterPager'
+import {registerPage} from '../features/shared/transactionWorkspace'
+
 import {createBackendRecord,readBackendPayload,errorMessage} from '../lib/api'
 import {reportingToday} from '../features/shared/profitabilityPeriod'
 type Module='maintenance'|'laundry'|'minibar'|'events'|'recreation'|'lost-property'
@@ -43,6 +49,10 @@ function Fields({fields,values,setValues,options}:{fields:Field[];values:Record<
  })}</div>
 }
 export default function SupportingDepartment({module}:{module:Module}){
+ const app=useApp()
+ return <ScopedSupportingDepartment key={workspaceScope(getSessionGeneration(),app.user,app.currentBranch,module)} module={module}/>
+}
+function ScopedSupportingDepartment({module}:{module:Module}){
  const cfg=configs[module],root='hospitality-departments/'+module
  const [data,setData]=useState<Payload|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
  const [search,setSearch]=useState(''),[filter,setFilter]=useState('all'),[selected,setSelected]=useState(''),[op,setOp]=useState('')
@@ -55,10 +65,15 @@ export default function SupportingDepartment({module}:{module:Module}){
  const allowed=cfg.steps.filter(s=>row&&s.states.includes(String(row.status))&&(s.action!=='request_disposal'||row.disposal_eligible===true)&&(s.action!=='assign_customer'||!row.customer_id)&&(s.action!=='link_event_credit'||Boolean(row.customer_id)&&!row.event_authorization)&&(s.action!=='link_membership'||Boolean(row.customer_id)&&!row.membership_invoice)&&(s.role==='manager'?data?.manager:s.role==='front'?data?.front_manager:s.role==='review'?data?.front_manager||data?.manager:data?.can_write))
  const current=allowed.find(s=>s.action===op)
  const rows=data?.records.filter(r=>(filter==='all'||String(r.status)===filter)&&[r.status,...cfg.columns.map(k=>r[k])].join(' ').toLowerCase().includes(search.toLowerCase().trim()))||[]
- async function load(){setData(await readBackendPayload<Payload>(root))}
- async function task(fn:()=>Promise<void>){if(busy)return;setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(errorMessage(e))}finally{setBusy(false)}}
+ const [page,setPage]=useState(1),[readFailed,setReadFailed]=useState(false)
+ const lock=useRef(false)
+ const view=registerPage(rows,page,25)
+ useEffect(()=>setPage(1),[search,filter])
+ async function load(){try{setData(await readBackendPayload<Payload>(root));setReadFailed(false)}catch(e){setReadFailed(true);throw e}}
+ async function task(fn:()=>Promise<void>){if(lock.current)return;lock.current=true;setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(errorMessage(e))}finally{lock.current=false;setBusy(false)}}
  useEffect(()=>{void task(load)},[])
  const submit=(type:'create'|'facility'|'update'|'supply')=>void task(async()=>{
+  if(readFailed||!data)return
   let values:Record<string,string|boolean>,action:string
   if(type==='create'){values=encode(form,[...cfg.fields,noteField]);action='create'}
   else if(type==='facility'){values=encode(facilityForm,facilityFields);action='facility'}
@@ -69,12 +84,14 @@ export default function SupportingDepartment({module}:{module:Module}){
   if(type==='create')setForm(initial([...cfg.fields,noteField]))
   if(type==='facility')setFacilityForm(initial(facilityFields))
   if(type==='supply')setSupplyForm(initial(supplyFields))
-  setOp('');setActionValues({});await load();setNotice('Operation recorded successfully.')
+  setOp('');setActionValues({});setNotice('Operation recorded successfully.');try{await load()}catch(e){throw new Error('Operation recorded, but register refresh failed. Refresh before continuing. '+errorMessage(e))}
  })
  return <section className="enterprise-workspace tafiti-report-center">
  <header className="tafiti-report-center-header"><div className="tafiti-report-center-heading"><div><h1>{cfg.title}</h1><p>{cfg.intro}</p></div></div><button className="hs-button" disabled={busy} onClick={()=>void task(load)}>Refresh</button></header>
  {error&&<p role="alert" className="fr-error">{error}</p>}{notice&&<p role="status">{notice}</p>}
- {data&&<>
+ {!data&&busy&&<div className="axis-hr-skeleton" role="status" aria-label="Loading department records">{Array.from({length:5},(_,i)=><span key={i}/>)}</div>}
+ {readFailed&&<p className="hs-notice hs-notice-info">Records could not be refreshed. Refresh before taking another action.</p>}
+ {data&&!readFailed&&<>
  <section className="hs-panel" style={{marginBottom:16}}><header className="hs-panel-head"><h2>Operational overview</h2></header><div className="hs-panel-body"><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(130px,1fr))',gap:12}}>{[['Total records',data.count],...Object.entries(data.counts).map(([s,n])=>[pretty(s),n])].map(([label,n])=><div key={label} style={{border:'1px solid var(--border)',padding:12,borderRadius:8}}><small>{label}</small><h2>{n}</h2></div>)}</div></div></section>
  {(module==='events'||module==='recreation')&&<section className="hs-panel" style={{marginBottom:16}}><header className="hs-panel-head"><h2>Facility register</h2></header><div className="hs-panel-body"><div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Facility</th><th>Category</th><th>Capacity</th></tr></thead><tbody>{(data.options.facility_register||[]).map(o=><tr key={String(o.id)}><td>{cell((o as Row).name)}</td><td>{pretty(cell((o as Row).kind))}</td><td>{cell((o as Row).capacity)}</td></tr>)}</tbody></table></div>{data.can_write&&<form onSubmit={e=>{e.preventDefault();submit('facility')}}><Fields fields={facilityFields} values={facilityForm} setValues={setFacilityForm} options={data.options}/><button className="hs-button" disabled={busy} type="submit">Register facility</button></form>}</div></section>}
  {(module==='laundry'||module==='minibar')&&<section className="hs-panel" style={{marginBottom:16}}><header className="hs-panel-head"><h2>{module==='laundry'?'Stores supply & cost evidence':'Outlet replenishment evidence'}</h2></header><div className="hs-panel-body">
@@ -82,8 +99,8 @@ export default function SupportingDepartment({module}:{module:Module}){
  {data.can_write&&<form onSubmit={e=>{e.preventDefault();submit('supply')}}><Fields fields={supplyFields} values={supplyForm} setValues={setSupplyForm} options={data.options}/><button className="hs-button" disabled={busy||!data.options.supply_sources?.length} type="submit">Link existing supply</button>{!data.options.supply_sources?.length&&<p>No eligible unused signed source in your assignment.</p>}</form>}
  <div className="hs-table-wrap"><table className="hs-table"><thead><tr>{['Article','Base quantity','Unit','Source reference',...(module==='minibar'?['Outlet','Menu item']:[]),...(module==='laundry'&&data.manager?['Issued cost UGX']:[]),'Recorded','Evidence'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{(data.supplies||[]).map(r=><tr key={String(r.id)}>{['item','quantity','unit','reference',...(module==='minibar'?['outlet','recipe']:[]),...(module==='laundry'&&data.manager?['issued_cost_ugx']:[]),'recorded_at','note'].map(k=><td key={k}>{cell(r[k])}</td>)}</tr>)}</tbody></table>{!data.supplies?.length&&<p>No linked supply evidence.</p>}</div></div></section>}
  {data.can_write&&<section className="hs-panel" style={{marginBottom:16}}><header className="hs-panel-head"><h2>New operational record</h2></header><div className="hs-panel-body"><form onSubmit={e=>{e.preventDefault();submit('create')}}><Fields fields={[...cfg.fields,noteField]} values={form} setValues={setForm} options={data.options}/><button className="hs-button hs-button-primary" disabled={busy} type="submit">Create record</button></form></div></section>}
- <section className="hs-panel"><header className="hs-panel-head"><h2>Department register</h2></header><div className="hs-panel-body"><div style={{display:'flex',gap:12,flexWrap:'wrap'}}><label>Search records<input value={search} onChange={e=>setSearch(e.target.value)}/></label><label>Status<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option>{Object.keys(data.counts).map(s=><option key={s} value={s}>{pretty(s)}</option>)}</select></label></div><p>Showing {rows.length} matching records of the latest {data.records.length} (total {data.count}).</p><div className="hs-table-wrap"><table className="hs-table"><thead><tr>{cfg.columns.map(k=><th key={k}>{pretty(k)}</th>)}<th>Status</th><th>Details</th></tr></thead><tbody>{rows.map(r=><tr key={String(r.id)}>{cfg.columns.map(k=><td key={k}>{cell(r[k])}</td>)}<td>{pretty(cell(r.status))}</td><td><button className="hs-button" onClick={()=>{setSelected(String(r.id));setOp('');setActionValues({})}}>Open</button></td></tr>)}</tbody></table>{!rows.length&&<p>No matching records.</p>}</div>
- {row&&<div style={{marginTop:20}}><h3>Record details · {pretty(cell(row.status))}</h3><dl>{Object.entries(row).filter(([k])=>k!=='history'&&k!=='id').map(([k,v])=><div key={k} style={{display:'flex',gap:8,margin:'4px 0'}}><dt style={{fontWeight:600}}>{pretty(k)}:</dt><dd style={{margin:0}}>{cell(v)}</dd></div>)}</dl>{allowed.length>0&&<><label>Next action<select value={op} onChange={e=>{const s=allowed.find(x=>x.action===e.target.value);setOp(e.target.value);setActionValues(initial([...(s?.fields||[]),noteField]))}}><option value="">Choose action</option>{allowed.map(s=><option key={s.action} value={s.action}>{s.label}</option>)}</select></label>{current&&<form onSubmit={e=>{e.preventDefault();submit('update')}}><Fields fields={[...(current.fields||[]),noteField]} values={actionValues} setValues={setActionValues} options={data.options}/><button className="hs-button hs-button-primary" disabled={busy} type="submit">{current.label}</button></form>}</>}
+ <section className="hs-panel"><header className="hs-panel-head"><h2>Department register</h2></header><div className="hs-panel-body"><div style={{display:'flex',gap:12,flexWrap:'wrap'}}><label>Search records<input value={search} onChange={e=>setSearch(e.target.value)}/></label><label>Status<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option>{Object.keys(data.counts).map(s=><option key={s} value={s}>{pretty(s)}</option>)}</select></label></div><p>Showing {rows.length} matching records of the latest {data.records.length} (total {data.count}).</p><div className="hs-table-wrap"><table className="hs-table"><thead><tr>{cfg.columns.map(k=><th key={k}>{pretty(k)}</th>)}<th>Status</th><th>Details</th></tr></thead><tbody>{view.rows.map(r=><tr key={String(r.id)}>{cfg.columns.map(k=><td key={k}>{cell(r[k])}</td>)}<td>{pretty(cell(r.status))}</td><td><button type="button" className="hs-button" disabled={busy} aria-pressed={selected===String(r.id)} onClick={()=>{setSelected(String(r.id));setOp('');setActionValues({})}}>Open</button></td></tr>)}</tbody></table>{!rows.length&&<p>No matching records.</p>}</div><RegisterPager window={view} onPage={setPage} disabled={busy}/>
+ {row&&<div className="axis-task-details" style={{marginTop:20}}><h3>Record details · {pretty(cell(row.status))}</h3><dl>{Object.entries(row).filter(([k])=>k!=='history'&&k!=='id').map(([k,v])=><div key={k} style={{display:'flex',gap:8,margin:'4px 0'}}><dt style={{fontWeight:600}}>{pretty(k)}:</dt><dd style={{margin:0}}>{cell(v)}</dd></div>)}</dl>{allowed.length>0&&<><label>Next action<select value={op} onChange={e=>{const s=allowed.find(x=>x.action===e.target.value);setOp(e.target.value);setActionValues(initial([...(s?.fields||[]),noteField]))}}><option value="">Choose action</option>{allowed.map(s=><option key={s.action} value={s.action}>{s.label}</option>)}</select></label>{current&&<form onSubmit={e=>{e.preventDefault();submit('update')}}><Fields fields={[...(current.fields||[]),noteField]} values={actionValues} setValues={setActionValues} options={data.options}/><button className="hs-button hs-button-primary" disabled={busy} type="submit">{current.label}</button></form>}</>}
  <details><summary>Audit history</summary>{(Array.isArray(row.history)?row.history as Row[]:[]).map((h,i)=><div key={i}><strong>{pretty(cell(h.action))}</strong> · {cell(h.at)}<p>{cell(h.note)}</p>{Object.entries(h).filter(([k])=>!['actor','action','at','note'].includes(k)).map(([k,v])=><small key={k}>{pretty(k)}: {cell(v)} </small>)}</div>)}</details><button className="hs-button" onClick={()=>{setSelected('');setOp('')}}>Close details</button></div>}
  </div></section></>}
  <p className="hs-notice hs-notice-info">{cfg.note}</p>

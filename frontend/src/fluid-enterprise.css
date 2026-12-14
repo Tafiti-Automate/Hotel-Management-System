@@ -125,3 +125,15 @@
 
 @media screen{.axis-finance-table .axis-hidden-register-row{display:none}}
 @media print{.axis-finance-table .axis-hidden-register-row{display:table-row!important}.axis-finance-table{max-height:none!important;overflow:visible!important}}
+
+@media screen{
+.application-root.screen-app .axis-hr-skeleton{display:grid;gap:8px;padding:16px;min-height:145px}
+.application-root.screen-app .axis-hr-skeleton span{display:block;height:32px;border-radius:5px;background:var(--surface-2);border:1px solid var(--border);animation:axis-placeholder 1.4s ease-in-out infinite alternate}
+.application-root.screen-app .ed-table-scroll{max-height:62vh;overflow:auto}
+.application-root.screen-app .ed-table thead th{position:sticky;top:0;z-index:1}
+.application-root.screen-app .ed-table :is(th,td){padding:9px 10px}
+.application-root.screen-app .axis-employee-profile:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.application-root.screen-app .axis-task-details{padding:16px;border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:6px;background:var(--surface-2)}
+.application-root.screen-app .hs-table button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--text)}
+@media(prefers-reduced-motion:reduce){.application-root.screen-app .axis-hr-skeleton span{animation:none}}
+}

@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import {getSessionGeneration} from '../lib/api'
+import {workspaceScope} from '../features/shared/registerContinuity'
+
 import { useApp } from '../state/AppContext'
 import { errorMessage, readBackendRecords } from '../lib/api'
 
@@ -20,33 +23,35 @@ export const dateLabel = (value: unknown): string => {
 }
 
 export function useHRData(resources: string[]) {
-  const key = resources.join('|')
-  const [data, setData] = useState<HRData>({})
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const reload = useCallback(async () => {
-    setLoading(true)
-    setError('')
-    try {
-      const entries = await Promise.all(key.split('|').map(async resource => [resource, await readBackendRecords(resource)] as const))
-      setData(Object.fromEntries(entries))
-    } catch (cause) {
-      setError(errorMessage(cause))
-    } finally {
-      setLoading(false)
-    }
-  }, [key])
-  useEffect(() => { void reload() }, [reload])
-  return { data, loading, error, reload }
+  const app=useApp()
+  const key=resources.join('|')
+  const scope=workspaceScope(getSessionGeneration(),app.user,app.currentBranch,key)
+  const scopeRef=useRef(scope);scopeRef.current=scope
+  const serial=useRef(0)
+  const [snapshot,setSnapshot]=useState<{scope:string;data:HRData;loading:boolean;error:string}>({scope:'',data:{},loading:true,error:''})
+  const reload=useCallback(async()=>{
+    const request=++serial.current
+    const current=()=>serial.current===request&&scopeRef.current===scope
+    setSnapshot({scope,data:{},loading:true,error:''})
+    try{
+      const entries=await Promise.all(key.split('|').filter(Boolean).map(async resource=>[resource,await readBackendRecords(resource)] as const))
+      if(current())setSnapshot({scope,data:Object.fromEntries(entries),loading:false,error:''})
+    }catch(cause){if(current())setSnapshot({scope,data:{},loading:false,error:errorMessage(cause)})}
+  },[key,scope])
+  useEffect(()=>{void reload();return()=>{serial.current++}},[reload])
+  const current=snapshot.scope===scope?snapshot:{scope,data:{},loading:true,error:''}
+  return {data:current.data,loading:current.loading,error:current.error,reload}
 }
 
 export function useHRAction(reload: () => Promise<void>) {
   const app = useApp()
   const [busy, setBusy] = useState(false)
+  const lock=useRef(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const run = async (operation: () => Promise<unknown>, confirmation: string): Promise<boolean> => {
-    if (busy) return false
+    if (lock.current) return false
+    lock.current=true
     setBusy(true)
     setError('')
     setMessage('')
@@ -60,7 +65,7 @@ export function useHRAction(reload: () => Promise<void>) {
       setError(errorMessage(cause))
       return false
     } finally {
-      setBusy(false)
+      lock.current=false;setBusy(false)
     }
   }
   return { busy, error, message, run }
@@ -82,7 +87,7 @@ export function HRAlerts({ loading, error, message, retry }: {
   loading?: boolean; error?: string; message?: string; retry?: () => void
 }) {
   return <>
-    {loading && <div className="hr-notice" role="status">Loading authorized records…</div>}
+    {loading && <div className="axis-hr-skeleton" role="status" aria-label="Loading authorized records">{Array.from({length:4},(_,i)=><span key={i}/>)}</div>}
     {error && <div className="hr-notice is-error" role="alert"><span>{error}</span>{retry && <button type="button" onClick={retry}>Retry</button>}</div>}
     {message && !error && <div className="hr-notice is-success" role="status">{message}</div>}
   </>
