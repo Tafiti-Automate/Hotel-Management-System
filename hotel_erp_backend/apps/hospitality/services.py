@@ -80,7 +80,7 @@ def room_availability(branch_id, arrival, departure, user):
     ).exclude(pk__in=occupied).select_related("room_type")
 
 
-def register_property_guest(user, name, phone="", email=""):
+def register_property_guest(user, name, phone="", email="", nationality=""):
     """Create a new shared customer only through a property-scoped guest registration."""
     from apps.customers.models import Customer
     from apps.hospitality.models import PropertyGuest
@@ -95,6 +95,7 @@ def register_property_guest(user, name, phone="", email=""):
         )
         registration = PropertyGuest.objects.create(
             branch_id=employee.branch_id, customer=customer, registered_by=employee, created_by=user,
+            nationality=" ".join(nationality.split()),
         )
     return registration
 

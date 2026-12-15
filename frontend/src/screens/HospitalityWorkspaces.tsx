@@ -52,6 +52,7 @@ function ScopedReception() {
   const [folios, setFolios] = useState<Row[]>([])
   const [newGuestName, setNewGuestName] = useState('')
   const [newGuestPhone, setNewGuestPhone] = useState('')
+  const [newGuestNationality, setNewGuestNationality] = useState('')
   const [reference, setReference] = useState('')
   const [room, setRoom] = useState('')
   const [notes, setNotes] = useState('')
@@ -116,8 +117,8 @@ function ScopedReception() {
     if (!newGuestName.trim() || !canCreate) return
     setSaving(true); setError(''); setSuccess('')
     try {
-      const created = await createBackendRecord('hospitality-guests/register', {name: newGuestName.trim(), phone: newGuestPhone.trim()})
-      setGuest(val(created.id)); setNewGuestName(''); setNewGuestPhone('')
+      const created = await createBackendRecord('hospitality-guests/register', {name: newGuestName.trim(), phone: newGuestPhone.trim(), nationality: newGuestNationality.trim()})
+      setGuest(val(created.id)); setNewGuestName(''); setNewGuestPhone(''); setNewGuestNationality('')
       setSuccess('Guest registered to your property. Verify identity before accepting a reservation.')
       await load()
     } catch (e) { setError(errorMessage(e)) }
@@ -183,6 +184,7 @@ function ScopedReception() {
         <form className="hs-panel-body hs-booking-form" onSubmit={e => void registerGuest(e)}>
           <label>Guest name<input required maxLength={200} disabled={!canCreate || saving} value={newGuestName} onChange={e => setNewGuestName(e.target.value)} placeholder="Full guest name"/></label>
           <label>Contact number<input maxLength={30} disabled={!canCreate || saving} value={newGuestPhone} onChange={e => setNewGuestPhone(e.target.value)} placeholder="Optional telephone"/></label>
+          <label>Nationality<input maxLength={100} disabled={!canCreate || saving} value={newGuestNationality} onChange={e=>setNewGuestNationality(e.target.value)} placeholder="As declared by guest (optional)"/></label>
           <button className="hs-button" type="submit" disabled={!canCreate || saving || !newGuestName.trim()}>Register guest</button>
         </form>
         <div className="hs-panel-head hs-panel-divider"><h2>New reservation</h2></div>

@@ -185,6 +185,7 @@ class POSCheck(BaseModel):
 
 class PropertyGuest(BaseModel):
     """Property-specific visibility for a shared Customer/guest record."""
+    nationality = models.CharField(max_length=100, blank=True)
     branch = models.ForeignKey("departments.Branch", on_delete=models.PROTECT, related_name="registered_guests")
     customer = models.ForeignKey("customers.Customer", on_delete=models.PROTECT, related_name="property_registrations")
     registered_by = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="registered_hotel_guests")

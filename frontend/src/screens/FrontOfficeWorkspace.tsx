@@ -1,4 +1,5 @@
 import OverviewAnalytics from '../components/OverviewAnalytics'
+import FrontOfficeReports from './FrontOfficeReports'
 import RoomStatusBoard from '../components/RoomStatusBoard'
 import { workspaceScope } from '../features/shared/registerContinuity'
 import { getSessionGeneration } from '../lib/api'
@@ -53,7 +54,9 @@ const limitations: Record<string, string> = {
 
 export default function FrontOfficeWorkspace({section}:{section:string}) {
   const app=useApp()
-  return <ScopedFrontOffice key={workspaceScope(getSessionGeneration(),app.user,app.currentBranch,section)} section={section}/>
+  const scope=workspaceScope(getSessionGeneration(),app.user,app.currentBranch,section)
+  if(section==='front-office-reports')return <FrontOfficeReports key={scope}/>
+  return <ScopedFrontOffice key={scope} section={section}/>
 }
 function ScopedFrontOffice({ section }: { section: string }) {
   const app = useApp()
@@ -210,9 +213,9 @@ function ScopedFrontOffice({ section }: { section: string }) {
             <button className="hs-button" type="button" disabled={saving} onClick={() => {setSelectedRoom(val(r.id));setCondition('');setReason('');setActionError('')}}>Change condition</button> : '—'}</td>
         </tr>)}</tbody>
       </> : guestRegister ? <>
-        <thead><tr><th>Guest name</th><th>Telephone</th><th>Email</th></tr></thead>
+        <thead><tr><th>Guest name</th><th>Telephone</th><th>Email</th><th>Nationality</th></tr></thead>
         <tbody>{records.guests.filter(r => matches([r.name,r.phone,r.email])).map(r => <tr key={val(r.id)}>
-          <td>{display(r.name)}</td><td>{display(r.phone)}</td><td>{display(r.email)}</td>
+          <td>{display(r.name)}</td><td>{display(r.phone)}</td><td>{display(r.email)}</td><td>{display(r.nationality)}</td>
         </tr>)}</tbody>
       </> : folioRegister ? <>
         <thead><tr><th>Reservation</th><th>Room</th><th>Status</th><th>Balance</th></tr></thead>

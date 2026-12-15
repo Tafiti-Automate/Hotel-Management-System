@@ -71,6 +71,7 @@ class GuestRegistrationView(APIView):
             name = drf_serializers.CharField(max_length=200)
             phone = drf_serializers.CharField(max_length=30, required=False, allow_blank=True)
             email = drf_serializers.EmailField(required=False, allow_blank=True)
+            nationality = drf_serializers.CharField(max_length=100, required=False, allow_blank=True)
         form = Input(data=request.data)
         form.is_valid(raise_exception=True)
         row = register_property_guest(request.user, **form.validated_data)

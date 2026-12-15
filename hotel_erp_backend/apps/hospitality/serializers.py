@@ -74,7 +74,7 @@ class PropertyGuestSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = PropertyGuest
-        fields = ("id", "name", "phone", "email")
+        fields = ("id", "name", "phone", "email", "nationality")
 
 
 class POSOrderLineSerializer(serializers.ModelSerializer):
