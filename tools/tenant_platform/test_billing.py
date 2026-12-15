@@ -55,3 +55,10 @@ class BillingTests(unittest.TestCase):
         create_plan(self.db,'enterprise-v2','Enterprise','retail_full','200000','2000000','6','40','operator')
         self.assertEqual(invoice_rows(self.db)[0]['amount'],1000000)
         self.assertEqual(metrics(self.db,self.d)['contracted_mrr'],83333)
+
+    def test_subscription_locks_contract_package(self):
+        self.term('monthly','2026-12-31')
+        row=self.db.execute('SELECT * FROM tenant WHERE id=?',(self.tenant,)).fetchone()
+        with self.assertRaises(ValueError):
+            configure_modules(self.db,'retail','retail_catalogue','operator',row['updated_at'])
+        self.assertEqual(self.db.execute('SELECT module_preset FROM tenant WHERE id=?',(self.tenant,)).fetchone()[0],'')

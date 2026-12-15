@@ -41,6 +41,7 @@ def configure_modules(db,slug,preset,operator,expected_updated_at):
         if db.execute('SELECT 1 FROM provisioning WHERE tenant_id=?',(row['id'],)).fetchone():raise ValueError('Provisioning has started; module changes require a controlled upgrade.')
         if preset not in PRESET_OPTIONS[row['industry']]:raise ValueError('Invalid module configuration for industry.')
         if selected_preset(row)==preset:return
+        if db.execute('SELECT 1 FROM subscription_term WHERE tenant_id=?',(row['id'],)).fetchone():raise ValueError('Existing subscription terms bind this package; use a controlled contract upgrade.')
         ts=now()
         db.execute('UPDATE tenant SET module_preset=?,updated_at=? WHERE id=?',(preset,ts,row['id']))
         db.execute('INSERT INTO event(tenant_id,action,operator,evidence,happened_at) VALUES (?,?,?,?,?)',(row['id'],'modules_configured',operator,'Initial module preset: '+preset,ts))
