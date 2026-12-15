@@ -122,6 +122,11 @@ def test_retail_cash_pilot_price_stock_idempotency_and_posting(operational_conte
                 close=cashier.post(root+'tills/'+str(r.till_id)+'/close/',{'closing_count':'50'},format='json')
                 assert close.status_code==200 and D(close.data['variance'])==0
                 assert D(close.data['registered_cash_refunds'])==D('212.40')
+                report=gm.get('/api/v1/retail-performance/',{'start':str(day),'end':str(day)})
+                assert report.status_code==200,report.data
+                assert D(report.data['gross'])==D('212.40') and D(report.data['refunds'])==D('212.40')
+                assert D(report.data['gross_profit'])==D('-100')
+                assert cashier.get('/api/v1/retail-performance/').status_code==403
 
 @pytest.mark.django_db
 def test_fefo_allocation_expiry_and_reservations(operational_context):

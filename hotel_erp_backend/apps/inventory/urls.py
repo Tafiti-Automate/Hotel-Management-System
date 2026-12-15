@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from rest_framework.routers import DefaultRouter
 
 from apps.inventory.cost_control_api import cost_control_approve
+from apps.inventory.retail_import import RetailImport
 from apps.inventory.retail_catalogue import RetailCatalogue, RetailPriceRevisions, RetailArticleOptions
 from apps.inventory.month_end_api import month_end_cycles, month_end_action, month_end_reconciliation
 from apps.inventory.department_request_v2 import (
@@ -79,6 +80,7 @@ router.register("stock-counts", StockCountViewSet, basename="stock-count")
 router.register("stock-count-items", StockCountItemViewSet, basename="stock-count-item")
 
 urlpatterns = [
+    path('retail-catalogue/import/',RetailImport.as_view()),
     path('retail-catalogue/', RetailCatalogue.as_view()),
     path('retail-catalogue/articles/', RetailArticleOptions.as_view()),
     path('retail-catalogue/<uuid:offer_id>/prices/', RetailPriceRevisions.as_view()),

@@ -2,6 +2,7 @@ import {useCallback,useEffect,useRef,useState} from 'react'
 import {readBackendPayload,createBackendRecord,captureSessionGuard,errorMessage} from '../lib/api'
 import {useApp} from '../state/AppContext'
 import './retail-preview.css'
+import RetailImportPanel from './RetailImportPanel'
 type Option={id:string;name:string}
 type Unit=Option&{factor:string}
 type Article=Option&{sku:string;barcode:string|null;units:Unit[]}
@@ -54,5 +55,6 @@ export default function RetailCatalogue(){
  <label>Wholesale price (optional)<input type="number" min=".01" step=".01" value={price.wholesale_price} onChange={e=>setPrice({...price,wholesale_price:e.target.value})}/></label><label>Wholesale minimum selling units<input type="number" min=".0001" step=".0001" value={price.wholesale_minimum} onChange={e=>setPrice({...price,wholesale_minimum:e.target.value})}/></label>
  <label>Tax category<select value={price.tax_category} onChange={e=>setPrice({...price,tax_category:e.target.value,tax_rate:e.target.value==='standard'?'':'0'})}><option value="standard">Standard</option><option value="zero">Zero-rated</option><option value="exempt">Exempt</option></select></label><label>Approved tax rate (%)<input required type="number" min="0" max="100" step=".0001" value={price.tax_rate} onChange={e=>setPrice({...price,tax_rate:e.target.value})}/></label>
  <label>Price and tax policy evidence<input required minLength={12} maxLength={500} value={price.evidence} onChange={e=>setPrice({...price,evidence:e.target.value})}/></label><button className="rp-primary" disabled={saving}>{saving?'Saving…':revision?'Record price revision':'Create retail offer'}</button></form>}
+ {editor&&store&&<RetailImportPanel key={store} store={store} onComplete={()=>void load()}/>}
  <footer>Configure stock articles and conversions in the existing article master first. Prices are manually configured and audited, not a tax compliance certification. Live selling requires the separately enabled pilots. Weighted barcode parsing is not enabled.</footer></section>
 }
