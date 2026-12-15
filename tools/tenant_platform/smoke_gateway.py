@@ -105,13 +105,33 @@ def verify_gateway(db,rows,credentials,root,image):
     try:
         run(['config','--quiet'])
         run(['up','-d'])
-        first=rows[0][0]
-        for _ in range(60):
+        # The worker readiness endpoint bypasses Next.js. Wait for both
+        # upstreams through trusted HTTPS before running acceptance assertions.
+        # Retry only read-only startup probes, never authentication or writes.
+        probes=[(row['host'],path) for row,_ in rows
+                for path in ('/api/v1/ready/','/login')]
+        probes.append((PORTAL,'/api/business-entry'))
+        deadline=time.monotonic()+120
+        pending=dict.fromkeys(probes,'not attempted')
+        while pending and time.monotonic()<deadline:
             try:
-                if not ca.exists():run(['cp','gateway:/data/caddy/pki/authorities/local/root.crt',str(ca)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-                if request(ca,first['host'],'/api/v1/ready/')[0]==200:break
-            except (OSError,ssl.SSLError,subprocess.CalledProcessError,http.client.HTTPException):pass
-            time.sleep(2)
+                if not ca.exists():
+                    run(['cp','gateway:/data/caddy/pki/authorities/local/root.crt',str(ca)],
+                        stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                for host,path in probes:
+                    if (host,path) not in pending:continue
+                    try:
+                        status=request(ca,host,path)[0]
+                        if status==200:pending.pop((host,path))
+                        else:pending[(host,path)]=f'HTTP {status}'
+                    except (OSError,ssl.SSLError,http.client.HTTPException) as exc:
+                        pending[(host,path)]=type(exc).__name__
+            except subprocess.CalledProcessError:
+                pass
+            if pending:time.sleep(2)
+        if pending:
+            details=', '.join(f'{host}{path}: {status}' for (host,path),status in pending.items())
+            raise AssertionError('Gateway startup readiness timed out: '+details)
         for row,_ in rows:
             assert_status(request(ca,row['host'],'/api/v1/ready/'),(200,),'gateway readiness')
             assert_status(request(ca,row['host'],'/login'),(200,),'shared frontend login page')
