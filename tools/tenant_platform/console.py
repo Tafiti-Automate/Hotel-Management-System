@@ -152,6 +152,11 @@ class Console:
         action='suspended' if row['state']=='active' else 'active'
         title='Suspend registry entry' if action=='suspended' else 'Approve activation'
         body+=f'<section><h2>Lifecycle decision</h2><p>Record actual isolation, migration and operational evidence. This changes the registry only, not the running gateway.</p><form class="stack" method="post" action="/business/{esc(row["slug"])}/state">{hidden("csrf",csrf)}{hidden("state",action)}{hidden("updated_at",row["updated_at"])}<label>Decision evidence<textarea required name="evidence" minlength="20" maxlength="1000" rows="4"></textarea></label><label class="check"><input type="checkbox" name="confirm" value="yes" required> I understand that a separate controlled routing release and deployment are required.</label><button class="{ "danger" if action=="suspended" else ""}">{title}</button></form></section>'
+        provisioning=db.execute('SELECT * FROM provisioning WHERE tenant_id=?',(row['id'],)).fetchone()
+        if provisioning:
+            body+='<section><h2>Infrastructure provisioning</h2><p>Status: '+esc(provisioning['status'])+' · Image: '+esc(provisioning['image'])+' · Project: '+esc(provisioning['project'])+'</p><p>Private worker checks are separate from public routing and client acceptance.</p></section>'
+        else:
+            body+='<section><h2>Infrastructure provisioning</h2><p>Not prepared. Use the provider provisioning command on the trusted Docker host.</p></section>'
         body+='<section><h2>Non-secret worker configuration</h2><p>Provision and inject independent database credentials, secrets and storage separately. Retail transaction gates are off by default.</p><pre>'+esc(env)+'</pre></section>'
         events=db.execute('SELECT * FROM event WHERE tenant_id=? ORDER BY id DESC LIMIT 50',(row['id'],)).fetchall()
         body+='<section><h2>Recent lifecycle history</h2>'+self.event_table(events)+'</section>'

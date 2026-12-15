@@ -39,6 +39,10 @@ def connect(path):
         state TEXT NOT NULL CHECK(state IN ('pending','active','suspended')),
         evidence TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS provisioning(
+        tenant_id TEXT PRIMARY KEY REFERENCES tenant(id), image TEXT NOT NULL,
+        project TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('prepared','verified')),
+        updated_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS event(
         id INTEGER PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenant(id),
         action TEXT NOT NULL, operator TEXT NOT NULL, evidence TEXT NOT NULL,

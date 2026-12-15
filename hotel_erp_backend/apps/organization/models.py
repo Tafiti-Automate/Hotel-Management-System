@@ -46,3 +46,17 @@ class Hotel(BaseModel):
 
     def __str__(self):
         return self.name
+
+
+class TenantInstallation(models.Model):
+    """Binding of a newly provisioned operational database to one tenant UUID."""
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    tenant_id = models.UUIDField(unique=True, editable=False)
+    hostname = models.CharField(max_length=253, editable=False)
+    profile = models.CharField(max_length=32, editable=False)
+    initial_company_id = models.UUIDField(editable=False)
+    initial_admin_username = models.CharField(max_length=150, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(id=1), name="tenant_installation_singleton")]
