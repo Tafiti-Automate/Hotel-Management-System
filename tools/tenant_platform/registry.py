@@ -73,6 +73,8 @@ def connect(path):
         action TEXT NOT NULL, operator TEXT NOT NULL, evidence TEXT NOT NULL,
         happened_at TEXT NOT NULL);
     """)
+    from billing import schema as billing_schema
+    billing_schema(db)
     # Upgrade older private registries without rewriting tenant identities.
     with db:
         db.execute("BEGIN IMMEDIATE")

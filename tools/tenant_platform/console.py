@@ -16,6 +16,7 @@ import time
 from urllib.parse import parse_qs,quote
 from wsgiref.simple_server import make_server
 from registry import connect, register, change_state, render, tenant_env, PROFILES, SLUG, PRESET_OPTIONS, selected_preset, configure_modules
+import billing_views
 
 COOKIE='axis_provider_session'
 STYLE=Path(__file__).with_name('console.css')
@@ -54,7 +55,7 @@ def load_operator(path):
 def page(title,body,signed=False,csrf=''):
     nav=''
     if signed:
-        nav=f'<nav><a href="/">Businesses</a><a href="/audit">Audit log</a><a href="/releases">Routing releases</a><form method="post" action="/logout">{hidden("csrf",csrf)}<button class="quiet">Sign out</button></form></nav>'
+        nav=f'<nav><a href="/">Businesses</a><a href="/billing">Subscriptions &amp; billing</a><a href="/audit">Audit log</a><a href="/releases">Routing releases</a><form method="post" action="/logout">{hidden("csrf",csrf)}<button class="quiet">Sign out</button></form></nav>'
     return f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{esc(title)} | Tafiti AXIS Provider</title><link rel="stylesheet" href="/style.css"></head><body><header><div><strong>TAFITI AXIS</strong><small>Platform administration · Provider only</small></div>{nav}</header><main>{body}</main><footer>Private provider control plane · No client operational data · Registry changes require a routing release and deployment.</footer></body></html>'
 
 def hidden(name,value):return f'<input type="hidden" name="{esc(name)}" value="{esc(value)}">'
@@ -163,6 +164,7 @@ class Console:
         else:
             body+='<section><h2>Infrastructure provisioning</h2><p>Not prepared. Use the provider provisioning command on the trusted Docker host.</p></section>'
         body+='<section><h2>Non-secret worker configuration</h2><p>Provision and inject independent database credentials, secrets and storage separately. Retail transaction gates are off by default.</p><pre>'+esc(env)+'</pre></section>'
+        body+=billing_views.business_billing(db,row,csrf)
         events=db.execute('SELECT * FROM event WHERE tenant_id=? ORDER BY id DESC LIMIT 50',(row['id'],)).fetchall()
         body+='<section><h2>Recent lifecycle history</h2>'+self.event_table(events)+'</section>'
         return page(row['name'],body,True,csrf)
@@ -219,6 +221,10 @@ class Console:
                 if method=='POST' and path=='/register':
                     register(db,form.get('slug',''),form.get('name',''),form.get('host',''),form.get('industry',''),form.get('database_ref',''),self.operator)
                     return self.redirect(start,'/business/'+form['slug'])
+                if method=='GET' and path=='/billing':return self.response(start,'200 OK',billing_views.billing_page(db,csrf))
+                if method=='POST' and path=='/billing/plan':
+                    billing_views.mutate(db,path,form,self.operator)
+                    return self.redirect(start,'/billing')
                 if method=='GET' and path=='/audit':
                     rows=db.execute('SELECT * FROM event ORDER BY id DESC LIMIT 200').fetchall()
                     return self.response(start,'200 OK',page('Audit log','<h1>Provider audit log</h1><p>Latest 200 registry lifecycle events, UTC.</p><section>'+self.event_table(rows)+'</section>',True,csrf))
@@ -227,12 +233,15 @@ class Console:
                     if form.get('confirm')!='yes':raise ValueError('Confirmation required.')
                     target=self.releases/('release-'+secrets.token_hex(16));render(db,target)
                     return self.redirect(start,'/releases')
-                match=re.fullmatch(r'/business/([a-z0-9][a-z0-9-]{0,47})(/state|/modules)?',path)
+                match=re.fullmatch(r'/business/([a-z0-9][a-z0-9-]{0,47})(/state|/modules|/subscription|/payment)?',path)
                 if match:
                     slug=match.group(1)
                     row=db.execute('SELECT * FROM tenant WHERE slug=?',(slug,)).fetchone()
                     if row is None:return self.response(start,'404 Not Found',page('Not found','<h1>Workspace not found</h1>',True,csrf))
                     if method=='GET' and not match.group(2):return self.response(start,'200 OK',self.detail(db,row,csrf))
+                    if method=='POST' and match.group(2) in ('/subscription','/payment'):
+                        billing_views.mutate(db,match.group(2),form,self.operator,tenant=row)
+                        return self.redirect(start,'/business/'+slug)
                     if method=='POST' and match.group(2)=='/modules':
                         configure_modules(db,slug,form.get('preset',''),self.operator,form.get('updated_at',''))
                         return self.redirect(start,'/business/'+slug)

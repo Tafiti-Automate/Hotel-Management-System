@@ -76,3 +76,22 @@ class ConsoleTests(unittest.TestCase):
         self.assertEqual(self.call('/login','POST',{'username':'provider-admin','password':'a unique test password 123'})[0],429)
         self.assertNotIn('a unique test password 123',(self.root/'operator.json').read_text())
         with self.assertRaises(FileExistsError):init_operator(self.root/'operator.json','new-admin','another unique password')
+
+    def test_billing_console_and_business_scope(self):
+        from billing import today
+        csrf=self.login()
+        self.assertEqual(self.register(csrf)[0],303)
+        plan=dict(csrf=csrf,code='retail-v1',tier='Professional',preset='retail_full',monthly='100000',annual='1000000',branches='2',users='20')
+        self.assertEqual(self.call('/billing/plan','POST',dict(plan,csrf='invalid'))[0],403)
+        self.assertEqual(self.call('/billing/plan','POST',plan)[0],303)
+        self.assertEqual(self.call('/billing/plan','POST',plan)[0],409)
+        self.assertIn('retail-v1',self.call('/billing')[2])
+        term=dict(csrf=csrf,code='retail-v1',cycle='monthly',start=str(today()),trial_days='14',grace_days='7',evidence='Verified synthetic contract')
+        self.assertEqual(self.call('/business/shop-a/subscription','POST',term)[0],303)
+        with closing(connect(self.app.registry)) as db:invoice=db.execute('SELECT id FROM subscription_invoice').fetchone()[0]
+        pay=dict(csrf=csrf,invoice=invoice,amount='50000',reference='synthetic-123',received=str(today()),evidence='Verified synthetic transfer')
+        self.assertEqual(self.call('/business/shop-a/payment','POST',pay)[0],303)
+        self.assertEqual(self.call('/business/shop-a/payment','POST',pay)[0],303)
+        self.assertEqual(self.call('/register','POST',dict(csrf=csrf,name='Other retail',slug='shop-b',host='shop-b.example.test',industry='supermarket',database_ref='pg-shop-b'))[0],303)
+        self.assertEqual(self.call('/business/shop-b/payment','POST',dict(pay,reference='synthetic-456'))[0],400)
+        self.assertIn('UGX 50,000',self.call('/business/shop-a')[2])
