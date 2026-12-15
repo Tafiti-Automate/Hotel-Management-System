@@ -9,7 +9,7 @@ from rest_framework.exceptions import ValidationError, PermissionDenied
 from rest_framework.response import Response
 from apps.departments.models import Branch
 from apps.audit_logs.services import record_audit
-from apps.hospitality.models import POSCashReceipt, POSElectronicReceipt, ReservationDeposit
+from apps.hospitality.models import POSCashReceipt, POSElectronicReceipt, ReservationDeposit, POSCashReversal, POSItemReturn, FolioSettlement, CustomerCreditReceipt
 from .financial_reports import FinancialBase, DateInput, checked
 from .ledger_service import posted_statements
 from .ledger_models import LedgerLine, LedgerAccount, LedgerJournal, ReportingDepartment, LedgerDepartmentAttribution, DepartmentSourceMapping
@@ -74,6 +74,18 @@ class DailyTrialBalance(FinancialBase):
             receipts[(r.journal.status,"cash")]+=r.cash_amount
             receipts[(r.journal.status,r.evidence.channel)]+=r.gross-r.cash_amount
         deposits=ReservationDeposit.objects.filter(session__branch_id=branch,journal__branch_id=branch,business_date__range=(start,end)).values("journal__status").annotate(amount=Sum("amount"))
+
+        # Registered source evidence remains distinct from GL cash and from deposits applied noncash.
+        payments=defaultdict(lambda:ZERO)
+        for f in FolioSettlement.objects.filter(branch_id=branch,folio__branch_id=branch,journal__branch_id=branch,journal__business_date__range=(start,end)).select_related("journal"):
+            payments[(f.journal.status,"Guest folio deposit application" if f.deposit_id else "Guest folio bank receipt")]+=f.amount
+        for f in CustomerCreditReceipt.objects.filter(branch_id=branch,journal__branch_id=branch,journal__business_date__range=(start,end)).select_related("journal"):
+            payments[(f.journal.status,"Customer credit bank receipt")]+=f.amount
+        refunds=defaultdict(lambda:ZERO)
+        for f in POSCashReversal.objects.filter(status="paid",receipt__pos_check__branch_id=branch,journal__branch_id=branch,journal__business_date__range=(start,end)).select_related("journal"):
+            refunds[(f.journal.status,"Full cash refund")]+=f.amount
+        for f in POSItemReturn.objects.filter(status="paid",snapshot__receipt__pos_check__branch_id=branch,journal__branch_id=branch,journal__business_date__range=(start,end)).select_related("journal","snapshot"):
+            refunds[(f.journal.status,"Item cash refund")]+=f.snapshot.gross
         summary=[{"label":"Posted net revenue (credit less debit)","amount":money(revenue)},
                  {"label":"Posted net cash-equivalent inflows by journal","amount":money(inflow)},
                  {"label":"Posted net cash-equivalent outflows by journal","amount":money(outflow)},
@@ -83,6 +95,8 @@ class DailyTrialBalance(FinancialBase):
         return output({"trial_balance":rows,"totals":[totals(rows)],"daily_summary":summary,
                        "tax_accounts":[{"code":a.code,"name":a.name} for a in chart.filter(kind="liability")],
                        "pos_collections":[{"posting":s,"channel":c,"amount":money(v)} for (s,c),v in sorted(receipts.items()) if v],
+                       "other_payment_evidence":[{"posting":s,"source":c,"amount":money(v)} for (s,c),v in sorted(payments.items())],
+                       "refund_evidence":[{"posting":s,"source":c,"amount":money(v)} for (s,c),v in sorted(refunds.items())],
                        "deposit_receipts":[{"posting":r["journal__status"],"amount":money(r["amount"])} for r in deposits],
                        "notices":[{"label":"Posted GL only for trial balance. Cash inflows/outflows are net per journal; internal transfers net to zero. POS registered gross collections before refunds and deposit receipts are separate source evidence, not additive to GL cash. Electronic clearing is not bank cash. Tax account selection is a report filter, not tax certification."}]})
 
@@ -106,9 +120,14 @@ class DepartmentJournal(FinancialBase):
             if l.account.kind=="liability":g["liability_credit"]+=l.credit;g["liability_debit"]+=l.debit
             rows.append(dict(id=str(l.pk),department_code=code,department=name,business_date=l.journal.business_date,
                              journal=l.journal.source_key,account=l.account.code,account_name=l.account.name,
-                             kind=l.account.kind,debit=money(l.debit),credit=money(l.credit),attribution=("automatic" if tag.evidence.startswith("Approved source mapping ") else "reviewed") if tag else "unallocated"))
+                             kind=l.account.kind,debit=money(l.debit),credit=money(l.credit),attribution=("inherited" if tag.evidence.startswith("Inherited original journal ") else "automatic" if tag.evidence.startswith("Approved source mapping ") else "reviewed") if tag else "unallocated"))
         from apps.inventory.models import StoreLocation
-        return output({"department_mappings":[{"id":str(m.pk),"scope":m.scope_key,"department":m.department.code,"effective_date":m.effective_date,"status":m.status,"evidence":m.evidence,"review_note":m.review_note} for m in DepartmentSourceMapping.objects.filter(branch_id=branch).select_related("department").order_by("-created_at")],
+        gl=qs.aggregate(debit=Sum("debit"),credit=Sum("credit"))
+        gd=sum((g["debit"] for g in grouped.values()),ZERO);gc=sum((g["credit"] for g in grouped.values()),ZERO)
+        ud=sum((g["debit"] for (code,name),g in grouped.items() if code=="UNALLOCATED"),ZERO)
+        uc=sum((g["credit"] for (code,name),g in grouped.items() if code=="UNALLOCATED"),ZERO)
+        return output({"department_reconciliation":[{"gl_debit":money(gl["debit"] or ZERO),"gl_credit":money(gl["credit"] or ZERO),"department_debit":money(gd),"department_credit":money(gc),"debit_difference":money(gd-(gl["debit"] or ZERO)),"credit_difference":money(gc-(gl["credit"] or ZERO)),"unallocated_debit":money(ud),"unallocated_credit":money(uc)}],
+                       "department_mappings":[{"id":str(m.pk),"scope":m.scope_key,"department":m.department.code,"effective_date":m.effective_date,"status":m.status,"evidence":m.evidence,"review_note":m.review_note} for m in DepartmentSourceMapping.objects.filter(branch_id=branch).select_related("department").order_by("-created_at")],
                        "mapping_outlets":[{"id":str(o.pk),"name":o.name} for o in StoreLocation.objects.filter(branch_id=branch,is_active=True,is_virtual_transit=False).order_by("name")],
                        "department_journal":rows,"department_totals":[dict(department_code=c,department=n,**{k:money(v) for k,v in g.items()}) for (c,n),g in sorted(grouped.items())],
                        "departments":[{"id":str(d.pk),"code":d.code,"name":d.name} for d in ReportingDepartment.objects.filter(branch_id=branch)],
