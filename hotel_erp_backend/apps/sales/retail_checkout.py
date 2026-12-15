@@ -77,6 +77,9 @@ def quote(store,lines,lock=False):
         if not o.weighted and q!=q.to_integral_value():raise ValidationError('Pack quantities must be whole numbers.')
         base=q*o.conversion_factor
         if base!=base.quantize(QTY) or base>=Decimal('10000000000'):raise ValidationError('Quantity exceeds stock precision.')
+        # Normalize exponent as well as value; Decimal equality ignores scale,
+        # but StockLedger.full_clean enforces a maximum of four decimal places.
+        base=base.quantize(QTY)
         unit=p.wholesale_price if p.wholesale_price is not None and p.wholesale_minimum is not None and q>=p.wholesale_minimum else p.retail_price
         if unit<=0 or (p.tax_category=='standard')!=(p.tax_rate>0) or not ZERO<=p.tax_rate<=100:raise ValidationError('Invalid effective price or tax classification.')
         gross=money(unit*q);tax=money(gross*p.tax_rate/(100+p.tax_rate))
