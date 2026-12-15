@@ -89,6 +89,7 @@ export default function Login() {
               <div className="hotel-auth-options"><label><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)} disabled={busy}/> Remember me</label><button type="button" onClick={()=>switchMode('request')} disabled={busy}>Forgot password?</button></div>
               <button className="hotel-auth-submit" type="submit" disabled={busy||mode!=='login'}>{busy&&mode==='login'?'Signing in…':'LOGIN'}</button>
             </form>
+            {mode==='login'&&<div className="axis-public-demo-entry"><a href="/retail-demo">Explore supermarket demo <span aria-hidden="true">→</span></a><small>No account needed · fictional cashier training</small></div>}
             {businessEnabled&&mode==='login'&&<form className="axis-business-entry" onSubmit={openBusiness}>
               <h2>Access another business</h2><p>Enter your business code before signing in to its workspace.</p>
               <label htmlFor={businessId}>Business code</label><input id={businessId} value={businessCode} onChange={e=>setBusinessCode(e.target.value)} placeholder="e.g. retail-demo" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={48} required disabled={businessBusy}/>
