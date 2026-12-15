@@ -202,6 +202,7 @@ REST_FRAMEWORK = {
 # Disabled by default; per-outlet, explicitly approved cash pilot JSON.
 POS_CASH_SETTLEMENT_CONFIG = os.environ.get("POS_CASH_SETTLEMENT_CONFIG", "")
 AXIS_RETAIL_CASH_PILOT = os.environ.get("AXIS_RETAIL_CASH_PILOT", "") == "1"
+AXIS_RETAIL_FEFO_PILOT = os.environ.get("AXIS_RETAIL_FEFO_PILOT", "") == "1"
 AXIS_RETAIL_REFUND_PILOT = os.environ.get("AXIS_RETAIL_REFUND_PILOT", "") == "1"
 AXIS_RETAIL_STOCK_RECOVERY = os.environ.get("AXIS_RETAIL_STOCK_RECOVERY", "") == "1"
 AXIS_RETAIL_CASH_PAYMENT_METHOD = os.environ.get("AXIS_RETAIL_CASH_PAYMENT_METHOD", "")

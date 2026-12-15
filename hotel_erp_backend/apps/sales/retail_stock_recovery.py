@@ -83,6 +83,7 @@ class InspectionDecision(APIView):
 
 def source(row):
     refund=row.refund;sale=refund.sale;line=original_line(sale,refund.offer_id)
+    if any(m.get('lots') for m in sale.movements if m['item']==line['item']):raise ValidationError('Lot-tracked goods require an original-lot recovery workflow; no anonymous restoration.')
     if refund.status!='paid' or refund.disposition!='received' or not refund.journal_id or refund.journal.status!='posted':
         raise ValidationError('Post original refund before inventory recovery.')
     checked(validate_refund,refund.journal)

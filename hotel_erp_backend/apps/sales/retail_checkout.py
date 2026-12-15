@@ -16,7 +16,7 @@ from rest_framework.views import APIView
 from apps.departments.models import Branch
 from apps.inventory.models import RetailOffer,RetailPrice,InventoryBalance,StockLedger
 from apps.inventory.retail_catalogue import context,store_for,output
-from apps.inventory.sale_batches import lock_ordinary_sale_batches,consume_ordinary_sale_batches
+from apps.inventory.retail_fefo import allocate,lot_evidence,consume
 from apps.finance.ledger_models import LedgerAccount,LedgerJournal,LedgerLine
 from apps.finance.ledger_service import _period,_validate
 from apps.finance.operational_mapping import approved_accounts
@@ -56,6 +56,7 @@ class SettleInput(BasketInput):
     fingerprint=serializers.RegexField(r'^[0-9a-f]{64}$')
     tendered=serializers.DecimalField(max_digits=15,decimal_places=2,min_value=CENT)
     confirmed=serializers.BooleanField()
+    lots_confirmed=serializers.BooleanField(required=False,default=False)
 
 def canonical(lines):
     merged=defaultdict(lambda:ZERO)
@@ -96,14 +97,12 @@ def quote(store,lines,lock=False):
         b=balances.get(item_id)
         if not b or q>b.available_quantity:raise ValidationError('Insufficient combined available stock.')
         if b.weighted_average_cost<=0:raise ValidationError('Verified inventory cost required for retail cash pilot.')
-    # All tracked stock is explicitly blocked; FEFO needs a separate lot reservation design.
-    batches=checked(lock_ordinary_sale_batches,store.pk,demand,balances) if lock else None
-    if not lock:
-        from apps.inventory.models import InventoryBatch
-        from apps.inventory.sale_batches import tracked_batch_filter
-        if any(o.item.batch_tracking or o.item.expiry_tracking for o in offers.values()) or InventoryBatch.objects.filter(store=store,item_id__in=demand,remaining_quantity__gt=0).filter(tracked_batch_filter()).exists():
-            raise ValidationError('Tracked goods require the FEFO checkout workflow.')
-    return dict(lines=rows,gross=str(gross),net=str(gross-tax),tax=str(tax),fingerprint=digest([str(store.pk),str(day),rows])),demand,balances,batches
+    batches=checked(allocate,store.pk,demand,balances,lock=lock,day=day)
+    lots=[row for key,(tracked,pieces) in sorted(batches.items(),key=lambda x:str(x[0])) if tracked for row in lot_evidence(key,pieces)]
+    # Preserve the old fingerprint for ordinary sales and pending requests.
+    basis=[str(store.pk),str(day),rows]
+    if lots:basis.append(lots)
+    return dict(lines=rows,gross=str(gross),net=str(gross-tax),tax=str(tax),lots=lots,fingerprint=digest(basis)),demand,balances,batches
 
 def till_payload(t):
     total=t.receipts.aggregate(total=Sum('gross'))['total'] or ZERO
@@ -116,7 +115,7 @@ def till_payload(t):
 def receipt(r):
     return dict(id=str(r.pk),request_key=str(r.request_key),receipt_number=r.receipt_number,business_date=r.business_date,
         gross=str(r.gross),net=str(r.net),tax=str(r.tax),tendered=str(r.tendered),change=str(r.change),lines=r.lines,
-        journal_status=r.journal.status,notice='Internal retail cash receipt; not an EFRIS fiscal invoice.')
+        lots=[lot for move in r.movements for lot in move.get('lots',[])],journal_status=r.journal.status,notice='Internal retail cash receipt; not an EFRIS fiscal invoice.')
 
 class RetailBasketQuote(APIView):
     permission_classes=[IsAuthenticated]
@@ -187,7 +186,9 @@ class RetailCashCheckout(APIView):
         store=store_for(stores,str(v['store']))
         till=RetailTill.objects.select_for_update().filter(pk=v['till'],store=store,cashier=emp).first()
         if not till:raise NotFound('Retail till not found.')
-        req=digest([str(store.pk),canonical(v['lines']),v['fingerprint'],format(v['tendered'],'.2f')])
+        request_basis=[str(store.pk),canonical(v['lines']),v['fingerprint'],format(v['tendered'],'.2f')]
+        if v['lots_confirmed']:request_basis.append(True)
+        req=digest(request_basis)
         previous=RetailCashSale.objects.filter(till=till,request_key=v['request_key']).first()
         if previous:
             if previous.request_digest!=req:raise ValidationError('Request key already used with different sale details.')
@@ -199,7 +200,8 @@ class RetailCashCheckout(APIView):
         if not LedgerJournal.objects.filter(branch_id=emp.branch_id,status='posted',is_opening=True,business_date__lt=day).exists():
             raise ValidationError('Verified opening ledger required.')
         result,demand,balances,batches=quote(store,v['lines'],lock=True)
-        if result['fingerprint']!=v['fingerprint']:raise ValidationError('Basket price changed; review a fresh quote.')
+        if result['fingerprint']!=v['fingerprint']:raise ValidationError('Basket price or allocated lots changed; review a fresh quote.')
+        if result['lots'] and not v['lots_confirmed']:raise ValidationError('Confirm physical batch and expiry match the displayed allocation before payment.')
         gross,net,tax=(Decimal(result[k]) for k in ('gross','net','tax'))
         if v['tendered']<gross:raise ValidationError('Insufficient cash tendered.')
         codes=checked(approved_accounts,emp.branch_id,'pos_cash',store.pk)
@@ -220,12 +222,15 @@ class RetailCashCheckout(APIView):
         movements=[]
         for item_id,q in sorted(demand.items(),key=lambda x:str(x[0])):
             b=balances[item_id];cost=b.weighted_average_cost
-            consume_ordinary_sale_batches(batches[item_id],q)
+            is_tracked,pieces=batches[item_id]
+            checked(consume,pieces)
             b.quantity_in_stock-=q;b.save(update_fields=['quantity_in_stock','updated_at'])
             move=StockLedger.objects.create(item_id=item_id,store=store,business_date=day,quantity_out=q,reference_type=LedgerReferenceType.SALE,
                 reference_id=key,unit_cost_snapshot=cost,total_cost_snapshot=costs[item_id],wac_before=cost,wac_after=cost,
                 note=number,created_by=request.user)
-            movements.append(dict(id=str(move.pk),item=str(item_id),quantity=str(q),cost=str(costs[item_id])))
+            evidence=dict(id=str(move.pk),item=str(item_id),quantity=str(q),cost=str(costs[item_id]))
+            if is_tracked:evidence['lots']=lot_evidence(item_id,pieces)
+            movements.append(evidence)
         r=RetailCashSale.objects.create(id=key,till=till,request_key=v['request_key'],request_digest=req,fingerprint=result['fingerprint'],
             receipt_number=number,business_date=day,gross=gross,net=net,tax=tax,cogs=cogs,tendered=v['tendered'],change=v['tendered']-gross,
             lines=result['lines'],movements=movements,account_codes=codes,journal=journal,cashflow=flow)
@@ -266,6 +271,16 @@ def validate_post(journal):
             raise DjangoValidationError('Retail journal differs from immutable receipt.')
         moves=list(StockLedger.objects.filter(reference_id=r.pk,reference_type=LedgerReferenceType.SALE,store_id=r.till.store_id))
         actual_moves={(str(m.pk),str(m.item_id),m.quantity_out,m.total_cost_snapshot) for m in moves}
+        for m in r.movements:
+            if 'lots' in m:
+                lots=m['lots']
+                if not lots or len({x['batch_id'] for x in lots})!=len(lots) or sum((Decimal(x['quantity']) for x in lots),ZERO)!=Decimal(m['quantity']):
+                    raise DjangoValidationError('Retail lot allocation does not reconcile.')
+                from datetime import date
+                from apps.inventory.models import InventoryBatch
+                for lot in lots:
+                    if lot['item']!=m['item'] or not lot['batch_number'] or Decimal(lot['quantity'])<=0 or (lot['expiry_date'] and date.fromisoformat(lot['expiry_date'])<=r.business_date) or not InventoryBatch.objects.filter(pk=lot['batch_id'],item_id=m['item'],store_id=r.till.store_id).exists():
+                        raise DjangoValidationError('Invalid historical retail lot evidence.')
         if actual_moves!={(m['id'],m['item'],Decimal(m['quantity']),Decimal(m['cost'])) for m in r.movements} or money(sum((m.total_cost_snapshot for m in moves),ZERO))!=r.cogs:
             raise DjangoValidationError('Retail stock evidence does not reconcile.')
     except (KeyError,TypeError,ArithmeticError) as exc:

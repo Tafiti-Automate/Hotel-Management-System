@@ -122,3 +122,38 @@ def test_retail_cash_pilot_price_stock_idempotency_and_posting(operational_conte
                 close=cashier.post(root+'tills/'+str(r.till_id)+'/close/',{'closing_count':'50'},format='json')
                 assert close.status_code==200 and D(close.data['variance'])==0
                 assert D(close.data['registered_cash_refunds'])==D('212.40')
+
+@pytest.mark.django_db
+def test_fefo_allocation_expiry_and_reservations(operational_context):
+    from apps.inventory.models import InventoryBatch
+    from apps.inventory.retail_fefo import allocate,consume,lot_evidence
+    from django.core.exceptions import ValidationError
+    from django.db import transaction
+    c=operational_context
+    store=c['outlet_a'];day=timezone.localdate()
+    item=Item.objects.create(category=Category.objects.create(name='FEFO Products'),name='Milk',sku='FEFO-MILK',unit='piece',business_type='resale_revenue',reorder_level=0,batch_tracking=True,expiry_tracking=True)
+    b=InventoryBalance.objects.create(item=item,store=store,quantity_in_stock=11,weighted_average_cost=100)
+    def batch(name,expiry,q):
+        return InventoryBatch.objects.create(item=item,store=store,batch_number=name,expiry_date=expiry,quantity=q,remaining_quantity=q,unit_cost=100)
+    expired=batch('expired',day-timedelta(days=1),2)
+    today=batch('today',day,1)
+    later=batch('later',day+timedelta(days=8),5)
+    first=batch('first',day+timedelta(days=2),3)
+    with override_settings(AXIS_RETAIL_FEFO_PILOT=False),pytest.raises(ValidationError):
+        allocate(store.pk,{item.pk:D('1')},{item.pk:b},day=day)
+    with override_settings(AXIS_RETAIL_FEFO_PILOT=True):
+        with pytest.raises(ValidationError):
+            allocate(store.pk,{item.pk:D('9')},{item.pk:b},day=day)
+        b.quantity_reserved=D('1')
+        with pytest.raises(ValidationError):
+            allocate(store.pk,{item.pk:D('1')},{item.pk:b},day=day)
+        b.quantity_reserved=D('0')
+        with transaction.atomic():
+            plan=allocate(store.pk,{item.pk:D('4')},{item.pk:b},lock=True,day=day)
+            tracked,pieces=plan[item.pk]
+            assert tracked
+            assert [p['batch_number'] for p in lot_evidence(item.pk,pieces)]==['first','later']
+            assert [q for _,q in pieces]==[D('3'),D('1')]
+            consume(pieces)
+        first.refresh_from_db();later.refresh_from_db();expired.refresh_from_db();today.refresh_from_db()
+        assert first.remaining_quantity==0 and later.remaining_quantity==4 and expired.remaining_quantity==2 and today.remaining_quantity==1

@@ -93,21 +93,15 @@ def catalogue_rows(offers,store,manager):
     today=timezone.localdate()
     ids={o.item_id for o in offers}
     balances={b.item_id:b for b in InventoryBalance.objects.filter(store=store,item_id__in=ids)}
-    batch_rows=InventoryBatch.objects.filter(store=store,item_id__in=ids,remaining_quantity__gt=0)
-    tracked=set(batch_rows.filter(Q(expiry_date__isnull=False)|~Q(batch_number='')).values_list('item_id',flat=True))
-    valid={r['item_id']:r['total'] for r in batch_rows.filter(Q(expiry_date__gte=today)|Q(expiry_date__isnull=True)).values('item_id').annotate(total=Sum('remaining_quantity'))}
+    from .retail_fefo import batch_groups,available_for,tracked,enabled
+    groups=batch_groups(store.pk,ids)
     prices={p.offer_id:p for p in RetailPrice.objects.filter(pk__in=[o.current_price_id for o in offers if o.current_price_id])}
     rows=[]
     for o in offers:
         b=balances.get(o.item_id)
-        available=b.available_quantity if b else ZERO
-        needs_fefo=o.item.batch_tracking or o.item.expiry_tracking or o.item_id in tracked
-        if needs_fefo:
-            # Conservative estimate; no expiry-aware stock may be sold yet.
-            batch_available=valid.get(o.item_id,ZERO)
-            if o.item.expiry_tracking:
-                batch_available=batch_rows.filter(item_id=o.item_id,expiry_date__gte=today).aggregate(total=Sum('remaining_quantity'))['total'] or ZERO
-            available=min(available,max(ZERO,batch_available-(b.quantity_reserved+b.quantity_quarantined if b else ZERO)))
+        batches=groups[o.item_id]
+        needs_fefo=tracked(o.item,batches)
+        available=available_for(o.item,b,batches,today)
         try:factor=o.item.conversion_factor_for_unit(o.unit)
         except DjangoValidationError:factor=None
         conversion_ok=factor==o.conversion_factor and o.item.base_unit_id is not None
@@ -115,7 +109,7 @@ def catalogue_rows(offers,store,manager):
         row=dict(id=str(o.pk),item_id=str(o.item_id),sku=o.item.sku,name=o.item.name,brand=o.item.brand,
                  unit=str(o.unit),factor=str(o.conversion_factor),weighted=o.weighted,barcodes=[x.code for x in o.barcodes.all()],
                  stock_base=str(available),available_packs=str((available/o.conversion_factor).quantize(Decimal('.0001'),rounding='ROUND_DOWN')),
-                 active=o.is_active,conversion_ok=conversion_ok,requires_fefo=needs_fefo,price=price_data(p,manager),
+                 active=o.is_active,conversion_ok=conversion_ok,requires_fefo=needs_fefo,fefo_enabled=enabled(),price=price_data(p,manager),
                  checkout_enabled=False)
         if manager:
             cost=b.weighted_average_cost*o.conversion_factor if b and b.quantity_in_stock>0 else None
