@@ -32,12 +32,13 @@ def gate():
 def scope(request,review=False):
     emp,stores,_=context(request)
     manager=request.user.groups.filter(name='General Manager').exists()
+    inspector=request.user.groups.filter(name='Cost Controller').exists()
     if review:
         if not manager:raise PermissionDenied('Independent General Manager required.')
-    elif not manager:
+    elif not manager and not inspector:
         emp,stores=cashier(request)
     sales=RetailCashSale.objects.filter(till__store__in=stores,till__store__branch_id=emp.branch_id)
-    if not manager:sales=sales.filter(till__cashier=emp)
+    if not manager and not inspector:sales=sales.filter(till__cashier=emp)
     return emp,sales,manager
 
 
@@ -77,9 +78,11 @@ def current_till(sale):
 
 def row_data(r):
     line=original_line(r.sale,r.offer_id)
-    return dict(id=str(r.pk),receipt=r.sale.receipt_number,sale=str(r.sale_id),name=line['name'],quantity=str(r.quantity),gross=str(r.gross),
+    from .retail_stock_recovery import data as inspection_data
+    inspection=getattr(r,'inspection',None)
+    return dict(inspection=inspection_data(inspection) if inspection else None,id=str(r.pk),receipt=r.sale.receipt_number,sale=str(r.sale_id),name=line['name'],quantity=str(r.quantity),gross=str(r.gross),
         tax=str(r.tax),net=str(r.gross-r.tax),status=r.status,disposition=r.disposition,reason=r.reason,review_note=r.review_note,
-        payout_note=r.payout_note,journal_status=r.journal.status if r.journal_id else '',stock_restored=False)
+        payout_note=r.payout_note,journal_status=r.journal.status if r.journal_id else '',stock_restored=bool(inspection and inspection.status=='restored'))
 
 
 class RetailReturns(APIView):
@@ -94,7 +97,7 @@ class RetailReturns(APIView):
         if sale:
             used={str(x['offer_id']):x['qty'] for x in sale.returns.filter(status__in=('pending','approved','paid')).values('offer_id').annotate(qty=Sum('quantity'))}
             lines=[dict(x,remaining=str(max(ZERO,Decimal(x['quantity'])-used.get(x['offer'],ZERO)))) for x in sale.lines]
-        return output({'enabled':enabled(),'sale':str(sale.pk) if sale else None,'lines':lines,'results':[row_data(r) for r in qs[:100]],'truncated':qs.count()>100})
+        return output({'enabled':enabled(),'inspection_enabled':bool(getattr(settings,'AXIS_RETAIL_STOCK_RECOVERY',False)),'sale':str(sale.pk) if sale else None,'lines':lines,'results':[row_data(r) for r in qs[:100]],'truncated':qs.count()>100})
 
     @transaction.atomic
     def post(self,request):
@@ -104,7 +107,7 @@ class RetailReturns(APIView):
             offer=serializers.UUIDField()
             request_key=serializers.UUIDField()
             quantity=serializers.DecimalField(max_digits=10,decimal_places=4,min_value=QTY)
-            disposition=serializers.ChoiceField(choices=('damaged','not_recovered'))
+            disposition=serializers.ChoiceField(choices=('damaged','not_recovered','received'))
             reason=serializers.CharField(min_length=12,max_length=500)
         s=Input(data=request.data);s.is_valid(raise_exception=True);v=s.validated_data
         Branch.objects.select_for_update().get(pk=emp.branch_id)
@@ -114,6 +117,7 @@ class RetailReturns(APIView):
         if prior:
             if prior.offer_id==v['offer'] and prior.quantity==v['quantity'] and prior.disposition==v['disposition'] and prior.reason==v['reason'] and prior.requested_by_id==request.user.pk:return output(row_data(prior))
             raise ValidationError('Return request key conflicts with original request.')
+        if v['disposition']=='received' and not getattr(settings,'AXIS_RETAIL_STOCK_RECOVERY',False):raise ValidationError('Goods-received inspection pilot disabled.')
         current_till(sale)
         if sale.returns.filter(offer_id=v['offer'],status__in=('pending','approved')).exists():
             raise ValidationError('Resolve the existing return for this line first.')

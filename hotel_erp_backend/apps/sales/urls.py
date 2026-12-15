@@ -3,6 +3,7 @@ from rest_framework.routers import DefaultRouter
 from .retail_checkout import RetailBasketQuote,RetailTills,RetailTillClose,RetailCashCheckout,RetailReceiptLookup,RetailReceiptHistory
 
 from .retail_returns import RetailReturns,RetailReturnDecision,RetailReturnPayout
+from .retail_stock_recovery import Inspection,InspectionDecision,Restore
 from apps.sales.views import SaleItemViewSet, SaleViewSet
 
 
@@ -11,6 +12,9 @@ router.register("sales", SaleViewSet, basename="sale")
 router.register("sale-items", SaleItemViewSet, basename="sale-item")
 
 urlpatterns = [
+    path('retail-returns/<uuid:return_id>/inspection/',Inspection.as_view()),
+    path('retail-returns/<uuid:return_id>/inspection-decision/',InspectionDecision.as_view()),
+    path('retail-returns/<uuid:return_id>/restore/',Restore.as_view()),
     path('retail-returns/',RetailReturns.as_view()),
     path('retail-returns/<uuid:return_id>/decision/',RetailReturnDecision.as_view()),
     path('retail-returns/<uuid:return_id>/payout/',RetailReturnPayout.as_view()),

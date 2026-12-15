@@ -82,6 +82,7 @@ class LedgerReferenceType(models.TextChoices):
     STOCK_ISSUE = "stock_issue", "Stock Issue"
     STOCK_TRANSFER = "stock_transfer", "Stock Transfer"
     SALE = "sale", "Sale"
+    RETAIL_RETURN = "retail_return", "Retail Return Recovery"
     RETURN_TO_VENDOR = "return_to_vendor", "Return to Vendor"
     STORE_RETURN = "store_return", "Store Return"
     STOCK_COUNT = "stock_count", "Stock Count"

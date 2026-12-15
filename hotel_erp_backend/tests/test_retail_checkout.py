@@ -95,6 +95,30 @@ def test_retail_cash_pilot_price_stock_idempotency_and_posting(operational_conte
             b.refresh_from_db()
             assert b.quantity_in_stock==2 and b.quantity_reserved==1
             assert StockLedger.objects.filter(reference_id=r.pk).count()==1
-            close=cashier.post(root+'tills/'+str(r.till_id)+'/close/',{'closing_count':'156.20'},format='json')
-            assert close.status_code==200 and D(close.data['variance'])==0
-            assert D(close.data['registered_cash_refunds'])==D('106.20')
+            with override_settings(AXIS_RETAIL_STOCK_RECOVERY=True):
+                second=cashier.post(returns,dict(payload,request_key=str(uuid.uuid4()),disposition='received'),format='json')
+                assert second.status_code==201,second.data
+                target=returns+second.data['id']+'/'
+                assert gm.post(target+'decision/',approval,format='json').status_code==200
+                assert cashier.post(target+'payout/',pay,format='json').status_code==201
+                recovered=RetailCashReturn.objects.get(pk=second.data['id'])
+                approve_journal(actor=review.user,branch_id=c['a'].pk,journal_id=recovered.journal_id)
+                post_journal(actor=finance.user,branch_id=c['a'].pk,journal_id=recovered.journal_id)
+                check={'condition':'resellable','evidence':'Sealed inspected ordinary goods'}
+                assert cashier.post(target+'inspection/',check,format='json').status_code==403
+                assert cc.post(target+'inspection/',check,format='json').status_code==201
+                assert cc.post(target+'restore/',{},format='json').status_code==400
+                assert gm.post(target+'inspection-decision/',{'decision':'approved','note':'Verified physical condition'},format='json').status_code==200
+                assert cc.post(target+'restore/',{},format='json').status_code==201
+                assert cc.post(target+'restore/',{},format='json').status_code==200
+                recovered.refresh_from_db()
+                inspection=recovered.inspection
+                assert inspection.recovered_cost==D('100')
+                assert inspection.movement.quantity_in==D('1')
+                approve_journal(actor=review.user,branch_id=c['a'].pk,journal_id=inspection.journal_id)
+                post_journal(actor=finance.user,branch_id=c['a'].pk,journal_id=inspection.journal_id)
+                b.refresh_from_db()
+                assert b.quantity_in_stock==3 and b.quantity_reserved==1
+                close=cashier.post(root+'tills/'+str(r.till_id)+'/close/',{'closing_count':'50'},format='json')
+                assert close.status_code==200 and D(close.data['variance'])==0
+                assert D(close.data['registered_cash_refunds'])==D('212.40')
