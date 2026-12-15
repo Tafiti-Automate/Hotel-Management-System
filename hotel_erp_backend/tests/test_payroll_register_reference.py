@@ -63,6 +63,7 @@ def payroll_fixture(name="Example Worker"):
             "employee_name": name, "employee_code": "HR-009",
             "department_name": "Housekeeping", "employment_status": "Active",
             "tin_number": "0012345678",
+            "nssf_number": "000123456", "nin_number": "SYNTHETIC-NIN",
         },
         **{k: Decimal(v) for k, v in amounts.items()},
     )
@@ -77,7 +78,7 @@ def payroll_fixture(name="Example Worker"):
 
 def test_client_register_column_order_and_ambiguous_fields_are_explicit():
     headers = [item[1] for item in REGISTER_COLUMNS]
-    assert len(headers) == 32
+    assert len(headers) == 34
     assert headers[:6] == [
         "S/No.", "Department & Name", "Joining Date",
         "Dept/Section", "Status", "Days in Month",
@@ -88,7 +89,7 @@ def test_client_register_column_order_and_ambiguous_fields_are_explicit():
     assert headers[23] == "P.A.Y.E."
     assert headers[24] == "Gross Pay"
     assert headers[28] == "Advances"
-    assert headers[-2:] == ["Net Pay", "TIN"]
+    assert headers[-4:] == ["Net Pay", "TIN", "NSSF Number", "NIN"]
 
 
 def test_register_uses_snapshots_and_does_not_invent_missing_formulas():
@@ -101,6 +102,8 @@ def test_register_uses_snapshots_and_does_not_invent_missing_formulas():
     assert row["other_advances"] is None  # not a second deduction
     assert row["gross_pay_repeat"] == row["gross_pay"]
     assert row["tin"] == "0012345678"
+    assert row["nssf_number"] == "000123456"
+    assert row["nin"] == "SYNTHETIC-NIN"
     assert row["status"] == "Active"
     assert register["totals"]["gross_pay"] == Decimal("1145000")
     assert register["totals"]["total_deductions"] == Decimal("142250")
@@ -130,7 +133,7 @@ def test_xlsx_export_is_landscape_frozen_and_has_numeric_totals():
     assert response["Content-Type"] == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     workbook = load_workbook(BytesIO(response.content))
     worksheet = workbook.active
-    assert worksheet.max_column == 32
+    assert worksheet.max_column == 34
     assert worksheet["B5"].value == "Department & Name"
     assert worksheet["W5"].value == "Gross Income"
     assert worksheet["AC5"].value == "Advances"
@@ -142,6 +145,8 @@ def test_xlsx_export_is_landscape_frozen_and_has_numeric_totals():
     assert worksheet["AE7"].value == 1002750
     assert worksheet["B7"].value == "TOTAL"
     assert worksheet["AF6"].value == "0012345678"
+    assert worksheet["AG6"].value == "000123456"
+    assert worksheet["AH6"].value == "SYNTHETIC-NIN"
     assert worksheet.freeze_panes == "C6"
     assert worksheet.page_setup.orientation == "landscape"
     # openpyxl may normalize this OOXML numeric code to int on reload.
@@ -171,3 +176,17 @@ def test_register_endpoint_rejects_unauthorized_storekeeper(method):
     view = PayrollPeriodViewSet()
     with pytest.raises(PermissionDenied, match="Only"):
         getattr(view, method)(SimpleNamespace(user=fake_user("Store Keeper")))
+
+
+def test_legacy_statutory_identifiers_remain_blank_and_csv_keeps_text():
+    period = payroll_fixture()
+    details = period.entries[0].calculation_detail
+    details.pop("nssf_number")
+    details.pop("nin_number")
+    row = build_register(period)["rows"][0]
+    assert row["nssf_number"] == row["nin"] == ""
+    details["nssf_number"] = "0000123"
+    details["nin_number"] = "=1+2"
+    response = export_register_csv(build_register(period))
+    rows = list(csv.reader(StringIO(response.content.decode("utf-8"))))
+    assert rows[1][-2:] == ["0000123", "'=1+2"]

@@ -123,11 +123,12 @@ function ScopedPayrollRegister({periodId,periodStatus,onPayslip}:PayrollRegister
 
   const headings = layout?.columns || []
   // Printed report repeats employee identity on each landscape page and
-  // splits the 32-column reference into three legible sections.
+  // splits the reference into four legible sections.
   const printPages = [
     { title: 'Employee details and earnings', columns: headings.slice(2, 13) },
     { title: 'Allowances and statutory contributions', columns: headings.slice(13, 23) },
-    { title: 'Deductions and net pay', columns: headings.slice(23) },
+    { title: 'Deductions and net pay', columns: headings.slice(23,31) },
+    { title: 'Statutory identifiers', columns: headings.slice(31) },
   ]
 
   return <section className="hr-register-root hr-panel" aria-label="Client payroll register">

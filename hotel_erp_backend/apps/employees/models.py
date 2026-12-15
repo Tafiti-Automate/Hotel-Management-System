@@ -94,6 +94,7 @@ class PayrollProfile(BaseModel):
     nssf_applicable = models.BooleanField(default=True)
     nssf_number = models.CharField(max_length=50, blank=True)
     tin_number = models.CharField(max_length=50, blank=True)
+    nin_number = models.CharField(max_length=50, blank=True)
     local_service_tax_annual = models.DecimalField(
         max_digits=18, decimal_places=2, default=Decimal("0.00"),
         validators=[validate_non_negative_decimal],

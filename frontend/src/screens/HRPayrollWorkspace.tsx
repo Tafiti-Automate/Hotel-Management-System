@@ -107,6 +107,7 @@ export function PayrollWorkspace() {
   const [resident,setResident]=useState(true)
   const [tin,setTin]=useState('')
   const [nssfNumber,setNssfNumber]=useState('')
+  const [nin,setNin]=useState('')
   const [bankName,setBankName]=useState('')
   const [accountName,setAccountName]=useState('')
   const [accountNumber,setAccountNumber]=useState('')
@@ -142,7 +143,7 @@ export function PayrollWorkspace() {
     if (!profileEmployee||!Number.isFinite(amount)||amount<0) {app.showWorkflowAlert('Payroll profile incomplete','Select an employee and enter a valid non-negative monthly basic salary.','warning');return}
     const payload={
       employee:profileEmployee,basic_salary:basic,tax_resident:resident,nssf_applicable:nssf,
-      tin_number:tin,nssf_number:nssfNumber,bank_name:bankName,
+      tin_number:tin,nssf_number:nssfNumber,nin_number:nin,bank_name:bankName,
       bank_account_name:accountName,bank_account_number:accountNumber,
     }
     await run(()=> currentProfile
@@ -157,7 +158,7 @@ export function PayrollWorkspace() {
     setProfileEmployee(id)
     const p=profiles.find(v=>text(v.employee)===id)
     setBasic(text(p?.basic_salary));setNssf(p?.nssf_applicable!==false);setResident(p?.tax_resident!==false)
-    setTin(text(p?.tin_number));setNssfNumber(text(p?.nssf_number))
+    setTin(text(p?.tin_number));setNssfNumber(text(p?.nssf_number));setNin(text(p?.nin_number))
     setBankName(text(p?.bank_name));setAccountName(text(p?.bank_account_name));setAccountNumber(text(p?.bank_account_number))
   }
   return <HRPage eyebrow="Human resources / Payroll" title="Payroll management"
@@ -229,8 +230,9 @@ export function PayrollWorkspace() {
         <div className="hr-inline-form">
           <label>Employee<select value={profileEmployee} onChange={e=>profileSelected(e.target.value)}><HREmployeeOptions employees={employees}/></select></label>
           <label>Monthly basic salary (UGX)<input inputMode="decimal" type="number" min="0" step="0.01" value={basic} onChange={e=>setBasic(e.target.value)}/></label>
-          <label>TIN<input value={tin} onChange={e=>setTin(e.target.value)} /></label>
-          <label>NSSF number<input value={nssfNumber} onChange={e=>setNssfNumber(e.target.value)} /></label>
+          <label>TIN<input maxLength={50} value={tin} onChange={e=>setTin(e.target.value)} /></label>
+          <label>NSSF number<input maxLength={50} value={nssfNumber} onChange={e=>setNssfNumber(e.target.value)} /></label>
+          <label>NIN<input maxLength={50} value={nin} onChange={e=>setNin(e.target.value)} autoComplete="off" /></label>
           <label>Bank name<input value={bankName} onChange={e=>setBankName(e.target.value)} /></label>
           <label>Bank account name<input value={accountName} onChange={e=>setAccountName(e.target.value)} /></label>
           <label>Bank account number<input autoComplete="off" value={accountNumber} onChange={e=>setAccountNumber(e.target.value)}/></label>

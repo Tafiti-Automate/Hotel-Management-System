@@ -49,6 +49,8 @@ REGISTER_COLUMNS = (
     ("total_deductions", "Total Deduct.", "money", 20),
     ("net_pay", "Net Pay", "money", 20),
     ("tin", "TIN", "text", 20),
+    ("nssf_number", "NSSF Number", "text", 22),
+    ("nin", "NIN", "text", 22),
 )
 REGISTER_NOTES = (
     "CLIENT TEMPLATE: Columns follow the supplied payroll header image; this does not establish the source spreadsheet's formulas.",
@@ -58,7 +60,7 @@ REGISTER_NOTES = (
     "Second Gross Pay: Repeats the original Gross Pay for visual parity, not as an additional earning.",
     "Advances: Blank until the client explains how this differs from Salary Advance; no duplicate deduction is made.",
     "NSSF Contribution and Total NSSF include the employer contribution as informational amounts; only employee NSSF is deducted from Net Pay.",
-    "TIN and employee status are frozen when payroll is calculated; legacy payrolls without snapshots leave these fields blank.",
+    "TIN, NSSF number, NIN and employee status are frozen when payroll is calculated; legacy payrolls without snapshots leave these fields blank.",
     "All amounts are UGX. Only calculated, submitted, approved or posted periods are exportable. Exports are not payment instructions.",
 )
 
@@ -140,6 +142,8 @@ def build_register(period):
             "total_deductions": entry.total_deductions,
             "net_pay": entry.net_pay,
             "tin": detail.get("tin_number", ""),
+            "nssf_number": detail.get("nssf_number", ""),
+            "nin": detail.get("nin_number", ""),
         }
         # Preserve existing amounts and independently reconcile them to the
         # immutable entry. These columns are not computed from the screenshot.
@@ -161,7 +165,7 @@ def build_register(period):
 
 
 def _safe_csv_text(value):
-    """Prevent formula injection from employee, department and TIN fields."""
+    """Prevent formula injection from employee, department and statutory identifier fields."""
     content = str(value) if value is not None else ""
     if content.lstrip().startswith(("=", "+", "-", "@", "\t", "\r")):
         return "'" + content
@@ -291,7 +295,7 @@ def export_register_xlsx(register):
     ws.sheet_properties.pageSetUpPr.fitToPage = True
     ws.page_setup.orientation = "landscape"
     ws.page_setup.paperSize = ws.PAPERSIZE_A3
-    # Two landscape sheets across for legible 32-column payroll review.
+    # Two landscape sheets across for legible 34-column payroll review.
     ws.page_setup.fitToWidth = 2
     ws.page_setup.fitToHeight = 0
     ws.print_options.horizontalCentered = False

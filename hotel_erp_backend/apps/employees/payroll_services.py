@@ -303,6 +303,8 @@ def calculate_period(period, actor):
                 "department_name": employee.department.name,
                 "employment_status": "Active",
                 "tin_number": profile.tin_number,
+                "nssf_number": profile.nssf_number,
+                "nin_number": profile.nin_number,
                 "affectors": applied,
                 "advance_repayments": advance_plan,
                 "tax_resident": profile.tax_resident,
