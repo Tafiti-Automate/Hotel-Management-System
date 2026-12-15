@@ -131,7 +131,7 @@ class RetailTills(APIView):
     def get(self,request):
         emp,stores=cashier(request)
         rows=RetailTill.objects.filter(cashier=emp,store__in=stores).order_by('-opened_at')[:20]
-        return output({'pilot_enabled':bool(getattr(settings,'AXIS_RETAIL_CASH_PILOT',False)),'tills':[till_payload(t) for t in rows]})
+        return output({'pilot_enabled':bool(getattr(settings,'AXIS_RETAIL_CASH_PILOT',False)),'fictional_demo':bool(getattr(settings,'AXIS_RETAIL_FICTIONAL_DEMO',False)),'tills':[till_payload(t) for t in rows]})
     @transaction.atomic
     def post(self,request):
         emp,stores=cashier(request);pilot()

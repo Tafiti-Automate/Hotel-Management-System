@@ -21,7 +21,7 @@ const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Kampala',year:
 
 export default function RetailCheckout(){
  const app=useApp(),user=app.user.id,key=pendingKey(user)
- const [stores,setStores]=useState<Store[]>([]),[store,setStore]=useState(''),[tills,setTills]=useState<Till[]>([]),[enabled,setEnabled]=useState(false),[loading,setLoading]=useState(true)
+ const [stores,setStores]=useState<Store[]>([]),[store,setStore]=useState(''),[tills,setTills]=useState<Till[]>([]),[enabled,setEnabled]=useState(false),[fictional,setFictional]=useState(false),[loading,setLoading]=useState(true)
  const [cart,setCartState]=useState<CartLine[]>([]),[held,setHeld]=useState<CartLine[]|null>(null),[scan,setScan]=useState(''),[matches,setMatches]=useState<Offer[]>([])
  const [quoted,setQuoted]=useState<{store:string;signature:string;value:Quote}|null>(null),[quoting,setQuoting]=useState(false),[quoteError,setQuoteError]=useState('')
  const [paper,setPaper]=useState<PaperWidth>(80),[queued,setQueued]=useState(0),[failedScans,setFailedScans]=useState<string[]>([])
@@ -44,9 +44,9 @@ export default function RetailCheckout(){
  useEffect(()=>{mounted.current=true;refreshPending();const listener=(e:StorageEvent)=>{if(e.key===key||e.key===null)refreshPending()};window.addEventListener('storage',listener);return()=>{mounted.current=false;window.removeEventListener('storage',listener)}},[key,refreshPending])
  const reload=useCallback(async()=>{
   const valid=captureSessionGuard()
-  const [catalog,t]=await Promise.all([readBackendPayload<{stores:Store[]}>('retail-catalogue'),readBackendPayload<{pilot_enabled:boolean;tills:Till[]}>(root+'/tills')])
+  const [catalog,t]=await Promise.all([readBackendPayload<{stores:Store[]}>('retail-catalogue'),readBackendPayload<{pilot_enabled:boolean;fictional_demo?:boolean;tills:Till[]}>(root+'/tills')])
   if(!valid()||!mounted.current)return
-  setStores(catalog.stores);setTills(t.tills);setEnabled(t.pilot_enabled)
+  setStores(catalog.stores);setTills(t.tills);setEnabled(t.pilot_enabled);setFictional(t.fictional_demo===true)
   setStore(old=>t.tills.find(v=>v.status==='open')?.store|| (catalog.stores.some(v=>v.id===old)?old:catalog.stores.length===1?catalog.stores[0].id:''))
  },[])
  useEffect(()=>{const valid=captureSessionGuard();void reload().catch(e=>{if(valid()&&mounted.current)setError(errorMessage(e))}).finally(()=>{if(valid()&&mounted.current)setLoading(false)})},[reload])
@@ -152,7 +152,7 @@ export default function RetailCheckout(){
  const fullScreen=()=>{if(document.fullscreenElement)void document.exitFullscreen().catch(e=>setError(errorMessage(e)));else void document.documentElement.requestFullscreen().catch(e=>setError(errorMessage(e)))}
  const ready=Boolean(enabled&&open&&open.store===store&&open.business_date===today()&&quote&&!quoting&&due!==null&&tender!==null&&tender>=due&&!blocked&&!scanning&&!scan.trim()&&!failedScans.length&&(!quote.lots?.length||confirmedLots===quote.fingerprint))
  useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(e.key==='F2'){e.preventDefault();input.current?.focus()}if(e.key==='F4'){e.preventDefault();hold()}if(e.key==='F7'){e.preventDefault();recall()}if(e.key==='F12'){e.preventDefault();if(ready)submit()}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler)})
- return <section className="retail-preview retail-live"><header><div><small>TAFITI AXIS / Retail</small><h1>Checkout & till</h1><p>Online cash pilot · {app.user.name}</p></div><div className="rc-actions"><strong className="rp-label">{enabled?'CASH PILOT ENABLED':'QUOTE ONLY — CASH DISABLED'}</strong><button onClick={fullScreen}>Full screen</button></div></header>
+ return <section className="retail-preview retail-live"><header><div><small>TAFITI AXIS / Retail</small><h1>Checkout & till</h1><p>{fictional?'FICTIONAL TRAINING — no actual cash or sales':'Online cash pilot'} · {app.user.name}</p></div><div className="rc-actions"><strong className="rp-label">{fictional?'FICTIONAL DEMO':enabled?'CASH PILOT ENABLED':'QUOTE ONLY — CASH DISABLED'}</strong><button onClick={fullScreen}>Full screen</button></div></header>
  {loading&&<p>Loading assigned outlets and till…</p>}
  {error&&<p role="alert" className="rc-error">{error}</p>}{notice&&<p role="status">{notice}</p>}
  {storageError&&<p role="alert" className="rc-error">{storageError}</p>}
