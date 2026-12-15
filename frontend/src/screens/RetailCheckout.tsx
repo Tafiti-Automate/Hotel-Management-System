@@ -22,10 +22,11 @@ const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Kampala',year:
 export default function RetailCheckout(){
  const app=useApp(),user=app.user.id,key=pendingKey(user)
  const [stores,setStores]=useState<Store[]>([]),[store,setStore]=useState(''),[tills,setTills]=useState<Till[]>([]),[enabled,setEnabled]=useState(false),[loading,setLoading]=useState(true)
- const [cart,setCart]=useState<CartLine[]>([]),[held,setHeld]=useState<CartLine[]|null>(null),[scan,setScan]=useState(''),[matches,setMatches]=useState<Offer[]>([])
+ const [cart,setCartState]=useState<CartLine[]>([]),[held,setHeld]=useState<CartLine[]|null>(null),[scan,setScan]=useState(''),[matches,setMatches]=useState<Offer[]>([])
  const [quoted,setQuoted]=useState<{store:string;signature:string;value:Quote}|null>(null),[quoting,setQuoting]=useState(false),[quoteError,setQuoteError]=useState('')
  const [paper,setPaper]=useState<PaperWidth>(80),[queued,setQueued]=useState(0),[failedScans,setFailedScans]=useState<string[]>([])
- const scanQueue=useRef<string[]>([])
+ const scanQueue=useRef<string[]>([]),cartRef=useRef<CartLine[]>([]),nameSearchLock=useRef(false)
+ const setCart=(update:CartLine[]|((old:CartLine[])=>CartLine[]))=>{const next=typeof update==='function'?update(cartRef.current):update;cartRef.current=next;setCartState(next)}
  const [confirmedLots,setConfirmedLots]=useState('')
  const [cash,setCash]=useState(''),[float,setFloat]=useState(''),[count,setCount]=useState(''),[pending,setPending]=useState<Pending|null>(null),[storageError,setStorageError]=useState('')
  const [busy,setBusy]=useState(false),[scanning,setScanning]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[last,setLast]=useState<Receipt|null>(null)
@@ -72,21 +73,23 @@ export default function RetailCheckout(){
  }
  const add=(p:Offer,clearInput=true)=>{
   if(blocked||!p.active||!p.conversion_ok||!p.price||(p.requires_fefo&&!p.fefo_enabled)||Number(p.available_packs)<=0){setError('Product unavailable or requires controlled batch checkout.');return}
-  setCart(old=>{const item=old.find(l=>l.offer===p.id);if(!item&&old.length>=200)return old
-   return item?old.map(l=>l.offer===p.id?{...l,quantity:String(Math.min(999999,Number(l.quantity)+1))}:l):[...old,{offer:p.id,quantity:'1',product:p}]})
+  const item=cartRef.current.find(l=>l.offer===p.id)
+  if((!item&&cartRef.current.length>=200)||(item&&(!Number.isFinite(Number(item.quantity))||Number(item.quantity)+1>999999))){const msg='Basket capacity or quantity exceeded. Reconcile physical items.';if(!clearInput)throw new Error(msg);setError(msg);return}
+  setCart(old=>item?old.map(l=>l.offer===p.id?{...l,quantity:String(Number(l.quantity)+1)}:l):[...old,{offer:p.id,quantity:'1',product:p}])
   if(clearInput){setScan('');setMatches([])}setNotice(p.name+' added');input.current?.focus()
  }
  const lookup=async(exact:boolean)=>{
   if(blocked||!store||!scan.trim())return
   if(!exact){
    if(scanLock.current)return
-   scanLock.current=true;setScanning(true);setError('');const valid=captureSessionGuard()
+   scanLock.current=true;nameSearchLock.current=true;setScanning(true);setError('');const valid=captureSessionGuard()
    try{const r=await readBackendPayload<{results:Offer[]}>('retail-catalogue?'+new URLSearchParams({store,q:scan.trim()}))
     if(valid()&&mounted.current){setMatches(r.results);if(!r.results.length)setError('No matching configured product.')}
    }catch(e){if(valid()&&mounted.current)setError(errorMessage(e))}
-   finally{scanLock.current=false;if(valid()&&mounted.current){setScanning(false);input.current?.focus()}}
+   finally{scanLock.current=false;nameSearchLock.current=false;if(valid()&&mounted.current){setScanning(false);input.current?.focus()}}
    return
   }
+  if(nameSearchLock.current){setError('Wait for product search to complete; scanned barcode remains in the input.');return}
   let code:string
   try{code=validateScan(scan)}catch(e){setError(errorMessage(e));return}
   if(scanQueue.current.length>=50){setError('Scanner queue full. Wait before scanning again; this barcode is still in the input.');return}
@@ -103,7 +106,7 @@ export default function RetailCheckout(){
      const p=r.results.length===1?r.results[0]:null
      if(!p||!p.active||!p.conversion_ok||!p.price||(p.requires_fefo&&!p.fefo_enabled)||Number(p.available_packs)<=0)throw new Error('Unknown or unavailable barcode.')
      add(p,false)
-    }catch(e){if(valid()&&mounted.current){setFailedScans(old=>[...old,current].slice(-100));setError(current+': '+errorMessage(e))}}
+    }catch(e){if(valid()&&mounted.current){setFailedScans(old=>[...old,current]);setError(current+': '+errorMessage(e))}}
    }
   }finally{scanLock.current=false;scanQueue.current=[];if(valid()&&mounted.current){setQueued(0);setScanning(false);input.current?.focus()}}
  }

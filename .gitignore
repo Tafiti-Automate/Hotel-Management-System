@@ -27,3 +27,8 @@ project/
 .vercel
 .private-backups/
 .env*
+
+# Dedicated retail LAN secrets and exported trust/backup material
+/deploy/retail-lan/.env
+/deploy/retail-lan/*.crt
+/deploy/retail-lan/*.dump

@@ -127,6 +127,34 @@ def test_retail_cash_pilot_price_stock_idempotency_and_posting(operational_conte
                 assert D(report.data['gross'])==D('212.40') and D(report.data['refunds'])==D('212.40')
                 assert D(report.data['gross_profit'])==D('-100')
                 assert cashier.get('/api/v1/retail-performance/').status_code==403
+        # Full tracked cash sale after the previous till is closed.
+        from apps.inventory.models import InventoryBatch
+        with override_settings(AXIS_RETAIL_FEFO_PILOT=True):
+            milk=Item.objects.create(category=item.category,name='Tracked retail milk',sku='RET-FEFO-MILK',unit='piece',base_unit=unit,business_type='resale_revenue',reorder_level=0,batch_tracking=True,expiry_tracking=True)
+            balance=InventoryBalance.objects.create(item=milk,store=c['outlet_a'],quantity_in_stock=5,weighted_average_cost=100)
+            old=InventoryBatch.objects.create(item=milk,store=c['outlet_a'],batch_number='expired',expiry_date=day-timedelta(days=1),quantity=2,remaining_quantity=2,unit_cost=100)
+            new=InventoryBatch.objects.create(item=milk,store=c['outlet_a'],batch_number='fresh',expiry_date=day+timedelta(days=2),quantity=3,remaining_quantity=3,unit_cost=100)
+            configured=cc.post('/api/v1/retail-catalogue/',dict(store=str(c['outlet_a'].pk),item=str(milk.pk),unit=str(unit.pk),barcodes=['00981'],price=dict(effective_date=str(day),retail_price='118.00',tax_category='standard',tax_rate='18',evidence='Synthetic fresh milk price')),format='json')
+            assert configured.status_code==201,configured.data
+            till2=cashier.post(root+'tills/',{'store':str(c['outlet_a'].pk),'opening_float':'50'},format='json')
+            assert till2.status_code==201,till2.data
+            basket2={'store':str(c['outlet_a'].pk),'lines':[{'offer':configured.data['id'],'quantity':'2'}]}
+            quote2=cashier.post(root+'quote/',basket2,format='json')
+            assert quote2.status_code==200,quote2.data
+            assert quote2.data['lots'][0]['batch_number']=='fresh'
+            sale2=dict(basket2,till=till2.data['id'],request_key=str(uuid.uuid4()),fingerprint=quote2.data['fingerprint'],tendered='300',confirmed=True)
+            assert cashier.post(root+'cash/',sale2,format='json').status_code==400
+            sale2['lots_confirmed']=True
+            paid=cashier.post(root+'cash/',sale2,format='json')
+            assert paid.status_code==201,paid.data
+            assert cashier.post(root+'cash/',sale2,format='json').status_code==200
+            old.refresh_from_db();new.refresh_from_db();balance.refresh_from_db()
+            assert old.remaining_quantity==2 and new.remaining_quantity==1 and balance.quantity_in_stock==3
+            tracked_receipt=RetailCashSale.objects.get(pk=paid.data['id'])
+            assert tracked_receipt.movements[0]['lots'][0]['batch_id']==str(new.pk)
+            approve_journal(actor=review.user,branch_id=c['a'].pk,journal_id=tracked_receipt.journal_id)
+            post_journal(actor=finance.user,branch_id=c['a'].pk,journal_id=tracked_receipt.journal_id)
+
 
 @pytest.mark.django_db
 def test_fefo_allocation_expiry_and_reservations(operational_context):

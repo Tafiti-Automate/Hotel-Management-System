@@ -1,0 +1,16 @@
+{$AXIS_LAN_HOST} {
+    tls internal
+    encode gzip
+    handle /api/* {
+        reverse_proxy backend:8000
+    }
+    handle /static/* {
+        reverse_proxy backend:8000
+    }
+    handle /media/* {
+        respond "Media delivery is not enabled in the LAN pilot" 404
+    }
+    handle {
+        reverse_proxy frontend:3000
+    }
+}
