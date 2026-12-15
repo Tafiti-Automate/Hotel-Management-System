@@ -24,6 +24,7 @@ const MembershipCentre = lazy(() => import('./MembershipDelivery').then(m=>({def
 const DeliveryCentre = lazy(() => import('./MembershipDelivery').then(m=>({default:m.DeliveryCentre})))
 const ReportView = lazy(() => import('./ReportView'))
 const HotelProfile = lazy(() => import('./HotelProfile'))
+const RetailCheckoutPreview = lazy(() => import('./RetailCheckoutPreview'))
 const WorkflowHub = lazy(() => import('./WorkflowHub'))
 const HRDashboard = lazy(() => import('./HRDashboard'))
 const PayrollWorkspace = lazy(() => import('./HRWorkspaces').then(module => ({ default: module.PayrollWorkspace })))
@@ -152,6 +153,7 @@ export default function AppShell() {
   else if (route === 'front-desk-rooms') content = <RoomManagementWorkspace />
   else if (['front-office-dashboard', 'front-office-arrivals', 'front-office-inhouse', 'front-office-departures', 'front-office-assignments', 'front-office-housekeeping', 'front-office-guests', 'front-office-folios', 'front-office-cashier', 'front-office-night-audit', 'front-office-reports', 'front-office-config'].includes(route)) content = <FrontOfficeWorkspace section={route} />
   else if (route === 'bar-pos') content = <BarPosWorkspace />
+  else if (route === 'retail-checkout-preview') content = <RetailCheckoutPreview />
   else if (route === 'purchasing-workbench') content = <EnterprisePurchasingWorkbench />
   else if (route === 'purchasing-quotes') content = <EnterpriseQuoteMatrix />
   else if (route === 'purchasing-pr-new') content = <EnterprisePurchaseRequisitionBuilder />

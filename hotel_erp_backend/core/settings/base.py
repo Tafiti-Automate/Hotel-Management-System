@@ -1,5 +1,8 @@
 import os
 from pathlib import Path
+from core.deployment_profile import deployment_profile
+
+AXIS_DEPLOYMENT_PROFILE = deployment_profile(os.environ)
 
 
 BASE_DIR = Path(__file__).resolve().parents[2]

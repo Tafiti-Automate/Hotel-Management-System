@@ -1,4 +1,5 @@
 export interface AccessUser {
+  deploymentProfile?: 'hospitality' | 'retail_preview'
   role: string
   isSuperuser: boolean
   permissions: string[]
@@ -227,8 +228,14 @@ export function isStoresManager(user: Pick<AccessUser, 'role'>): boolean {
   return roleKey(user) === 'store keeper'
 }
 
+const retailPreviewRoles = new Set(['cashier','general manager','financial manager','cost controller','system administrator'])
+const hospitalityOnly = new Set(['bar-pos','front-desk-reservations','front-desk-rooms','pos-menu-management','recipes-production','recipes-detail','menu-engineering','pos-control','pos-reconciliation','pos-report-centre','hotel-night-audit','accommodation-billing','housekeeping-centre','maintenance-centre','laundry-centre','minibar-centre','events-centre','recreation-centre','lost-property-centre','membership-centre','delivery-centre'])
+
 export function canAccessRoute(user: AccessUser, route: string): boolean {
   const role = roleKey(user)
+  if (route === 'retail-checkout-preview') return user.deploymentProfile === 'retail_preview' && (user.isSuperuser || retailPreviewRoles.has(role))
+  if (user.deploymentProfile === 'retail_preview' && (hospitalityOnly.has(route) || route.startsWith('front-office-'))) return false
+  if (user.deploymentProfile === 'retail_preview' && role === 'cashier') return false
   const departmentRoutes: Record<string,string> = {'engineering supervisor':'maintenance-centre','laundry supervisor':'laundry-centre','minibar supervisor':'minibar-centre','banquet & events supervisor':'events-centre','recreation supervisor':'recreation-centre'}
   if (departmentRoutes[role]) return !user.isSuperuser && route === departmentRoutes[role]
   if (route === 'security-centre') return Boolean(user.isSuperuser || role === 'system administrator')
@@ -329,6 +336,7 @@ export function operationsLandingFor(user: AccessUser): { route: string; crumb: 
     cashier: { route: 'bar-pos', crumb: 'Cashier POS register' },
     'bar supervisor': { route: 'bar-pos', crumb: 'Bar supervisor' },
   }
+  if (user.deploymentProfile === 'retail_preview' && role === 'cashier') return {route:'retail-checkout-preview',crumb:'Retail checkout preview'}
   const preferred = roleLanding[role]
   if (preferred && canAccessRoute(user, preferred.route)) return preferred
   const candidates = [

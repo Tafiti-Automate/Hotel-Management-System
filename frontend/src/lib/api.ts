@@ -70,6 +70,7 @@ function apiRoot(): string {
 // ---- Auth (DRF token) ----------------------------------------------------
 
 export interface AuthUser {
+  deployment_profile?: 'hospitality' | 'retail_preview'
   id: string
   user_id?: string
   employee_id?: string
