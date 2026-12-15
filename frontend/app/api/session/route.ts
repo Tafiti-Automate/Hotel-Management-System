@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { tenantRoute,matchesTenant } from '../../../src/lib/tenantRouting'
+import { verifyWorkerSession,type WorkerIdentity } from '../../../src/lib/tenantWorkerSession'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -60,14 +61,19 @@ export async function POST(request: NextRequest) {
   const origin = tenant?.backend || backendOrigin()
   if (!origin) return NextResponse.json({ detail: 'Backend origin not configured.' }, { status: 503 })
   try {
-    const response = await fetch(origin + '/api/v1/auth/me/', {
-      method: 'GET', cache: 'no-store',
-      headers: { Authorization: 'Token ' + token, Accept: 'application/json', ...(tenant?{Host:request.headers.get('host')!, 'X-Forwarded-Proto':'https'}:{}) },
-      redirect: 'error',
-      signal: AbortSignal.timeout(8000),
-    })
-    if (!response.ok) return NextResponse.json({ detail: 'Session was not accepted by Django.' }, { status: 401 })
-    const identity = await response.json() as { id?: string;tenant_id?:string;deployment_profile?:string }
+    let identity:WorkerIdentity|null
+    if(tenant){
+      const response=await verifyWorkerSession(tenant,request.headers.get('host')!,token)
+      if(response.status!==200)return NextResponse.json({detail:'Session was not accepted by Django.'},{status:401})
+      identity=response.identity
+    }else{
+      const response=await fetch(origin + '/api/v1/auth/me/',{
+        method:'GET',cache:'no-store',headers:{Authorization:'Token '+token,Accept:'application/json'},
+        redirect:'error',signal:AbortSignal.timeout(8000),
+      })
+      if(!response.ok)return NextResponse.json({detail:'Session was not accepted by Django.'},{status:401})
+      identity=await response.json() as WorkerIdentity
+    }
     if (!identity?.id || (tenant&&!matchesTenant(identity,tenant))) return NextResponse.json({ detail: 'No authenticated user.' }, { status: 401 })
     const result = NextResponse.json({ authenticated: true })
     result.cookies.set(SESSION_COOKIE, token, {

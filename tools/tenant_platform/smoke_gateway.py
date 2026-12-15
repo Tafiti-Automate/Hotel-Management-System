@@ -16,6 +16,7 @@ from registry import change_state,render
 from provision import NETWORK
 
 PORT=18443
+PORTAL='axis-portal.example.test'
 PROJECT='axis-ci-gateway'
 
 
@@ -23,6 +24,7 @@ def compose_spec(image,release):
     return {'name':PROJECT,'services':{
         'frontend':{'image':image,'pull_policy':'never','environment':{
             'AXIS_SHARED_FRONTEND':'1','AXIS_TENANT_ROUTES':(release/'frontend-routes.json').read_text(),
+            'AXIS_BUSINESS_PORTAL_HOST':PORTAL,'AXIS_BUSINESS_DIRECTORY':(release/'business-directory.json').read_text(),
             'NEXT_TELEMETRY_DISABLED':'1'},'networks':{'platform':{'aliases':['axis-frontend']}}},
         'gateway':{'image':'caddy:2-alpine','ports':['127.0.0.1:'+str(PORT)+':443'],
             'volumes':[str(release/'Caddyfile')+':/etc/caddy/Caddyfile:ro','caddy_data:/data','caddy_config:/config'],
@@ -93,6 +95,7 @@ def verify_gateway(db,rows,credentials,root,image):
     # Test CA; never change generated production certificate policy.
     config=caddy.read_text()
     for row,_ in rows:config=config.replace(row['host']+' {',row['host']+' {\n    tls internal')
+    config+=f'\n{PORTAL} {{\n    tls internal\n    reverse_proxy axis-frontend:3000 {{\n        header_up Host {PORTAL}\n        header_up X-Forwarded-Proto https\n    }}\n}}\n'
     caddy.write_text(config)
     compose=Path(root)/'gateway-compose.json'
     compose.write_text(json.dumps(compose_spec(image,release)))
@@ -113,6 +116,14 @@ def verify_gateway(db,rows,credentials,root,image):
             assert_status(request(ca,row['host'],'/api/v1/ready/'),(200,),'gateway readiness')
             assert_status(request(ca,row['host'],'/login'),(200,),'shared frontend login page')
         hotel,retail=[r for r,_ in rows]
+        assert assert_status(request(ca,PORTAL,'/api/business-entry'),(200,),'central entry availability')['enabled'] is True
+        for row in (hotel,retail):
+            result=assert_status(request(ca,PORTAL,'/api/business-entry','POST',{'code':row['slug']},origin='https://'+PORTAL),(200,),'business directory resolution')
+            assert result['url']=='https://'+row['host']+'/login'
+        assert_status(request(ca,PORTAL,'/api/business-entry','POST',{'code':'unknown'},origin='https://'+PORTAL),(404,),'unknown business code')
+        assert_status(request(ca,PORTAL,'/api/business-entry','POST',{'code':retail['slug']},origin='https://'+hotel['host']),(403,),'foreign business-entry origin')
+        assert_status(request(ca,PORTAL,'/api/business-entry','POST',{'code':retail['slug'],'password':'not accepted'},origin='https://'+PORTAL),(400,),'portal rejects credentials')
+        assert assert_status(request(ca,retail['host'],'/api/business-entry'),(200,),'tenant entry disabled')['enabled'] is False
         hp,ht=login(ca,hotel,credentials[hotel['id']])
         rp,rt=login(ca,retail,credentials[retail['id']])
         assert ht!=rt

@@ -6,6 +6,18 @@ import { passwordRecovery, completePasswordSetup, PasswordSetupRequired } from '
 export default function Login() {
   const {login,authMessage}=useApp()
   const userId=useId(), passId=useId(), emailId=useId(), newId=useId(), confirmId=useId()
+  const [businessEnabled,setBusinessEnabled]=useState(false),[businessCode,setBusinessCode]=useState(''),[businessBusy,setBusinessBusy]=useState(false),[businessError,setBusinessError]=useState('')
+  const businessId=useId()
+  useEffect(()=>{const controller=new AbortController();void fetch('/api/business-entry',{cache:'no-store',signal:controller.signal}).then(async response=>{if(response.ok){const result=await response.json();setBusinessEnabled(result.enabled===true)}}).catch(()=>{});return ()=>controller.abort()},[])
+  const openBusiness=async(event:FormEvent<HTMLFormElement>)=>{
+    event.preventDefault();if(businessBusy)return;setBusinessBusy(true);setBusinessError('')
+    try{
+      const response=await fetch('/api/business-entry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:businessCode}),cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(8000)})
+      const result=await response.json();if(!response.ok)throw Error(result.detail||'Business unavailable.')
+      const target=new URL(result.url);if(target.protocol!=='https:'||target.pathname!=='/login'||target.username||target.password||target.port||target.search||target.hash)throw Error('Invalid business destination.')
+      window.location.assign(target.href)
+    }catch(cause){setBusinessError(cause instanceof Error?cause.message:'Unable to open workspace.');setBusinessBusy(false)}
+  }
   const [mode,setMode]=useState<'login'|'request'|'confirm'|'setup'>('login')
   const [credentials,setCredentials]=useState<{uid:string;token:string}|null>(null)
   const [username,setUsername]=useState(''),[password,setPassword]=useState('')
@@ -77,6 +89,12 @@ export default function Login() {
               <div className="hotel-auth-options"><label><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)} disabled={busy}/> Remember me</label><button type="button" onClick={()=>switchMode('request')} disabled={busy}>Forgot password?</button></div>
               <button className="hotel-auth-submit" type="submit" disabled={busy||mode!=='login'}>{busy&&mode==='login'?'Signing in…':'LOGIN'}</button>
             </form>
+            {businessEnabled&&mode==='login'&&<form className="axis-business-entry" onSubmit={openBusiness}>
+              <h2>Access another business</h2><p>Enter your business code before signing in to its workspace.</p>
+              <label htmlFor={businessId}>Business code</label><input id={businessId} value={businessCode} onChange={e=>setBusinessCode(e.target.value)} placeholder="e.g. retail-demo" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={48} required disabled={businessBusy}/>
+              {businessError&&<p className="hotel-auth-error" role="alert">{businessError}</p>}
+              <button type="submit" className="axis-business-continue" disabled={businessBusy}>{businessBusy?'Opening workspace…':'Continue to business'}</button>
+            </form>}
           </section>
           <section className="hotel-auth-card hotel-auth-back" aria-hidden={mode==='login'} inert={mode==='login'}>
             <h1>{mode==='setup'?'Set your personal password':mode==='confirm'?'Choose a new password':'Reset your password'}</h1>

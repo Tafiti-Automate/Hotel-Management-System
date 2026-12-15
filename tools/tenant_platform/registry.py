@@ -176,6 +176,7 @@ def render(db,destination):
         out=Path(tmp)/'bundle';out.mkdir(mode=0o700)
         (out/'Caddyfile').write_text('\n\n'.join(blocks)+'\n')
         (out/'frontend-routes.json').write_text(json.dumps(routes,indent=2)+'\n')
+        (out/'business-directory.json').write_text(json.dumps({r['slug']:r['host'] for r in active},indent=2)+'\n')
         for r in rows:
             (out/(r['slug']+'.env.json')).write_text(json.dumps(tenant_env(r),indent=2)+'\n')
         (out/'registry.json').write_text(json.dumps([dict(r) for r in rows],indent=2)+'\n')

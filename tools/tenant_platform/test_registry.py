@@ -25,12 +25,15 @@ class RegistryTests(unittest.TestCase):
         data=json.loads((self.root/'release/frontend-routes.json').read_text())
         self.assertEqual(data['hotel-a.example.test'],{'tenantId':a,'backend':'http://axis-tenant-hotel-a:8000','profile':'hospitality'})
         self.assertEqual(data['retail-b.example.test']['tenantId'],b)
+        directory=json.loads((self.root/'release/business-directory.json').read_text())
+        self.assertEqual(directory,{'hotel-a':'hotel-a.example.test','retail-b':'retail-b.example.test'})
         self.assertNotIn('pending-c.example.test',data)
         self.assertNotIn('pending-c.example.test',(self.root/'release/Caddyfile').read_text())
         self.assertEqual(json.loads((self.root/'release/retail-b.env.json').read_text())['AXIS_RETAIL_CASH_PILOT'],'0')
         change_state(self.db,'retail-b','suspended','operator','Controlled workspace suspension verified')
         render(self.db,self.root/'second')
         self.assertNotIn('retail-b.example.test',json.loads((self.root/'second/frontend-routes.json').read_text()))
+        self.assertNotIn('retail-b',json.loads((self.root/'second/business-directory.json').read_text()))
         with self.assertRaises(ValueError):render(self.db,self.root/'second')
 
     def test_duplicates_and_invalid_values(self):

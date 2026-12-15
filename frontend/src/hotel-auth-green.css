@@ -28,3 +28,7 @@
 .hotel-system-footer{flex:0 0 auto;box-sizing:border-box;width:100%;padding:10px 16px;text-align:center;font-size:11px;line-height:1.5;color:var(--text-muted);background:var(--surface);border-top:1px solid var(--border)}
 .neo-launchpad{display:flex;flex-direction:column;min-height:100vh}.neo-launchpad-main{flex:1 0 auto}.neo-launchpad>.hotel-system-footer{margin-top:auto}
 @media print{.hotel-system-footer,.hotel-auth-credit{display:none!important}}
+
+/* Optional central entry, separate from legacy hotel credentials. */
+.hotel-auth-card form.axis-business-entry{border-top:1px solid #c7ddd3;margin-top:18px;padding-top:14px;gap:6px}
+.axis-business-entry h2{font-size:13px;margin:0;color:#172c40;font-weight:700}.axis-business-entry p{font-size:11px;line-height:1.45;color:#425f54;margin:0 0 4px}.hotel-auth-card .axis-business-continue{border:1px solid #172c40!important;color:#172c40!important;border-radius:7px;padding:9px!important;min-height:34px}.hotel-auth-card .axis-business-continue:hover{background:#172c40!important;color:white!important}.hotel-auth-stage:has(.axis-business-entry){min-height:650px}@media(max-width:600px){.hotel-auth-stage:has(.axis-business-entry){min-height:720px}}
