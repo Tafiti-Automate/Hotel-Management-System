@@ -77,6 +77,7 @@ jobs:
           hotel_erp_backend/tests/test_retail_checkout.py
           hotel_erp_backend/tests/test_retail_import.py
           hotel_erp_backend/tests/test_tenant_bootstrap.py
+          hotel_erp_backend/tests/test_hotel_adoption.py
 
   frontend:
     runs-on: ubuntu-latest

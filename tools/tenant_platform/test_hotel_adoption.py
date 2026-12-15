@@ -19,6 +19,9 @@ class HotelAdoptionTests(unittest.TestCase):
         write_private(self.manifest,json.dumps(dict(version=1,kind='hotel_shadow_copy',tenant_id=self.tenant,source_database='legacy',target_database='axis_'+self.tenant.replace('-',''),archive_sha256=sha_file(self.archive),tables=self.tables,verified_at='2026-12-15T00:00:00+00:00')))
     def test_shadow_gate_and_review(self):
         digest=record_shadow(self.db,'hotel',self.manifest,self.archive,'operator')
+        from provision import prepare
+        row=self.db.execute('SELECT * FROM tenant WHERE id=?',(self.tenant,)).fetchone()
+        with self.assertRaises(ValueError):prepare(self.db,row,self.root,'axis-backend:'+'a'*40,'operator')
         with self.assertRaises(ValueError):change_state(self.db,'hotel','active','operator','Synthetic reviewed activation evidence')
         with self.assertRaises(ValueError):review(self.db,'hotel',digest,'operator','Synthetic evidence of all acceptance and backup checks completed',[])
         row=self.db.execute('SELECT * FROM tenant WHERE id=?',(self.tenant,)).fetchone()

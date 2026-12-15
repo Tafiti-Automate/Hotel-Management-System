@@ -56,7 +56,8 @@ def connect_service(env,readonly):
     for k in list(os.environ):
         if k.startswith('PG') and k not in env:os.environ.pop(k)
     conn=psycopg.connect('',connect_timeout=10)
-    conn.execute('BEGIN ISOLATION LEVEL REPEATABLE READ '+('READ ONLY' if readonly else 'READ WRITE'))
+    conn.isolation_level=psycopg.IsolationLevel.REPEATABLE_READ
+    conn.read_only=readonly
     conn.execute("SET LOCAL TIME ZONE 'UTC'")
     conn.execute("SET LOCAL DateStyle TO 'ISO, YMD'")
     conn.execute("SET LOCAL IntervalStyle TO 'postgres'")

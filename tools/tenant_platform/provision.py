@@ -66,6 +66,7 @@ def prepare(db,row,root,image,operator):
         if not IMAGE.fullmatch(image):raise ValueError('Invalid versioned local backend image.')
         dest=Path(root)/project(row)
         if dest.exists():raise ValueError('Provisioning bundle already exists. Reuse the original bundle; never regenerate credentials.')
+        if db.execute('SELECT 1 FROM hotel_adoption WHERE tenant_id=?',(row['id'],)).fetchone():raise ValueError('Existing hotel adoption cannot use new-client provisioning.')
         if db.execute('SELECT 1 FROM provisioning WHERE tenant_id=?',(row['id'],)).fetchone():raise ValueError('Provisioning record already exists.')
         secrets_map={k:secrets.token_hex(48) for k in ('db','django','audit')}
         with tempfile.TemporaryDirectory(dir=root,prefix='.prepare-') as tmp:
