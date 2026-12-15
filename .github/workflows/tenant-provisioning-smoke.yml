@@ -1,0 +1,25 @@
+name: Tenant provisioning smoke
+on:
+  push:
+    branches:
+      - 'back$front'
+    paths:
+      - 'tools/tenant_platform/**'
+      - 'hotel_erp_backend/apps/organization/**'
+      - 'hotel_erp_backend/core/settings/tenant_worker.py'
+      - '.github/workflows/tenant-provisioning-smoke.yml'
+  workflow_dispatch:
+jobs:
+  two-client:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build private worker image
+        run: docker build -t "axis-backend:$GITHUB_SHA" -f deploy/retail-lan/Dockerfile.backend hotel_erp_backend
+      - name: Verify two disposable client installations
+        env:
+          AXIS_DISPOSABLE_TENANT_CI: '1'
+        run: |
+          export AXIS_CI_BACKEND_IMAGE="axis-backend:$GITHUB_SHA"
+          python3 tools/tenant_platform/smoke_provision.py

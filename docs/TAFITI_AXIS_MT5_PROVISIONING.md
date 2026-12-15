@@ -26,3 +26,5 @@ Failure preserves volumes and generated credentials. Inspect private logs, fix t
 
 ## Tests
 Provider unit tests cover bundle separation, no public ports, tamper rejection, verified state and failure preservation. Django tests cover first-time bootstrap, no password reset, marker mismatch. CI covers code; a Docker-host multi-client test remains required. No client infrastructure has been created by committing these files.
+
+A dedicated GitHub Actions workflow now exercises two disposable Docker workers and databases using the actual provisioning command, verifies company isolation and foreign-host rejection, and tears down only its own synthetic test volumes. It does not verify production gateway/token isolation or real Northflank deployment. The workflow result must pass before the capability is considered verified.

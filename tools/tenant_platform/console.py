@@ -184,6 +184,7 @@ class Console:
         if method=='POST' and env.get('HTTP_ORIGIN')!=self.origin:return self.response(start,'403 Forbidden',page('Denied','<h1>Invalid request origin</h1>'))
         token,session=self.session(env)
         try:
+            if path!='/login' and not session:return self.redirect(start,'/login') if method=='GET' else self.response(start,'401 Unauthorized',self.login('Sign in again.'))
             form=self.form(env) if method=='POST' else {}
             if path=='/login':
                 if method=='GET':return self.redirect(start,'/') if session else self.response(start,'200 OK',self.login())
