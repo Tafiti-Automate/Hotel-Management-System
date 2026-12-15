@@ -158,7 +158,7 @@ def scan_payment_exceptions(actor):
                       "created_by": actor},
         )
         if created:
-            audit(row, request.user, "detected")
+            audit(row, actor, "detected")
             created_count += 1
     return {"created": created_count, "observed": counts}
 
