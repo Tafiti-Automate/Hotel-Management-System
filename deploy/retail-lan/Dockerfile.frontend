@@ -9,11 +9,13 @@ COPY frontend/next.config.mjs frontend/next-env.d.ts frontend/tsconfig.json fron
 # Some frontend regression tests verify the corresponding backend source.
 COPY hotel_erp_backend/apps /repo/hotel_erp_backend/apps
 COPY hotel_erp_backend/core /repo/hotel_erp_backend/core
-ENV BACKEND_ORIGIN=http://backend:8000 NEXT_TELEMETRY_DISABLED=1
+ARG AXIS_SHARED_FRONTEND=0
+ENV AXIS_SHARED_FRONTEND=$AXIS_SHARED_FRONTEND BACKEND_ORIGIN=http://backend:8000 NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 FROM node:22-bookworm-slim
 WORKDIR /app
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 BACKEND_ORIGIN=http://backend:8000 PORT=3000
+ARG AXIS_SHARED_FRONTEND=0
+ENV AXIS_SHARED_FRONTEND=$AXIS_SHARED_FRONTEND NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 BACKEND_ORIGIN=http://backend:8000 PORT=3000
 COPY --from=build --chown=node:node /repo/frontend /app
 USER node
 EXPOSE 3000

@@ -1,0 +1,29 @@
+name: Shared tenant gateway acceptance
+on:
+  push:
+    branches:
+      - 'back$front'
+    paths:
+      - 'tools/tenant_platform/**'
+      - 'hotel_erp_backend/**'
+      - 'frontend/**'
+      - 'deploy/retail-lan/Dockerfile.*'
+      - '.github/workflows/shared-tenant-gateway.yml'
+  workflow_dispatch:
+jobs:
+  shared-gateway:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build versioned worker
+        run: docker build -t "axis-backend:$GITHUB_SHA" -f deploy/retail-lan/Dockerfile.backend hotel_erp_backend
+      - name: Build shared frontend with no default API rewrite
+        run: docker build --build-arg AXIS_SHARED_FRONTEND=1 -t "axis-frontend:$GITHUB_SHA" -f deploy/retail-lan/Dockerfile.frontend .
+      - name: Verify two tenant workers through real HTTPS gateway
+        env:
+          AXIS_DISPOSABLE_TENANT_CI: '1'
+        run: |
+          export AXIS_CI_BACKEND_IMAGE="axis-backend:$GITHUB_SHA"
+          export AXIS_CI_SHARED_FRONTEND_IMAGE="axis-frontend:$GITHUB_SHA"
+          python3 tools/tenant_platform/smoke_provision.py

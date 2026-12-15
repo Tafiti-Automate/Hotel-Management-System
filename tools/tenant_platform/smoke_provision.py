@@ -18,6 +18,7 @@ def main():
     with tempfile.TemporaryDirectory() as td:
         root=Path(td);db=connect(root/'registry.sqlite3')
         rows=[]
+        credentials={}
         try:
             for slug,name,industry in [('ci-hotel','Fictional Hotel','hotel'),('ci-retail','Fictional Retail','supermarket')]:
                 register(db,slug,name,slug+'.example.test',industry,'ci-db-'+slug,'ci')
@@ -27,7 +28,9 @@ def main():
                     row=row_for(db,slug)
                 dest=prepare(db,row,root,image,'ci')
                 rows.append((row,dest))
-                provision(db,row,root,'ci','tenant-admin','Ci!'+secrets.token_hex(24))
+                password='Ci!Aa1-'+secrets.token_hex(24)
+                credentials[row['id']]=password
+                provision(db,row,root,'ci','tenant-admin',password)
             # Verify tenant-local business records and database IDs independently.
             for row,dest in rows:
                 prefix=['compose','-f',str(dest/'compose.json'),'-p',project(row)]
@@ -65,6 +68,9 @@ assert status('/api/v1/ready/')==200
             assert db.execute("SELECT count(*) FROM provisioning WHERE status='verified'").fetchone()[0]==2
             assert db.execute("SELECT count(*) FROM tenant WHERE state='pending'").fetchone()[0]==2
             print('Two private workers, distinct company records, database bindings and foreign-host rejection verified.')
+            if os.environ.get('AXIS_CI_SHARED_FRONTEND_IMAGE'):
+                from smoke_gateway import verify_gateway
+                verify_gateway(db,rows,credentials,root,os.environ['AXIS_CI_SHARED_FRONTEND_IMAGE'])
         finally:
             db.close()
             for row,dest in rows:
