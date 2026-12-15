@@ -123,7 +123,8 @@ def verify_gateway(db,rows,credentials,root,image):
         assert_status(request(ca,PORTAL,'/api/business-entry','POST',{'code':'unknown'},origin='https://'+PORTAL),(404,),'unknown business code')
         assert_status(request(ca,PORTAL,'/api/business-entry','POST',{'code':retail['slug']},origin='https://'+hotel['host']),(403,),'foreign business-entry origin')
         assert_status(request(ca,PORTAL,'/api/business-entry','POST',{'code':retail['slug'],'password':'not accepted'},origin='https://'+PORTAL),(400,),'portal rejects credentials')
-        assert assert_status(request(ca,retail['host'],'/api/business-entry'),(200,),'tenant entry disabled')['enabled'] is False
+        # Tenant gateway blocks all non-session, non-operational API routes.
+        assert_status(request(ca,retail['host'],'/api/business-entry'),(404,),'tenant entry blocked by gateway')
         hp,ht=login(ca,hotel,credentials[hotel['id']])
         rp,rt=login(ca,retail,credentials[retail['id']])
         assert ht!=rt
