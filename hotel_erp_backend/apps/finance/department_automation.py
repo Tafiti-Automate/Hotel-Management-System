@@ -60,6 +60,9 @@ def attribute_posted_journal(journal):
     """Caller holds property lock and posting transaction. No backfill, no financial writes."""
     if journal.is_opening or journal.status!='posted':
         return 0
+    if journal.source_key.startswith('payroll-accrual:'):
+        from .payroll_department_allocation import allocate_payroll
+        return allocate_payroll(journal)
     if journal.source_key.startswith(('native-pos-refund:', 'native-pos-item-return:', 'pms-settlement:', 'customer-credit-receipt:')):
         return inherit_department(journal, original_journal(journal))
     scope=source_scope(journal)

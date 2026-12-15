@@ -150,3 +150,22 @@ class DepartmentSourceMapping(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=('branch','scope_key'),condition=models.Q(status__in=('draft','approved')),name='fin_department_active_source')]
+
+
+class LedgerDepartmentSplit(models.Model):
+    """Reporting-only share of one posted payroll ledger line; never a GL posting."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    line = models.ForeignKey(LedgerLine,on_delete=models.PROTECT,related_name='department_splits')
+    department = models.ForeignKey(ReportingDepartment,on_delete=models.PROTECT)
+    code_snapshot = models.CharField(max_length=30)
+    name_snapshot = models.CharField(max_length=100)
+    debit = models.DecimalField(max_digits=18,decimal_places=2,default=0)
+    credit = models.DecimalField(max_digits=18,decimal_places=2,default=0)
+    evidence = models.CharField(max_length=500)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=('line','department'),name='fin_department_split_unique'),
+            models.CheckConstraint(condition=models.Q(debit__gt=0,credit=0)|models.Q(credit__gt=0,debit=0),name='fin_department_split_one_side'),
+        ]

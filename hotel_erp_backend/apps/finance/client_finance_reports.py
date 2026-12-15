@@ -12,7 +12,7 @@ from apps.audit_logs.services import record_audit
 from apps.hospitality.models import POSCashReceipt, POSElectronicReceipt, ReservationDeposit, POSCashReversal, POSItemReturn, FolioSettlement, CustomerCreditReceipt
 from .financial_reports import FinancialBase, DateInput, checked
 from .ledger_service import posted_statements
-from .ledger_models import LedgerLine, LedgerAccount, LedgerJournal, ReportingDepartment, LedgerDepartmentAttribution, DepartmentSourceMapping
+from .ledger_models import LedgerLine, LedgerAccount, LedgerJournal, ReportingDepartment, LedgerDepartmentAttribution, DepartmentSourceMapping, LedgerDepartmentSplit
 
 ZERO=Decimal("0.00")
 def money(v): return format(v,'.2f')
@@ -109,29 +109,43 @@ class DepartmentJournal(FinancialBase):
         count=qs.count()
         if count>10000:raise ValidationError("More than 10,000 posted lines. Narrow the reporting interval; no partial totals returned.")
         rows=[];grouped=defaultdict(lambda:dict(debit=ZERO,credit=ZERO,revenue=ZERO,expense=ZERO,liability_credit=ZERO,liability_debit=ZERO))
-        for l in qs.select_related("account","journal","department_attribution__department").order_by("journal__business_date","journal__source_key","account__code","pk"):
+        for l in qs.select_related("account","journal","department_attribution__department").prefetch_related("department_splits__department").order_by("journal__business_date","journal__source_key","account__code","pk"):
             if l.account.branch_id!=branch:raise ValidationError("Cross-property ledger data detected.")
             tag=getattr(l,"department_attribution",None)
             if tag and tag.department.branch_id!=branch:raise ValidationError("Cross-property department attribution.")
-            code,name=(tag.code_snapshot,tag.name_snapshot) if tag else ("UNALLOCATED","Unallocated — review required")
-            g=grouped[(code,name)];g["debit"]+=l.debit;g["credit"]+=l.credit
-            if l.account.kind=="revenue":g["revenue"]+=l.credit-l.debit
-            if l.account.kind=="expense":g["expense"]+=l.debit-l.credit
-            if l.account.kind=="liability":g["liability_credit"]+=l.credit;g["liability_debit"]+=l.debit
-            rows.append(dict(id=str(l.pk),department_code=code,department=name,business_date=l.journal.business_date,
-                             journal=l.journal.source_key,account=l.account.code,account_name=l.account.name,
-                             kind=l.account.kind,debit=money(l.debit),credit=money(l.credit),attribution=("inherited" if tag.evidence.startswith("Inherited original journal ") else "automatic" if tag.evidence.startswith("Approved source mapping ") else "reviewed") if tag else "unallocated"))
+            splits=list(l.department_splits.all())
+            if splits:
+                if tag or any(s.department.branch_id!=branch for s in splits) or sum((s.debit for s in splits),ZERO)!=l.debit or sum((s.credit for s in splits),ZERO)!=l.credit:
+                    raise ValidationError("Department split does not reconcile to its posted ledger line.")
+                portions=[(s.code_snapshot,s.name_snapshot,s.debit,s.credit,"payroll split",str(s.pk)) for s in splits]
+            else:
+                code,name=(tag.code_snapshot,tag.name_snapshot) if tag else ("UNALLOCATED","Unallocated — review required")
+                mode=("inherited" if tag.evidence.startswith("Inherited original journal ") else "automatic" if tag.evidence.startswith("Approved source mapping ") else "reviewed") if tag else "unallocated"
+                portions=[(code,name,l.debit,l.credit,mode,str(l.pk))]
+            for code,name,debit,credit,mode,identity in portions:
+                g=grouped[(code,name)];g["debit"]+=debit;g["credit"]+=credit
+                if l.account.kind=="revenue":g["revenue"]+=credit-debit
+                if l.account.kind=="expense":g["expense"]+=debit-credit
+                if l.account.kind=="liability":g["liability_credit"]+=credit;g["liability_debit"]+=debit
+                rows.append(dict(id=identity,department_code=code,department=name,business_date=l.journal.business_date,
+                                 journal=l.journal.source_key,account=l.account.code,account_name=l.account.name,
+                                 kind=l.account.kind,debit=money(debit),credit=money(credit),attribution=mode))
+                if len(rows)>30000:raise ValidationError("More than 30,000 allocation rows. Narrow the reporting interval.")
         from apps.inventory.models import StoreLocation
+        from apps.departments.models import Department
+        from apps.employees.models import Employee, PayrollEntry
+        department_ids=set(Employee.objects.filter(branch_id=branch).values_list("department_id",flat=True)) | set(PayrollEntry.objects.filter(period__branch_id=branch).values_list("department_id",flat=True))
         gl=qs.aggregate(debit=Sum("debit"),credit=Sum("credit"))
         gd=sum((g["debit"] for g in grouped.values()),ZERO);gc=sum((g["credit"] for g in grouped.values()),ZERO)
         ud=sum((g["debit"] for (code,name),g in grouped.items() if code=="UNALLOCATED"),ZERO)
         uc=sum((g["credit"] for (code,name),g in grouped.items() if code=="UNALLOCATED"),ZERO)
         return output({"department_reconciliation":[{"gl_debit":money(gl["debit"] or ZERO),"gl_credit":money(gl["credit"] or ZERO),"department_debit":money(gd),"department_credit":money(gc),"debit_difference":money(gd-(gl["debit"] or ZERO)),"credit_difference":money(gc-(gl["credit"] or ZERO)),"unallocated_debit":money(ud),"unallocated_credit":money(uc)}],
                        "department_mappings":[{"id":str(m.pk),"scope":m.scope_key,"department":m.department.code,"effective_date":m.effective_date,"status":m.status,"evidence":m.evidence,"review_note":m.review_note} for m in DepartmentSourceMapping.objects.filter(branch_id=branch).select_related("department").order_by("-created_at")],
+                       "mapping_payroll_departments":[{"id":str(d.pk),"name":d.name} for d in Department.objects.filter(pk__in=department_ids).order_by("name")],
                        "mapping_outlets":[{"id":str(o.pk),"name":o.name} for o in StoreLocation.objects.filter(branch_id=branch,is_active=True,is_virtual_transit=False).order_by("name")],
                        "department_journal":rows,"department_totals":[dict(department_code=c,department=n,**{k:money(v) for k,v in g.items()}) for (c,n),g in sorted(grouped.items())],
                        "departments":[{"id":str(d.pk),"code":d.code,"name":d.name} for d in ReportingDepartment.objects.filter(branch_id=branch)],
-                       "notices":[{"label":"All posted non-opening lines are included exactly once, including unallocated. Liability columns include taxes and other liabilities; inspect account detail. Approved source mappings apply at future posting; no historical backfill or split-line assumption."}]})
+                       "notices":[{"label":"All posted non-opening amounts are included exactly once, including reconciled payroll splits and unallocated amounts. Liability columns include taxes and other liabilities; inspect account detail. Approved source mappings apply at future posting; no historical backfill. Payroll split values come only from finalized payroll evidence."}]})
 
 class DepartmentCodes(FinancialBase):
     @transaction.atomic
@@ -165,6 +179,7 @@ class DepartmentAttribution(FinancialBase):
         ids=set(v["lines"])
         lines=list(LedgerLine.objects.filter(pk__in=ids,journal__branch_id=branch,journal__status="posted",journal__is_opening=False,account__branch_id=branch).select_related("journal"))
         if len(lines)!=len(ids):raise ValidationError("All selected lines must be posted non-opening lines in your property.")
+        if LedgerDepartmentSplit.objects.filter(line__in=lines).exists():raise ValidationError("Payroll split allocations cannot be overwritten by whole-line attribution.")
         for l in lines:
             tag,new=LedgerDepartmentAttribution.objects.get_or_create(line=l,defaults={"department":d,"code_snapshot":d.code,"name_snapshot":d.name,"evidence":v["evidence"],"reviewed_by":request.user})
             if not new and (tag.department_id!=d.pk or tag.evidence!=v["evidence"]):raise ValidationError("Existing attribution is immutable; correction requires a controlled reporting adjustment.")
@@ -180,6 +195,7 @@ class DepartmentMappings(FinancialBase):
         class Input(serializers.Serializer):
             department=serializers.UUIDField()
             outlet=serializers.UUIDField(required=False,allow_null=True,default=None)
+            payroll_department=serializers.UUIDField(required=False,allow_null=True,default=None)
             effective_date=serializers.DateField()
             evidence=serializers.CharField(min_length=12,max_length=500)
         s=Input(data=request.data);s.is_valid(raise_exception=True);v=s.validated_data
@@ -189,7 +205,13 @@ class DepartmentMappings(FinancialBase):
         outlet=v["outlet"]
         if outlet and not StoreLocation.objects.filter(pk=outlet,branch_id=branch,is_active=True,is_virtual_transit=False).exists():
             raise ValidationError("Select a physical outlet in this property.")
-        key="outlet:"+str(outlet) if outlet else "accommodation"
+        payroll=v["payroll_department"]
+        if payroll and outlet:raise ValidationError("Choose one source type.")
+        if payroll:
+            from apps.employees.models import Employee, PayrollEntry
+            if not (Employee.objects.filter(branch_id=branch,department_id=payroll).exists() or PayrollEntry.objects.filter(period__branch_id=branch,department_id=payroll).exists()):
+                raise ValidationError("Select a payroll department in this property.")
+        key="payroll:"+str(payroll) if payroll else "outlet:"+str(outlet) if outlet else "accommodation"
         existing=DepartmentSourceMapping.objects.filter(branch_id=branch,scope_key=key,status__in=("draft","approved")).first()
         if existing:
             if existing.department_id==d.pk and existing.effective_date==v["effective_date"] and existing.evidence==v["evidence"] and existing.prepared_by_id==request.user.pk:
