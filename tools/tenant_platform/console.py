@@ -154,9 +154,12 @@ class Console:
         title='Suspend registry entry' if action=='suspended' else 'Approve activation'
         body+=f'<section><h2>Lifecycle decision</h2><p>Record actual isolation, migration and operational evidence. This changes the registry only, not the running gateway.</p><form class="stack" method="post" action="/business/{esc(row["slug"])}/state">{hidden("csrf",csrf)}{hidden("state",action)}{hidden("updated_at",row["updated_at"])}<label>Decision evidence<textarea required name="evidence" minlength="20" maxlength="1000" rows="4"></textarea></label><label class="check"><input type="checkbox" name="confirm" value="yes" required> I understand that a separate controlled routing release and deployment are required.</label><button class="{ "danger" if action=="suspended" else ""}">{title}</button></form></section>'
         provisioning=db.execute('SELECT * FROM provisioning WHERE tenant_id=?',(row['id'],)).fetchone()
+        adoption=db.execute('SELECT * FROM hotel_adoption WHERE tenant_id=?',(row['id'],)).fetchone()
+        if adoption:
+            body+='<section><h2>Existing hotel migration</h2><p>State: '+esc(adoption['state'])+' · '+str(adoption['table_count'])+' reconciled tables · '+str(adoption['row_count'])+' rows</p><p>Manifest: '+esc(adoption['manifest_sha256'])+'</p><p>'+esc(adoption['evidence'])+'</p><p>Cutover review is an operator attestation. No production routing is changed here.</p></section>'
         body+='<section><h2>Industry modules</h2><p>Selected configuration: '+esc(PRESET_OPTIONS[row['industry']][selected_preset(row)])+'</p><p>Shared ERP remains available. Checkout includes returns to protect transaction reconciliation. Role permissions still apply.</p>'
         contracted=db.execute('SELECT 1 FROM subscription_term WHERE tenant_id=?',(row['id'],)).fetchone()
-        if row['state']=='pending' and not provisioning and not contracted:
+        if row['state']=='pending' and not provisioning and not contracted and not adoption:
             body+='<form class="stack" method="post" action="/business/'+esc(row['slug'])+'/modules">'+hidden('csrf',csrf)+hidden('updated_at',row['updated_at'])+'<label>Module configuration'+select('preset',list(PRESET_OPTIONS[row['industry']].items()),selected_preset(row))+'</label><button>Save initial configuration</button></form>'
         else:body+='<p>Configuration locked after a subscription, provisioning or activation. A controlled contract and infrastructure release is required for changes.</p>'
         body+='</section>'

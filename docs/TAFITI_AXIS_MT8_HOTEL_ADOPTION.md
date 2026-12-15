@@ -1,0 +1,34 @@
+# MT8 — Existing hotel shadow adoption and controlled cutover
+
+The active hotel stays on its current Northflank installation. This phase adds a source-read-only PostgreSQL backup/restore reconciler, a hotel adoption command, a provider migration evidence register and activation review gate. No live database, DNS, credentials or routing are modified by the repository change.
+
+## 1. Preconditions and rehearsal
+- Register the existing hotel as a **pending** full hospitality workspace. Do not use new-business bootstrap on its database. Record its tenant UUID and company UUID. Create a separate empty PostgreSQL database named axis_<tenant UUID without hyphens>, independent user/credentials, matching or compatible PostgreSQL version. Keep it unreachable from staff and integrations.
+- Take a protected snapshot of the source database and independent backups of actual media/blob objects, provider registry and deployment settings. Preserve the original effective AUDIT_LOG_HMAC_KEY (or old SECRET_KEY fallback) securely. A new audit key would invalidate historic HMAC records. Review installed version, migrations, extensions, time zone, fiscal configuration, integrations and outstanding operational jobs. Use encrypted private storage and least privilege; archives contain payroll and guest data.
+- Install compatible pg_dump/pg_restore and psycopg in the secure admin environment. Configure separate source and target libpq service aliases in a 0600 pg_service.conf, and a 0600 pgpass file; require verified TLS on remote connections. Source role must be read-only with access to all application tables and sequences. Target role must own the empty target database. No passwords in CLI arguments, chat or repo. Use a private output directory (0700).
+- Run from repo root, substituting actual authorized aliases and UUID:
+```sh
+python3 tools/tenant_platform/hotel_clone.py --tenant "$TENANT_UUID" --source hotel-source --target hotel-shadow --service-file "$HOME/.axis-platform/pg_service.conf" --pass-file "$HOME/.axis-platform/pgpass" --output "$HOME/.axis-platform/shadow-run"
+```
+The script uses an exported repeatable-read read-only source snapshot shared with pg_dump, restores with a single transaction to an empty, distinct database and hashes every row of every ordinary public table with deterministic ordering. Counts and content digests must match before a private reconciliation manifest is emitted. Source writes are not stopped by a rehearsal. No destructive cleanup, database creation/drop, or live source mutation. Sequence counters are included by pg_dump but are not independently compared by the hash report; verify sequence/identity next values before cutover. Extra schemas, materialized/foreign/partitioned tables are rejected. Large datasets require disk/time budgeting and encrypted storage; never expose hashes or archive publicly.
+- Record evidence on provider host:
+```sh
+python3 tools/tenant_platform/hotel_adoption.py --registry "$HOME/.axis-platform/registry.sqlite3" --operator platform-admin record-shadow hotel-slug --manifest "$HOME/.axis-platform/shadow-run/reconciliation.json" --archive "$HOME/.axis-platform/shadow-run/hotel.pgcustom"
+```
+Review the real manifest hash. The registry stores only digest/count evidence, not the archive. Use the final frozen copy's evidence for cutover (if rehearsing, use a disposable registry/tenant or separate reviewed release; no overwrite).
+
+## 2. Shadow initialization
+Configure private target worker with core.settings.adopted_hotel, generated tenant settings, new independent DJANGO_SECRET_KEY and original effective AUDIT_LOG_HMAC_KEY. Use target DATABASE_URL and exact registered hostname; no shared Redis, media token, payment callbacks, email or external jobs. Do not connect the worker to public routing. Run Django migrations on target only, check pending migrations, verify the audit chain, then:
+```sh
+python manage.py adopt_existing_hotel --company-id "$COMPANY_UUID" --admin "$EXISTING_ADMIN" --reconciliation-sha256 "$MANIFEST_SHA256" --confirm-shadow-only
+python manage.py check_tenant_installation
+python manage.py verify_audit_chain
+```
+The command requires a dedicated database name, explicit hospitality identity, one active company and all branches associated with it, existing assigned System Administrator, valid historical audit chain and a reconciliation evidence digest. It binds the tenant, revokes copied DRF tokens and Django sessions, appends an audit event and verifies the chain again atomically. It does not reset passwords, create accounts, change business balances or reinitialize roles. Repeat is non-mutating. It deliberately does not adopt multiple unrelated companies. The digest is an operator-supplied reference; the command does not independently read the manifest. Run binding check before starting Gunicorn. Keep shadow tests isolated; do not reuse live provider credentials or send real messages.
+
+## 3. Acceptance and final cutover
+Rehearse with test users; verify reservations/folios, rooms, POS/till settlements, stock ledger and valuation, procurement, supplier balances, financial period/GL trial balance, payroll, employees and role restrictions, audit chain and head, sequence state, media files and authenticated file delivery, external payment callbacks/jobs and rollback restoration. The shared gateway currently denies media routes; implement and validate isolated media delivery before a real migration. Source and target must never both accept live writes. Schedule a client-approved maintenance window, close/reconcile tills and pending payments, stop source writes/jobs and integrations, take final frozen snapshot, restore to a newly isolated target, reconcile again and bind it. Do not promote an old rehearsal copy. Record the final manifest in the pending production registry. Record all real review evidence using the CLI:
+```sh
+python3 tools/tenant_platform/hotel_adoption.py --registry "$HOME/.axis-platform/registry.sqlite3" --operator platform-admin review hotel-slug --manifest-sha256 "$MANIFEST_SHA256" --evidence "$APPROVED_EVIDENCE" --check write_freeze --check final_reconciliation --check audit_chain --check media --check auth --check financial_acceptance --check rollback
+```
+The review is an operator attestation, not automated certification. Activation is blocked for a recorded shadow until review. Separate activation, controlled DNS/gateway release and monitored switchover are required. Never expose a shadow to customers by mistake. Before any target writes, rollback means restore previous routing and source authority. After target writes, do not switch back blindly: freeze both, reconcile/replay target deltas or recover the target with client approval. Preserve all backups and evidence. No destructive operations automated. Actual Northflank access, infrastructure, media handling and live acceptance are outstanding.

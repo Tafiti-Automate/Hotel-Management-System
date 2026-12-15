@@ -38,7 +38,7 @@ def configure_modules(db,slug,preset,operator,expected_updated_at):
         row=db.execute('SELECT * FROM tenant WHERE slug=?',(slug,)).fetchone()
         if not row or row['state']!='pending':raise ValueError('Only pending workspaces can change initial module configuration.')
         if row['updated_at']!=expected_updated_at:raise ValueError('Workspace changed. Reload and review current state.')
-        if db.execute('SELECT 1 FROM provisioning WHERE tenant_id=?',(row['id'],)).fetchone():raise ValueError('Provisioning has started; module changes require a controlled upgrade.')
+        if db.execute('SELECT 1 FROM provisioning WHERE tenant_id=?',(row['id'],)).fetchone() or db.execute('SELECT 1 FROM hotel_adoption WHERE tenant_id=?',(row['id'],)).fetchone():raise ValueError('Provisioning or adoption has started; module changes require a controlled upgrade.')
         if preset not in PRESET_OPTIONS[row['industry']]:raise ValueError('Invalid module configuration for industry.')
         if selected_preset(row)==preset:return
         if db.execute('SELECT 1 FROM subscription_term WHERE tenant_id=?',(row['id'],)).fetchone():raise ValueError('Existing subscription terms bind this package; use a controlled contract upgrade.')
@@ -69,6 +69,11 @@ def connect(path):
         tenant_id TEXT PRIMARY KEY REFERENCES tenant(id), image TEXT NOT NULL,
         project TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('prepared','verified')),
         updated_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS hotel_adoption(
+        tenant_id TEXT PRIMARY KEY REFERENCES tenant(id), manifest_sha256 TEXT NOT NULL UNIQUE,
+        archive_sha256 TEXT NOT NULL, table_count INTEGER NOT NULL, row_count INTEGER NOT NULL,
+        state TEXT NOT NULL CHECK(state IN ('shadow_verified','cutover_reviewed')),
+        evidence TEXT NOT NULL, updated_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS event(
         id INTEGER PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenant(id),
         action TEXT NOT NULL, operator TEXT NOT NULL, evidence TEXT NOT NULL,
@@ -103,6 +108,9 @@ def change_state(db,slug,state,operator,evidence,expected_updated_at=None):
         if row is None:raise ValueError('Unknown workspace.')
         if expected_updated_at is not None and row['updated_at']!=expected_updated_at:raise ValueError('Workspace changed. Reload and review current state.')
         if row['state']==state:raise ValueError('Workspace already in requested state.')
+        if state=='active':
+            adoption=db.execute('SELECT state FROM hotel_adoption WHERE tenant_id=?',(row['id'],)).fetchone()
+            if adoption and adoption['state']!='cutover_reviewed':raise ValueError('Existing hotel shadow must complete cutover review before activation.')
         db.execute('UPDATE tenant SET state=?,evidence=?,updated_at=? WHERE id=?',(state,evidence.strip(),now(),row['id']))
         db.execute('INSERT INTO event(tenant_id,action,operator,evidence,happened_at) VALUES (?,?,?,?,?)',(row['id'],state,operator,evidence.strip(),now()))
 
