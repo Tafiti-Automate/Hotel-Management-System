@@ -13,6 +13,7 @@ import EventFinanceCentre from './EventFinanceCentre'
 import { readBackendPayload, readBackendRecords, createBackendRecord, runBackendAction, errorMessage, downloadHotelProfitability } from '../lib/api'
 import { useApp } from '../state/AppContext'
 import { roleKey } from '../lib/access'
+import {hasIndustryModule,hotelFinanceSections} from '../lib/industryModules'
 import type { Row } from '../lib/data'
 import { isProfitabilityReport, profitabilityPeriod, reportingToday } from '../features/shared/profitabilityPeriod'
 
@@ -215,7 +216,8 @@ function ScopedFinancialReports() {
   const rows = data[section] || []
   const tableWindow=registerPage(rows,tablePage,50)
   const activeGroup=reportGroups.find(([,keys])=>(keys as readonly string[]).includes(section))?.[0]
-  const availableReports=(keys:readonly string[])=>sections.filter(([key])=>keys.includes(key)&&(!['customer_receivables','customer_credit_receipts','supplier_balances','bank_statements','asset_disposals','payroll_accruals','department_performance','period_close','event_finance'].includes(key)||['financial manager','general manager'].includes(role)))
+  const industryReportAllowed=(key:string)=>app.user.industryModules==null||!hotelFinanceSections.has(key)||hasIndustryModule(app.user,'hospitality')
+  const availableReports=(keys:readonly string[])=>sections.filter(([key])=>industryReportAllowed(key)&&keys.includes(key)&&(!['customer_receivables','customer_credit_receipts','supplier_balances','bank_statements','asset_disposals','payroll_accruals','department_performance','period_close','event_finance'].includes(key)||['financial manager','general manager'].includes(role)))
   const periods=['mtd_actual','mtd_budget','mtd_ly_actual','ytd_actual','ytd_budget','ytd_ly_actual']
   const pair=(key:string)=>[key,key+'_pct']
   const columns = ['hotel_profitability','hotel_department_profitability'].includes(section)?[...periods.slice(0,3).flatMap(pair),'label',...periods.slice(3).flatMap(pair)]:rows.length ? Object.keys(rows[0]).filter(k => k !== 'id') : []
@@ -248,7 +250,7 @@ function ScopedFinancialReports() {
     <p className="fr-reconciliation-note" role="status">Statements draw automatically from posted internal journals. POS reports are operational evidence only; reconciliation remains required before revenue, cash, receivables, assets or opening balances are finalized.</p>
     <nav className="axis-finance-groups" aria-label="Financial report categories">{reportGroups.map(([group,keys])=>{const reports=availableReports(keys);return reports.length>0&&<button type="button" key={group} disabled={busy} aria-pressed={activeGroup===group} onClick={()=>{if(activeGroup!==group)selectReport(reports[0][0])}}>{group}</button>})}</nav>
     <div className="fr-controls">
-      <label>Report <select value={section} disabled={busy} onChange={e=>selectReport(e.target.value)}>{reportGroups.map(([group,keys])=><optgroup key={group} label={group}>{sections.filter(([key])=>(keys as readonly string[]).includes(key)&&(!['customer_receivables','customer_credit_receipts','supplier_balances','bank_statements','asset_disposals','payroll_accruals','department_performance','period_close','event_finance'].includes(key)||['financial manager','general manager'].includes(role))).map(([k,v])=><option key={k} value={k}>{v}</option>)}</optgroup>)}</select></label>
+      <label>Report <select value={section} disabled={busy} onChange={e=>selectReport(e.target.value)}>{reportGroups.map(([group,keys])=><optgroup key={group} label={group}>{sections.filter(([key])=>industryReportAllowed(key)&&(keys as readonly string[]).includes(key)&&(!['customer_receivables','customer_credit_receipts','supplier_balances','bank_statements','asset_disposals','payroll_accruals','department_performance','period_close','event_finance'].includes(key)||['financial manager','general manager'].includes(role))).map(([k,v])=><option key={k} value={k}>{v}</option>)}</optgroup>)}</select></label>
       {!['pos_sales','bank_statements','payroll_accruals','period_close','event_finance'].includes(section)&&<>{!['customer_receivables','customer_credit_receipts','supplier_balances','asset_disposals'].includes(section)&&<label>{profitability?'MTD from (automatic)':'From'} <input type="date" value={profitability?(selectedPeriod?.start || ''):start} readOnly={profitability} disabled={busy} onChange={e=>{setStart(e.target.value);setData({});setError('');setLoadedAt(null);setTablePage(1)}} /></label>}
       {!['customer_credit_receipts','supplier_balances','asset_disposals'].includes(section)&&<label>{section==='customer_receivables'?'As of':profitability?'Reporting date':'To'} <input type="date" value={end} disabled={busy} max={profitability?reportingToday():undefined} min={profitability?'1901-01-01':undefined} onChange={e=>changeEnd(e.target.value)} /></label>}
       <button type="button" className="fr-load-primary" disabled={busy||(profitability&&!selectedPeriod)} onClick={()=>void refresh()}>{busy?'Loading…':'Load report'}</button>

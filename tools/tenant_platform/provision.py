@@ -57,23 +57,29 @@ def spec(row,image,secret):
         },networks={'database':{'internal':True},'platform':{'external':True,'name':NETWORK}},volumes={'postgres_data':{},'media_data':{}})
 
 def prepare(db,row,root,image,operator):
-    private_dir(root)
-    if not IMAGE.fullmatch(image):raise ValueError('Invalid versioned local backend image.')
-    dest=Path(root)/project(row)
-    if dest.exists():raise ValueError('Provisioning bundle already exists. Reuse the original bundle; never regenerate credentials.')
-    if db.execute('SELECT 1 FROM provisioning WHERE tenant_id=?',(row['id'],)).fetchone():raise ValueError('Provisioning record already exists.')
-    secrets_map={k:secrets.token_hex(48) for k in ('db','django','audit')}
-    with tempfile.TemporaryDirectory(dir=root,prefix='.prepare-') as tmp:
-        out=Path(tmp)/'bundle';out.mkdir(mode=0o700)
-        private_write(out/'compose.json',json.dumps(spec(row,image,secrets_map),indent=2))
-        private_write(out/'manifest.json',json.dumps(dict(tenant_id=row['id'],slug=row['slug'],host=row['host'],profile=tenant_env(row)['AXIS_DEPLOYMENT_PROFILE'],image=image,project=project(row)),indent=2))
-        # Preserve the generated files on a DB write failure rather than ever
-        # generating replacement credentials for an already created volume.
-        out.rename(dest)
+    # Serialize initial module selection and infrastructure preparation.
+    # Read the latest pending row while holding the registry write lock.
     with db:
-        db.execute('INSERT INTO provisioning VALUES (?,?,?,?,?)',(row['id'],image,project(row),'prepared',now()))
-        db.execute('INSERT INTO event(tenant_id,action,operator,evidence,happened_at) VALUES (?,?,?,?,?)',(row['id'],'provision_prepared',operator,'Private infrastructure bundle generated; not started.',now()))
-    return dest
+        db.execute('BEGIN IMMEDIATE')
+        row=row_for(db,row['slug'])
+        private_dir(root)
+        if not IMAGE.fullmatch(image):raise ValueError('Invalid versioned local backend image.')
+        dest=Path(root)/project(row)
+        if dest.exists():raise ValueError('Provisioning bundle already exists. Reuse the original bundle; never regenerate credentials.')
+        if db.execute('SELECT 1 FROM provisioning WHERE tenant_id=?',(row['id'],)).fetchone():raise ValueError('Provisioning record already exists.')
+        secrets_map={k:secrets.token_hex(48) for k in ('db','django','audit')}
+        with tempfile.TemporaryDirectory(dir=root,prefix='.prepare-') as tmp:
+            out=Path(tmp)/'bundle';out.mkdir(mode=0o700)
+            private_write(out/'compose.json',json.dumps(spec(row,image,secrets_map),indent=2))
+            private_write(out/'manifest.json',json.dumps(dict(tenant_id=row['id'],slug=row['slug'],host=row['host'],profile=tenant_env(row)['AXIS_DEPLOYMENT_PROFILE'],image=image,project=project(row)),indent=2))
+            # Preserve the generated files on a DB write failure rather than ever
+            # generating replacement credentials for an already created volume.
+            out.rename(dest)
+        with db:
+            db.execute('INSERT INTO provisioning VALUES (?,?,?,?,?)',(row['id'],image,project(row),'prepared',now()))
+            db.execute('INSERT INTO event(tenant_id,action,operator,evidence,happened_at) VALUES (?,?,?,?,?)',(row['id'],'provision_prepared',operator,'Private infrastructure bundle generated; not started.',now()))
+        return dest
+
 
 def read_bundle(db,row,root):
     private_dir(root)

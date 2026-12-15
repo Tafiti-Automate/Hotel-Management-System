@@ -69,7 +69,11 @@ function apiRoot(): string {
 
 // ---- Auth (DRF token) ----------------------------------------------------
 
+import type {IndustryModule} from './industryModules'
+
 export interface AuthUser {
+  tenant_id?: string
+  industry_modules?: IndustryModule[]|null
   deployment_profile?: 'hospitality' | 'retail_preview'
   id: string
   user_id?: string

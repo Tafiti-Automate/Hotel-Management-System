@@ -15,7 +15,7 @@ import stat
 import time
 from urllib.parse import parse_qs,quote
 from wsgiref.simple_server import make_server
-from registry import connect, register, change_state, render, tenant_env, PROFILES, SLUG
+from registry import connect, register, change_state, render, tenant_env, PROFILES, SLUG, PRESET_OPTIONS, selected_preset, configure_modules
 
 COOKIE='axis_provider_session'
 STYLE=Path(__file__).with_name('console.css')
@@ -153,6 +153,11 @@ class Console:
         title='Suspend registry entry' if action=='suspended' else 'Approve activation'
         body+=f'<section><h2>Lifecycle decision</h2><p>Record actual isolation, migration and operational evidence. This changes the registry only, not the running gateway.</p><form class="stack" method="post" action="/business/{esc(row["slug"])}/state">{hidden("csrf",csrf)}{hidden("state",action)}{hidden("updated_at",row["updated_at"])}<label>Decision evidence<textarea required name="evidence" minlength="20" maxlength="1000" rows="4"></textarea></label><label class="check"><input type="checkbox" name="confirm" value="yes" required> I understand that a separate controlled routing release and deployment are required.</label><button class="{ "danger" if action=="suspended" else ""}">{title}</button></form></section>'
         provisioning=db.execute('SELECT * FROM provisioning WHERE tenant_id=?',(row['id'],)).fetchone()
+        body+='<section><h2>Industry modules</h2><p>Selected configuration: '+esc(PRESET_OPTIONS[row['industry']][selected_preset(row)])+'</p><p>Shared ERP remains available. Checkout includes returns to protect transaction reconciliation. Role permissions still apply.</p>'
+        if row['state']=='pending' and not provisioning:
+            body+='<form class="stack" method="post" action="/business/'+esc(row['slug'])+'/modules">'+hidden('csrf',csrf)+hidden('updated_at',row['updated_at'])+'<label>Module configuration'+select('preset',list(PRESET_OPTIONS[row['industry']].items()),selected_preset(row))+'</label><button>Save initial configuration</button></form>'
+        else:body+='<p>Configuration locked after provisioning or activation. A controlled release is required for changes.</p>'
+        body+='</section>'
         if provisioning:
             body+='<section><h2>Infrastructure provisioning</h2><p>Status: '+esc(provisioning['status'])+' · Image: '+esc(provisioning['image'])+' · Project: '+esc(provisioning['project'])+'</p><p>Private worker checks are separate from public routing and client acceptance.</p></section>'
         else:
@@ -222,13 +227,16 @@ class Console:
                     if form.get('confirm')!='yes':raise ValueError('Confirmation required.')
                     target=self.releases/('release-'+secrets.token_hex(16));render(db,target)
                     return self.redirect(start,'/releases')
-                match=re.fullmatch(r'/business/([a-z0-9][a-z0-9-]{0,47})(/state)?',path)
+                match=re.fullmatch(r'/business/([a-z0-9][a-z0-9-]{0,47})(/state|/modules)?',path)
                 if match:
                     slug=match.group(1)
                     row=db.execute('SELECT * FROM tenant WHERE slug=?',(slug,)).fetchone()
                     if row is None:return self.response(start,'404 Not Found',page('Not found','<h1>Workspace not found</h1>',True,csrf))
                     if method=='GET' and not match.group(2):return self.response(start,'200 OK',self.detail(db,row,csrf))
-                    if method=='POST' and match.group(2):
+                    if method=='POST' and match.group(2)=='/modules':
+                        configure_modules(db,slug,form.get('preset',''),self.operator,form.get('updated_at',''))
+                        return self.redirect(start,'/business/'+slug)
+                    if method=='POST' and match.group(2)=='/state':
                         if form.get('confirm')!='yes' or not form.get('updated_at'):raise ValueError('Confirmation and current workspace version required.')
                         change_state(db,slug,form.get('state',''),self.operator,form.get('evidence',''),expected_updated_at=form['updated_at'])
                         return self.redirect(start,'/business/'+slug)

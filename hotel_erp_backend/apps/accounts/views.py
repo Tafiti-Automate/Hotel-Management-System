@@ -73,6 +73,7 @@ def _user_payload(user, request=None) -> dict:
         "permissions": sorted(user.get_all_permissions()),
         "deployment_profile": getattr(settings, "AXIS_DEPLOYMENT_PROFILE", "hospitality"),
         "tenant_id": getattr(settings, "AXIS_TENANT_ID", ""),
+        "industry_modules": getattr(settings, "AXIS_INDUSTRY_MODULES", None),
     }
 
 

@@ -1,4 +1,7 @@
+import {industryRouteAllowed,type IndustryModule} from './industryModules'
+
 export interface AccessUser {
+  industryModules?: IndustryModule[]|null
   deploymentProfile?: 'hospitality' | 'retail_preview'
   role: string
   isSuperuser: boolean
@@ -232,6 +235,7 @@ const retailPreviewRoles = new Set(['cashier','general manager','financial manag
 const hospitalityOnly = new Set(['bar-pos','front-desk-reservations','front-desk-rooms','pos-menu-management','recipes-production','recipes-detail','menu-engineering','pos-control','pos-reconciliation','pos-report-centre','hotel-night-audit','accommodation-billing','housekeeping-centre','maintenance-centre','laundry-centre','minibar-centre','events-centre','recreation-centre','lost-property-centre','membership-centre','delivery-centre'])
 
 export function canAccessRoute(user: AccessUser, route: string): boolean {
+  if(user.industryModules!=null&&!industryRouteAllowed(user,route))return false
   const role = roleKey(user)
   if (route === 'retail-devices') return user.deploymentProfile === 'retail_preview' && (user.isSuperuser || retailPreviewRoles.has(role))
   if (route === 'retail-performance') return user.deploymentProfile === 'retail_preview' && !user.isSuperuser && ['general manager','financial manager','cost controller'].includes(role)
@@ -341,7 +345,9 @@ export function operationsLandingFor(user: AccessUser): { route: string; crumb: 
     cashier: { route: 'bar-pos', crumb: 'Cashier POS register' },
     'bar supervisor': { route: 'bar-pos', crumb: 'Bar supervisor' },
   }
-  if (user.deploymentProfile === 'retail_preview' && role === 'cashier') return {route:'retail-checkout',crumb:'Retail checkout'}
+  if (user.deploymentProfile === 'retail_preview' && role === 'cashier') {
+    for(const [route,crumb] of [['retail-checkout','Retail checkout'],['retail-catalogue','Retail catalogue'],['retail-devices','POS diagnostics']])if(canAccessRoute(user,route))return {route,crumb}
+  }
   const preferred = roleLanding[role]
   if (preferred && canAccessRoute(user, preferred.route)) return preferred
   const candidates = [

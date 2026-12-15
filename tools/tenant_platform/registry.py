@@ -20,6 +20,31 @@ HOST=re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{
 DB=re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_.:-]{2,159}\Z')
 PROFILES={'hotel':'hospitality','supermarket':'retail_preview','retail_shop':'retail_preview'}
 
+PRESET_OPTIONS={
+    'hotel':{'hotel_full':'Full hospitality suite','shared_only':'Shared ERP only'},
+    'supermarket':{'retail_full':'Full retail suite','retail_checkout':'Retail checkout and returns','retail_catalogue':'Retail catalogue and devices','shared_only':'Shared ERP only'},
+    'retail_shop':{'retail_full':'Full retail suite','retail_checkout':'Retail checkout and returns','retail_catalogue':'Retail catalogue and devices','shared_only':'Shared ERP only'},
+}
+DEFAULT_PRESET={'hotel':'hotel_full','supermarket':'retail_full','retail_shop':'retail_full'}
+
+def selected_preset(row):
+    value=row['module_preset'] if 'module_preset' in row.keys() else ''
+    return value or DEFAULT_PRESET[row['industry']]
+
+def configure_modules(db,slug,preset,operator,expected_updated_at):
+    if not operator.strip():raise ValueError('Operator required.')
+    with db:
+        db.execute('BEGIN IMMEDIATE')
+        row=db.execute('SELECT * FROM tenant WHERE slug=?',(slug,)).fetchone()
+        if not row or row['state']!='pending':raise ValueError('Only pending workspaces can change initial module configuration.')
+        if row['updated_at']!=expected_updated_at:raise ValueError('Workspace changed. Reload and review current state.')
+        if db.execute('SELECT 1 FROM provisioning WHERE tenant_id=?',(row['id'],)).fetchone():raise ValueError('Provisioning has started; module changes require a controlled upgrade.')
+        if preset not in PRESET_OPTIONS[row['industry']]:raise ValueError('Invalid module configuration for industry.')
+        if selected_preset(row)==preset:return
+        ts=now()
+        db.execute('UPDATE tenant SET module_preset=?,updated_at=? WHERE id=?',(preset,ts,row['id']))
+        db.execute('INSERT INTO event(tenant_id,action,operator,evidence,happened_at) VALUES (?,?,?,?,?)',(row['id'],'modules_configured',operator,'Initial module preset: '+preset,ts))
+
 def now():return datetime.now(timezone.utc).isoformat()
 
 def connect(path):
@@ -48,6 +73,11 @@ def connect(path):
         action TEXT NOT NULL, operator TEXT NOT NULL, evidence TEXT NOT NULL,
         happened_at TEXT NOT NULL);
     """)
+    # Upgrade older private registries without rewriting tenant identities.
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if "module_preset" not in {r[1] for r in db.execute("PRAGMA table_info(tenant)")}:
+            db.execute("ALTER TABLE tenant ADD COLUMN module_preset TEXT NOT NULL DEFAULT ''")
     return db
 
 def register(db,slug,name,host,industry,database_ref,operator):
@@ -58,7 +88,7 @@ def register(db,slug,name,host,industry,database_ref,operator):
     if not name.strip() or len(name)>150 or not operator.strip():raise ValueError('Business name and operator required.')
     key=str(uuid4());ts=now()
     with db:
-        db.execute("INSERT INTO tenant VALUES (?,?,?,?,?,?,'pending','',?,?)",(key,slug,name.strip(),host,industry,database_ref,ts,ts))
+        db.execute("INSERT INTO tenant(id,slug,name,host,industry,database_ref,state,evidence,created_at,updated_at) VALUES (?,?,?,?,?,?,'pending','',?,?)",(key,slug,name.strip(),host,industry,database_ref,ts,ts))
         db.execute("INSERT INTO event(tenant_id,action,operator,evidence,happened_at) VALUES (?,?,?,?,?)",(key,'register',operator,'New workspace registered; not provisioned.',ts))
     return key
 
@@ -77,12 +107,16 @@ def worker(row):return 'axis-tenant-'+row['slug']+':8000'
 
 def tenant_env(row):
     profile=PROFILES[row['industry']]
-    return {'AXIS_TENANT_ID':row['id'],'AXIS_TENANT_HOST':row['host'],'AXIS_DEPLOYMENT_PROFILE':profile,
+    result={'AXIS_TENANT_ID':row['id'],'AXIS_TENANT_HOST':row['host'],'AXIS_DEPLOYMENT_PROFILE':profile,
             'AXIS_RETAIL_ISOLATED_INSTALLATION':'1' if profile=='retail_preview' else '0',
             'AXIS_RETAIL_CASH_PILOT':'0','AXIS_RETAIL_FEFO_PILOT':'0','AXIS_RETAIL_REFUND_PILOT':'0','AXIS_RETAIL_STOCK_RECOVERY':'0',
             'AXIS_RETAIL_FISCAL_POLICY':'internal_test','DJANGO_ALLOWED_HOSTS':row['host'],
             'DJANGO_CSRF_TRUSTED_ORIGINS':'https://'+row['host'],'CORS_ALLOWED_ORIGINS':'https://'+row['host'],
             'PASSWORD_RESET_FRONTEND_URL':'https://'+row['host']+'/login'}
+    # Old default bundles retain their exact configuration. Explicit selections
+    # are immutable once provisioning begins.
+    if selected_preset(row)!=DEFAULT_PRESET[row['industry']]:result['AXIS_MODULE_PRESET']=selected_preset(row)
+    return result
 
 def render(db,destination):
     target=Path(destination)
@@ -146,6 +180,7 @@ def main():
     for cmd in ('activate','suspend'):
         s=sub.add_parser(cmd);s.add_argument('slug');s.add_argument('--operator',required=True);s.add_argument('--evidence',required=True)
     sub.add_parser('list')
+    modules=sub.add_parser('modules');modules.add_argument('slug');modules.add_argument('--preset',required=True);modules.add_argument('--operator',required=True)
     env=sub.add_parser('worker-config');env.add_argument('slug')
     bundle=sub.add_parser('render');bundle.add_argument('destination',type=Path)
     a=p.parse_args()
@@ -154,6 +189,11 @@ def main():
             if a.command=='register':print(register(db,a.slug,a.name,a.host,a.industry,a.database_ref,a.operator))
             elif a.command in ('activate','suspend'):change_state(db,a.slug,'active' if a.command=='activate' else 'suspended',a.operator,a.evidence)
             elif a.command=='list':print(json.dumps([dict(r) for r in db.execute('SELECT * FROM tenant ORDER BY slug')],indent=2))
+            elif a.command=='modules':
+                row=db.execute('SELECT * FROM tenant WHERE slug=?',(a.slug,)).fetchone()
+                if not row:raise ValueError('Unknown workspace.')
+                configure_modules(db,a.slug,a.preset,a.operator,row['updated_at'])
+                print('Initial module configuration saved.')
             elif a.command=='worker-config':
                 row=db.execute('SELECT * FROM tenant WHERE slug=?',(a.slug,)).fetchone()
                 if not row:raise ValueError('Unknown workspace.')
