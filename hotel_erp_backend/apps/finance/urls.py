@@ -20,7 +20,7 @@ from .bank_statements import BankStatementCentre, BankStatementDetail, BankState
 from .asset_disposal import AssetDisposals
 from .payroll_ledger import PayrollAccrualCentre
 from .department_performance import DepartmentPerformance
-from .client_finance_reports import DailyTrialBalance, DepartmentJournal, DepartmentCodes, DepartmentAttribution
+from .client_finance_reports import DailyTrialBalance, DepartmentJournal, DepartmentCodes, DepartmentAttribution, DepartmentMappings, DepartmentMappingDecision
 from .period_close import PeriodCloseCentre, PeriodCloseDetail, PeriodCloseDecision
 from .event_finance import EventFinanceCentre, EventFinanceDetail
 from .financial_reports import FinancialStatements, FinancialAccounts, FinancialJournals, FinancialJournalAction, FinancialAssets, FinancialAssetReceipts, FinancialAssetAcquisitions, FinancialAssetDepreciation, FinancialPOSReports, FinancialReconciliations, FinancialReconciliationConfirm
@@ -103,6 +103,8 @@ urlpatterns = router.urls + [
     path('financial-reports/department-journal/', DepartmentJournal.as_view()),
     path('financial-reports/department-codes/', DepartmentCodes.as_view()),
     path('financial-reports/department-attribution/', DepartmentAttribution.as_view()),
+    path('financial-reports/department-mappings/', DepartmentMappings.as_view()),
+    path('financial-reports/department-mappings/<uuid:mapping_id>/decision/', DepartmentMappingDecision.as_view()),
     path('financial-reports/pos-reports/', FinancialPOSReports.as_view()),
     path('financial-reports/pos-report-centre/', POSReportCatalogue.as_view()),
     path('financial-reports/pos-report-centre/<str:report_id>/', POSReportData.as_view()),

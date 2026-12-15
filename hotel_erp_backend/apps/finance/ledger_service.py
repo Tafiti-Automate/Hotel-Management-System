@@ -163,6 +163,8 @@ def post_journal(*, actor, branch_id, journal_id):
         validate_post(journal)
     journal.status, journal.posted_by, journal.posted_at = 'posted', actor, timezone.now()
     journal.save(update_fields=('status', 'posted_by', 'posted_at'))
+    from .department_automation import attribute_posted_journal
+    attribute_posted_journal(journal)
     return journal
 
 

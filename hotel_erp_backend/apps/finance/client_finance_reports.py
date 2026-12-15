@@ -12,7 +12,7 @@ from apps.audit_logs.services import record_audit
 from apps.hospitality.models import POSCashReceipt, POSElectronicReceipt, ReservationDeposit
 from .financial_reports import FinancialBase, DateInput, checked
 from .ledger_service import posted_statements
-from .ledger_models import LedgerLine, LedgerAccount, LedgerJournal, ReportingDepartment, LedgerDepartmentAttribution
+from .ledger_models import LedgerLine, LedgerAccount, LedgerJournal, ReportingDepartment, LedgerDepartmentAttribution, DepartmentSourceMapping
 
 ZERO=Decimal("0.00")
 def money(v): return format(v,'.2f')
@@ -106,10 +106,13 @@ class DepartmentJournal(FinancialBase):
             if l.account.kind=="liability":g["liability_credit"]+=l.credit;g["liability_debit"]+=l.debit
             rows.append(dict(id=str(l.pk),department_code=code,department=name,business_date=l.journal.business_date,
                              journal=l.journal.source_key,account=l.account.code,account_name=l.account.name,
-                             kind=l.account.kind,debit=money(l.debit),credit=money(l.credit),attribution="reviewed" if tag else "unallocated"))
-        return output({"department_journal":rows,"department_totals":[dict(department_code=c,department=n,**{k:money(v) for k,v in g.items()}) for (c,n),g in sorted(grouped.items())],
+                             kind=l.account.kind,debit=money(l.debit),credit=money(l.credit),attribution=("automatic" if tag.evidence.startswith("Approved source mapping ") else "reviewed") if tag else "unallocated"))
+        from apps.inventory.models import StoreLocation
+        return output({"department_mappings":[{"id":str(m.pk),"scope":m.scope_key,"department":m.department.code,"effective_date":m.effective_date,"status":m.status,"evidence":m.evidence,"review_note":m.review_note} for m in DepartmentSourceMapping.objects.filter(branch_id=branch).select_related("department").order_by("-created_at")],
+                       "mapping_outlets":[{"id":str(o.pk),"name":o.name} for o in StoreLocation.objects.filter(branch_id=branch,is_active=True,is_virtual_transit=False).order_by("name")],
+                       "department_journal":rows,"department_totals":[dict(department_code=c,department=n,**{k:money(v) for k,v in g.items()}) for (c,n),g in sorted(grouped.items())],
                        "departments":[{"id":str(d.pk),"code":d.code,"name":d.name} for d in ReportingDepartment.objects.filter(branch_id=branch)],
-                       "notices":[{"label":"All posted non-opening lines are included exactly once, including unallocated. Liability columns include taxes and other liabilities; inspect account detail. No automatic historical allocation or split-line assumption."}]})
+                       "notices":[{"label":"All posted non-opening lines are included exactly once, including unallocated. Liability columns include taxes and other liabilities; inspect account detail. Approved source mappings apply at future posting; no historical backfill or split-line assumption."}]})
 
 class DepartmentCodes(FinancialBase):
     @transaction.atomic
@@ -148,3 +151,54 @@ class DepartmentAttribution(FinancialBase):
             if not new and (tag.department_id!=d.pk or tag.evidence!=v["evidence"]):raise ValidationError("Existing attribution is immutable; correction requires a controlled reporting adjustment.")
             if new:record_audit(action="ledger_department_attributed",entity_type="finance.LedgerLine",entity_id=str(l.pk),actor=request.user,metadata={"code":d.code})
         return output({"reviewed":len(lines)})
+
+class DepartmentMappings(FinancialBase):
+    @transaction.atomic
+    def post(self,request):
+        from apps.inventory.models import StoreLocation
+        from .ledger_models import DepartmentSourceMapping
+        branch=self.scope(request)["branch_id"];role(request,"Financial Manager")
+        class Input(serializers.Serializer):
+            department=serializers.UUIDField()
+            outlet=serializers.UUIDField(required=False,allow_null=True,default=None)
+            effective_date=serializers.DateField()
+            evidence=serializers.CharField(min_length=12,max_length=500)
+        s=Input(data=request.data);s.is_valid(raise_exception=True);v=s.validated_data
+        Branch.objects.select_for_update().get(pk=branch)
+        d=ReportingDepartment.objects.filter(pk=v["department"],branch_id=branch).first()
+        if not d:raise ValidationError("Select a property reporting department.")
+        outlet=v["outlet"]
+        if outlet and not StoreLocation.objects.filter(pk=outlet,branch_id=branch,is_active=True,is_virtual_transit=False).exists():
+            raise ValidationError("Select a physical outlet in this property.")
+        key="outlet:"+str(outlet) if outlet else "accommodation"
+        existing=DepartmentSourceMapping.objects.filter(branch_id=branch,scope_key=key,status__in=("draft","approved")).first()
+        if existing:
+            if existing.department_id==d.pk and existing.effective_date==v["effective_date"] and existing.evidence==v["evidence"] and existing.prepared_by_id==request.user.pk:
+                return output({"id":str(existing.pk),"status":existing.status})
+            raise ValidationError("An active mapping already exists. No automatic overwrite is permitted.")
+        if v["effective_date"]<timezone.localdate():raise ValidationError("Effective date cannot precede today.")
+        row=DepartmentSourceMapping.objects.create(branch_id=branch,scope_key=key,department=d,effective_date=v["effective_date"],evidence=v["evidence"],prepared_by=request.user)
+        record_audit(action="department_mapping_prepared",entity_type="finance.DepartmentSourceMapping",entity_id=str(row.pk),actor=request.user,metadata={"scope":key})
+        return output({"id":str(row.pk),"status":row.status},201)
+
+
+class DepartmentMappingDecision(FinancialBase):
+    @transaction.atomic
+    def post(self,request,mapping_id):
+        from .ledger_models import DepartmentSourceMapping
+        branch=self.scope(request)["branch_id"];role(request,"General Manager")
+        class Input(serializers.Serializer):
+            decision=serializers.ChoiceField(choices=("approved","rejected"))
+            note=serializers.CharField(min_length=12,max_length=500)
+        s=Input(data=request.data);s.is_valid(raise_exception=True);v=s.validated_data
+        Branch.objects.select_for_update().get(pk=branch)
+        row=DepartmentSourceMapping.objects.select_for_update().filter(pk=mapping_id,branch_id=branch,department__branch_id=branch).first()
+        if not row or row.prepared_by_id==request.user.pk:raise ValidationError("Independent property mapping review required.")
+        if row.status==v["decision"] and row.reviewed_by_id==request.user.pk and row.review_note==v["note"]:
+            return output({"status":row.status})
+        if row.status!="draft":raise ValidationError("Only draft mappings may be reviewed.")
+        if v["decision"]=="approved" and row.effective_date<timezone.localdate():raise ValidationError("Reject and resubmit with a current or future effective date.")
+        row.status=v["decision"];row.review_note=v["note"];row.reviewed_by=request.user;row.reviewed_at=timezone.now()
+        row.save(update_fields=["status","review_note","reviewed_by","reviewed_at"])
+        record_audit(action="department_mapping_"+row.status,entity_type="finance.DepartmentSourceMapping",entity_id=str(row.pk),actor=request.user,metadata={"scope":row.scope_key})
+        return output({"status":row.status})

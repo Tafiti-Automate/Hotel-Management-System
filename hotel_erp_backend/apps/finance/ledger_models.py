@@ -131,3 +131,22 @@ class LedgerDepartmentAttribution(models.Model):
     evidence = models.CharField(max_length=500)
     reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name='+')
     reviewed_at = models.DateTimeField(auto_now_add=True)
+
+
+class DepartmentSourceMapping(models.Model):
+    """Maker-checker policy for whole-journal attribution at future posting."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    branch = models.ForeignKey('departments.Branch', on_delete=models.PROTECT)
+    scope_key = models.CharField(max_length=48)
+    department = models.ForeignKey(ReportingDepartment, on_delete=models.PROTECT)
+    effective_date = models.DateField()
+    evidence = models.CharField(max_length=500)
+    status = models.CharField(max_length=12, default='draft', choices=[(s,s.title()) for s in ('draft','approved','rejected')])
+    prepared_by = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name='+')
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name='+',null=True,blank=True)
+    review_note = models.CharField(max_length=500,blank=True)
+    reviewed_at = models.DateTimeField(null=True,blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('branch','scope_key'),condition=models.Q(status__in=('draft','approved')),name='fin_department_active_source')]
