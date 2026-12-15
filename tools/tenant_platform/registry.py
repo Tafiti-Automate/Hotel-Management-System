@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import stat
 import tempfile
 from uuid import uuid4
 
@@ -25,7 +26,7 @@ def connect(path):
     path=Path(path)
     if not path.exists():
         fd=os.open(path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600);os.close(fd)
-    if path.is_symlink() or path.stat().st_mode & 0o077:
+    if path.is_symlink() or not stat.S_ISREG(path.stat().st_mode) or path.stat().st_mode & 0o077:
         raise ValueError('Registry must be a private regular file (0600).')
     db=sqlite3.connect(path,timeout=20)
     db.row_factory=sqlite3.Row
@@ -57,12 +58,13 @@ def register(db,slug,name,host,industry,database_ref,operator):
         db.execute("INSERT INTO event(tenant_id,action,operator,evidence,happened_at) VALUES (?,?,?,?,?)",(key,'register',operator,'New workspace registered; not provisioned.',ts))
     return key
 
-def change_state(db,slug,state,operator,evidence):
+def change_state(db,slug,state,operator,evidence,expected_updated_at=None):
     if state not in ('active','suspended') or not operator.strip() or not 20<=len(evidence.strip())<=1000:raise ValueError('Provide operator and documented acceptance/suspension evidence (20–1000 characters).')
     with db:
         db.execute('BEGIN IMMEDIATE')
         row=db.execute('SELECT * FROM tenant WHERE slug=?',(slug,)).fetchone()
         if row is None:raise ValueError('Unknown workspace.')
+        if expected_updated_at is not None and row['updated_at']!=expected_updated_at:raise ValueError('Workspace changed. Reload and review current state.')
         if row['state']==state:raise ValueError('Workspace already in requested state.')
         db.execute('UPDATE tenant SET state=?,evidence=?,updated_at=? WHERE id=?',(state,evidence.strip(),now(),row['id']))
         db.execute('INSERT INTO event(tenant_id,action,operator,evidence,happened_at) VALUES (?,?,?,?,?)',(row['id'],state,operator,evidence.strip(),now()))
