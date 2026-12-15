@@ -169,3 +169,22 @@ class LedgerDepartmentSplit(models.Model):
             models.UniqueConstraint(fields=('line','department'),name='fin_department_split_unique'),
             models.CheckConstraint(condition=models.Q(debit__gt=0,credit=0)|models.Q(credit__gt=0,debit=0),name='fin_department_split_one_side'),
         ]
+
+
+class SharedCostAllocation(models.Model):
+    """Independently reviewed reporting allocation; not a new expense or journal."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    line = models.ForeignKey(LedgerLine,on_delete=models.PROTECT,related_name='shared_cost_proposals')
+    basis = models.CharField(max_length=16,choices=[('percentage','Percentage'),('consumption','Actual consumption')])
+    unit = models.CharField(max_length=40,blank=True)
+    shares = models.JSONField(default=list)
+    evidence = models.CharField(max_length=500)
+    status = models.CharField(max_length=12,default='draft',choices=[(s,s.title()) for s in ('draft','approved','rejected')])
+    prepared_by = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name='+')
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name='+',null=True,blank=True)
+    review_note = models.CharField(max_length=500,blank=True)
+    reviewed_at = models.DateTimeField(null=True,blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('line',),condition=models.Q(status__in=('draft','approved')),name='fin_shared_cost_active')]

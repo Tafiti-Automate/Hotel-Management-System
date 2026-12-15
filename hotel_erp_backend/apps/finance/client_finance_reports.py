@@ -12,7 +12,7 @@ from apps.audit_logs.services import record_audit
 from apps.hospitality.models import POSCashReceipt, POSElectronicReceipt, ReservationDeposit, POSCashReversal, POSItemReturn, FolioSettlement, CustomerCreditReceipt
 from .financial_reports import FinancialBase, DateInput, checked
 from .ledger_service import posted_statements
-from .ledger_models import LedgerLine, LedgerAccount, LedgerJournal, ReportingDepartment, LedgerDepartmentAttribution, DepartmentSourceMapping, LedgerDepartmentSplit
+from .ledger_models import LedgerLine, LedgerAccount, LedgerJournal, ReportingDepartment, LedgerDepartmentAttribution, DepartmentSourceMapping, LedgerDepartmentSplit, SharedCostAllocation
 
 ZERO=Decimal("0.00")
 def money(v): return format(v,'.2f')
@@ -117,7 +117,7 @@ class DepartmentJournal(FinancialBase):
             if splits:
                 if tag or any(s.department.branch_id!=branch for s in splits) or sum((s.debit for s in splits),ZERO)!=l.debit or sum((s.credit for s in splits),ZERO)!=l.credit:
                     raise ValidationError("Department split does not reconcile to its posted ledger line.")
-                portions=[(s.code_snapshot,s.name_snapshot,s.debit,s.credit,"payroll split",str(s.pk)) for s in splits]
+                portions=[(s.code_snapshot,s.name_snapshot,s.debit,s.credit,("shared cost split" if s.evidence.startswith("Shared cost ") else "payroll split"),str(s.pk)) for s in splits]
             else:
                 code,name=(tag.code_snapshot,tag.name_snapshot) if tag else ("UNALLOCATED","Unallocated — review required")
                 mode=("inherited" if tag.evidence.startswith("Inherited original journal ") else "automatic" if tag.evidence.startswith("Approved source mapping ") else "reviewed") if tag else "unallocated"
@@ -139,13 +139,16 @@ class DepartmentJournal(FinancialBase):
         gd=sum((g["debit"] for g in grouped.values()),ZERO);gc=sum((g["credit"] for g in grouped.values()),ZERO)
         ud=sum((g["debit"] for (code,name),g in grouped.items() if code=="UNALLOCATED"),ZERO)
         uc=sum((g["credit"] for (code,name),g in grouped.items() if code=="UNALLOCATED"),ZERO)
-        return output({"department_reconciliation":[{"gl_debit":money(gl["debit"] or ZERO),"gl_credit":money(gl["credit"] or ZERO),"department_debit":money(gd),"department_credit":money(gc),"debit_difference":money(gd-(gl["debit"] or ZERO)),"credit_difference":money(gc-(gl["credit"] or ZERO)),"unallocated_debit":money(ud),"unallocated_credit":money(uc)}],
+        from .shared_cost_allocation import proposal_row
+        proposals=SharedCostAllocation.objects.filter(line__in=qs).select_related("line__journal","line__account","prepared_by","reviewed_by").order_by("-created_at")
+        return output({"shared_cost_proposals":[proposal_row(p) for p in proposals],
+                       "department_reconciliation":[{"gl_debit":money(gl["debit"] or ZERO),"gl_credit":money(gl["credit"] or ZERO),"department_debit":money(gd),"department_credit":money(gc),"debit_difference":money(gd-(gl["debit"] or ZERO)),"credit_difference":money(gc-(gl["credit"] or ZERO)),"unallocated_debit":money(ud),"unallocated_credit":money(uc)}],
                        "department_mappings":[{"id":str(m.pk),"scope":m.scope_key,"department":m.department.code,"effective_date":m.effective_date,"status":m.status,"evidence":m.evidence,"review_note":m.review_note} for m in DepartmentSourceMapping.objects.filter(branch_id=branch).select_related("department").order_by("-created_at")],
                        "mapping_payroll_departments":[{"id":str(d.pk),"name":d.name} for d in Department.objects.filter(pk__in=department_ids).order_by("name")],
                        "mapping_outlets":[{"id":str(o.pk),"name":o.name} for o in StoreLocation.objects.filter(branch_id=branch,is_active=True,is_virtual_transit=False).order_by("name")],
                        "department_journal":rows,"department_totals":[dict(department_code=c,department=n,**{k:money(v) for k,v in g.items()}) for (c,n),g in sorted(grouped.items())],
                        "departments":[{"id":str(d.pk),"code":d.code,"name":d.name} for d in ReportingDepartment.objects.filter(branch_id=branch)],
-                       "notices":[{"label":"All posted non-opening amounts are included exactly once, including reconciled payroll splits and unallocated amounts. Liability columns include taxes and other liabilities; inspect account detail. Approved source mappings apply at future posting; no historical backfill. Payroll split values come only from finalized payroll evidence."}]})
+                       "notices":[{"label":"All posted non-opening amounts are included exactly once, including reconciled payroll/shared-cost splits and unallocated amounts. Liability columns include taxes and other liabilities; inspect account detail. Approved source mappings apply at future posting; no historical backfill. Payroll splits use finalized payroll evidence; shared costs use independently reviewed bases. Only expense debit lines are split; counterpart accounts remain as recorded."}]})
 
 class DepartmentCodes(FinancialBase):
     @transaction.atomic
@@ -179,7 +182,8 @@ class DepartmentAttribution(FinancialBase):
         ids=set(v["lines"])
         lines=list(LedgerLine.objects.filter(pk__in=ids,journal__branch_id=branch,journal__status="posted",journal__is_opening=False,account__branch_id=branch).select_related("journal"))
         if len(lines)!=len(ids):raise ValidationError("All selected lines must be posted non-opening lines in your property.")
-        if LedgerDepartmentSplit.objects.filter(line__in=lines).exists():raise ValidationError("Payroll split allocations cannot be overwritten by whole-line attribution.")
+        if LedgerDepartmentSplit.objects.filter(line__in=lines).exists():raise ValidationError("Split allocations cannot be overwritten by whole-line attribution.")
+        if SharedCostAllocation.objects.filter(line__in=lines,status="draft").exists():raise ValidationError("Resolve pending shared cost proposals before whole-line attribution.")
         for l in lines:
             tag,new=LedgerDepartmentAttribution.objects.get_or_create(line=l,defaults={"department":d,"code_snapshot":d.code,"name_snapshot":d.name,"evidence":v["evidence"],"reviewed_by":request.user})
             if not new and (tag.department_id!=d.pk or tag.evidence!=v["evidence"]):raise ValidationError("Existing attribution is immutable; correction requires a controlled reporting adjustment.")
