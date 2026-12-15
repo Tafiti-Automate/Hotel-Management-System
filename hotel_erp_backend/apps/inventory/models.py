@@ -1,3 +1,4 @@
+import uuid
 from decimal import Decimal
 
 from django.conf import settings
@@ -2904,3 +2905,51 @@ class MonthEndInventory(models.Model):
             models.UniqueConstraint(fields=("cycle", "department"), name="unique_month_end_cycle_department"),
         ]
         ordering = ("location_name", "pk")
+
+
+# Retail-specific configuration. Existing inventory balances remain authoritative.
+class RetailOffer(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    store = models.ForeignKey(StoreLocation,on_delete=models.PROTECT)
+    item = models.ForeignKey(Item,on_delete=models.PROTECT)
+    unit = models.ForeignKey(UnitOfMeasure,on_delete=models.PROTECT)
+    conversion_factor = models.DecimalField(max_digits=12,decimal_places=4)
+    weighted = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('store','item','unit'),name='retail_offer_store_item_unit'),
+                       models.CheckConstraint(condition=models.Q(conversion_factor__gt=0),name='retail_offer_positive_factor')]
+
+
+class RetailBarcode(models.Model):
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    store = models.ForeignKey(StoreLocation,on_delete=models.PROTECT)
+    offer = models.ForeignKey(RetailOffer,on_delete=models.PROTECT,related_name='barcodes')
+    code = models.CharField(max_length=100)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('store','code'),name='retail_barcode_store_code')]
+
+
+class RetailPrice(models.Model):
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    offer = models.ForeignKey(RetailOffer,on_delete=models.PROTECT,related_name='prices')
+    effective_date = models.DateField()
+    retail_price = models.DecimalField(max_digits=15,decimal_places=2)
+    wholesale_price = models.DecimalField(max_digits=15,decimal_places=2,null=True,blank=True)
+    wholesale_minimum = models.DecimalField(max_digits=12,decimal_places=4,null=True,blank=True)
+    tax_category = models.CharField(max_length=16,choices=[('standard','Standard'),('zero','Zero-rated'),('exempt','Exempt')])
+    tax_rate = models.DecimalField(max_digits=7,decimal_places=4)
+    evidence = models.CharField(max_length=500)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(retail_price__gt=0,tax_rate__gte=0,tax_rate__lte=100),name='retail_price_valid'),
+            models.CheckConstraint(condition=models.Q(wholesale_price__isnull=True,wholesale_minimum__isnull=True)|models.Q(wholesale_price__gt=0,wholesale_minimum__gt=0,wholesale_price__lte=models.F('retail_price')),name='retail_wholesale_valid'),
+        ]
+        indexes = [models.Index(fields=('offer','effective_date','created_at'),name='retail_price_effective_idx')]

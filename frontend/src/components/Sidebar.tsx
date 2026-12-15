@@ -236,7 +236,7 @@ export default function Sidebar() {
   const billingGroups = app.activeModule !== 'hr' ? [...operationalGroups,{heading:'Hotel billing',items:[{route:'accommodation-billing',label:'Accommodation Billing',icon:'receipt_long'},{route:'hotel-night-audit',label:'Hotel Night Audit',icon:'schedule'}]}] : operationalGroups
   const hotelGroups = app.activeModule !== 'hr' ? [...billingGroups,{heading:'Hotel operations',items:[{route:'housekeeping-centre',label:'Housekeeping Management',icon:'cleaning_services'},{route:'maintenance-centre',label:'Engineering & Maintenance',icon:'build'},{route:'laundry-centre',label:'Laundry & Linen',icon:'local_laundry_service'},{route:'minibar-centre',label:'Minibar Management',icon:'local_bar'},{route:'events-centre',label:'Conference & Events',icon:'event'},{route:'recreation-centre',label:'Recreation & Wellness',icon:'pool'},{route:'lost-property-centre',label:'Lost & Found',icon:'lost_property'}]}] : billingGroups
   const profileGroups = app.activeModule !== 'hr' && canAccessRoute(app.user,'retail-checkout-preview')
-    ? [{heading:'Retail preview',items:[{route:'retail-checkout-preview',label:'Checkout sandbox',icon:'point_of_sale'}]},...hotelGroups] : hotelGroups
+    ? [{heading:'Retail preview',items:[{route:'retail-checkout-preview',label:'Checkout sandbox',icon:'point_of_sale'},{route:'retail-catalogue',label:'Product catalogue',icon:'inventory_2'}]},...hotelGroups] : hotelGroups
   const groups = profileGroups
     .map((group) => ({ ...group, items: group.items.filter((item) => canAccessRoute(app.user, item.route)) }))
     .filter((group) => group.items.length)
