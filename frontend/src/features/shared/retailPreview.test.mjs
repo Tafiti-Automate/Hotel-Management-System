@@ -10,7 +10,10 @@ test('retail preview is opt in and hotel cashier access is preserved',()=>{
  assert.equal(canAccessRoute(retail,'retail-checkout-preview'),true)
  assert.equal(canAccessRoute(retail,'bar-pos'),false)
  assert.equal(canAccessRoute(retail,'front-office-reports'),false)
- assert.equal(operationsLandingFor(retail).route,'retail-checkout-preview')
+ assert.equal(operationsLandingFor(retail).route,'retail-checkout')
+ assert.equal(canAccessRoute(cashier,'retail-checkout'),false)
+ assert.equal(canAccessRoute(retail,'retail-checkout'),true)
+ assert.equal(canAccessRoute({...retail,role:'Financial Manager'},'retail-checkout'),false)
  assert.equal(canAccessRoute({...retail,role:'Receptionist'},'retail-checkout-preview'),false)
 })
 test('profile change invalidates session authority',()=>{

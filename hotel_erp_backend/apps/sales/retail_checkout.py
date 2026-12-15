@@ -225,6 +225,17 @@ class RetailCashCheckout(APIView):
         record_audit(action='retail_cash_recorded',entity_type='sales.RetailCashSale',entity_id=str(r.pk),actor=request.user)
         return output(receipt(r),201)
 
+class RetailReceiptHistory(APIView):
+    permission_classes=[IsAuthenticated]
+    def get(self,request,till_id):
+        emp,stores=cashier(request)
+        till=RetailTill.objects.filter(pk=till_id,cashier=emp,store__in=stores).first()
+        if not till:raise NotFound('Retail till not found.')
+        offset=serializers.IntegerField(min_value=0,max_value=1000000).run_validation(request.query_params.get('offset',0))
+        qs=RetailCashSale.objects.filter(till=till).select_related('journal').order_by('-created_at','-pk')
+        return output({'count':qs.count(),'results':[receipt(r) for r in qs[offset:offset+25]]})
+
+
 class RetailReceiptLookup(APIView):
     permission_classes=[IsAuthenticated]
     def get(self,request,till_id,request_key):

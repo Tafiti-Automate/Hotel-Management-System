@@ -1,0 +1,160 @@
+import {useCallback,useEffect,useRef,useState} from 'react'
+import {useApp} from '../state/AppContext'
+import {captureSessionGuard,createBackendRecord,readBackendPayload,errorMessage} from '../lib/api'
+import {amountCents,parsePending,pendingKey,signature,type Pending,type SaleLine,type CashRequest} from '../features/shared/retailCashRecovery'
+import './retail-preview.css'
+import './retail-checkout.css'
+
+type Store={id:string;name:string}
+type Offer={id:string;name:string;sku:string;unit:string;weighted:boolean;active:boolean;conversion_ok:boolean;requires_fefo:boolean;price:{retail_price:string}|null;available_packs:string}
+type CartLine=SaleLine&{product:Offer}
+type Till={id:string;store:string;status:string;business_date:string;opening_float:string;registered_cash_sales:string;expected_cash:string;closing_count:string|null;variance:string|null}
+type QuoteLine={offer:string;name:string;unit:string;quantity:string;unit_price:string;gross:string;tax:string}
+type Quote={lines:QuoteLine[];gross:string;net:string;tax:string;fingerprint:string}
+type Receipt=Quote&{id:string;request_key:string;receipt_number:string;business_date:string;tendered:string;change:string;journal_status:string;notice:string}
+const root='retail-checkout'
+const fmt=(v:string|number|undefined|null)=>v==null?'—':Number(v).toLocaleString('en-UG',{minimumFractionDigits:2,maximumFractionDigits:2})
+const linesOf=(cart:CartLine[]):SaleLine[]=>cart.map(({offer,quantity})=>({offer,quantity}))
+const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Kampala',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
+
+function printReceipt(r:Receipt){
+ const win=window.open('','_blank','width=420,height=680')
+ if(!win)throw new Error('Allow the receipt print window in your browser.')
+ win.opener=null
+ const doc=win.document;doc.title='Internal receipt '+r.receipt_number
+ const style=doc.createElement('style');style.textContent='body{font:12px monospace;margin:8mm;max-width:72mm;color:black;background:white}h1{font-size:15px}pre{white-space:pre-wrap}hr{border:0;border-top:1px dashed #777}@page{margin:4mm}';doc.head.append(style)
+ const add=(tag:string,text:string)=>{const e=doc.createElement(tag);e.textContent=text;doc.body.append(e)}
+ add('h1','TAFITI AXIS — Internal receipt');add('p',r.receipt_number+' · '+r.business_date);add('p','REPRINT / INTERNAL — NOT AN EFRIS INVOICE')
+ r.lines.forEach(l=>add('p',l.name+' / '+l.unit+' × '+l.quantity+' @ '+fmt(l.unit_price)+' = '+fmt(l.gross)))
+ doc.body.append(doc.createElement('hr'));add('pre','Total UGX '+fmt(r.gross)+'\nTax '+fmt(r.tax)+'\nCash '+fmt(r.tendered)+'\nChange '+fmt(r.change))
+ add('p',r.notice);win.focus();win.print()
+}
+
+export default function RetailCheckout(){
+ const app=useApp(),user=app.user.id,key=pendingKey(user)
+ const [stores,setStores]=useState<Store[]>([]),[store,setStore]=useState(''),[tills,setTills]=useState<Till[]>([]),[enabled,setEnabled]=useState(false),[loading,setLoading]=useState(true)
+ const [cart,setCart]=useState<CartLine[]>([]),[held,setHeld]=useState<CartLine[]|null>(null),[scan,setScan]=useState(''),[matches,setMatches]=useState<Offer[]>([])
+ const [quoted,setQuoted]=useState<{store:string;signature:string;value:Quote}|null>(null),[quoting,setQuoting]=useState(false),[quoteError,setQuoteError]=useState('')
+ const [cash,setCash]=useState(''),[float,setFloat]=useState(''),[count,setCount]=useState(''),[pending,setPending]=useState<Pending|null>(null),[storageError,setStorageError]=useState('')
+ const [busy,setBusy]=useState(false),[scanning,setScanning]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[last,setLast]=useState<Receipt|null>(null)
+ const [historyTill,setHistoryTill]=useState(''),[history,setHistory]=useState<Receipt[]>([]),[historyPage,setHistoryPage]=useState(0),[historyCount,setHistoryCount]=useState(0)
+ const input=useRef<HTMLInputElement>(null),actionLock=useRef(false),scanLock=useRef(false),seq=useRef(0),mounted=useRef(true)
+ const open=tills.find(t=>t.status==='open')
+ const cartSignature=signature(linesOf(cart))
+ const quote=quoted?.store===store&&quoted.signature===cartSignature?quoted.value:null
+ const tender=amountCents(cash),due=quote?amountCents(quote.gross):null
+ const blocked=busy||Boolean(pending)||Boolean(storageError)
+ const refreshPending=useCallback(()=>{
+  try{const p=parsePending(localStorage.getItem(key),user);setPending(p);setStorageError('');return p}
+  catch(e){setStorageError(errorMessage(e));return undefined}
+ },[key,user])
+ useEffect(()=>{mounted.current=true;refreshPending();const listener=(e:StorageEvent)=>{if(e.key===key||e.key===null)refreshPending()};window.addEventListener('storage',listener);return()=>{mounted.current=false;window.removeEventListener('storage',listener)}},[key,refreshPending])
+ const reload=useCallback(async()=>{
+  const valid=captureSessionGuard()
+  const [catalog,t]=await Promise.all([readBackendPayload<{stores:Store[]}>('retail-catalogue'),readBackendPayload<{pilot_enabled:boolean;tills:Till[]}>(root+'/tills')])
+  if(!valid()||!mounted.current)return
+  setStores(catalog.stores);setTills(t.tills);setEnabled(t.pilot_enabled)
+  setStore(old=>t.tills.find(v=>v.status==='open')?.store|| (catalog.stores.some(v=>v.id===old)?old:catalog.stores.length===1?catalog.stores[0].id:''))
+ },[])
+ useEffect(()=>{const valid=captureSessionGuard();void reload().catch(e=>{if(valid()&&mounted.current)setError(errorMessage(e))}).finally(()=>{if(valid()&&mounted.current)setLoading(false)})},[reload])
+ useEffect(()=>{
+  const id=++seq.current,valid=captureSessionGuard();setQuoted(null);setQuoteError('')
+  if(!store||!cart.length||pending||storageError){setQuoting(false);return}
+  setQuoting(true)
+  const timer=setTimeout(()=>{void createBackendRecord(root+'/quote',{store,lines:linesOf(cart)}).then(r=>{if(valid()&&mounted.current&&id===seq.current)setQuoted({store,signature:cartSignature,value:r as Quote})}).catch(e=>{if(valid()&&mounted.current&&id===seq.current)setQuoteError(errorMessage(e))}).finally(()=>{if(valid()&&mounted.current&&id===seq.current)setQuoting(false)})},180)
+  return()=>{clearTimeout(timer);seq.current++}
+ },[store,cart,cartSignature,pending,storageError])
+ useEffect(()=>{const valid=captureSessionGuard();let active=true;setHistory([]);setHistoryCount(0)
+  if(historyTill)void readBackendPayload<{results:Receipt[];count:number}>(root+'/tills/'+historyTill+'/receipts?offset='+historyPage*25).then(r=>{if(active&&valid()){setHistory(r.results);setHistoryCount(r.count)}}).catch(e=>{if(active&&valid())setError(errorMessage(e))})
+  return()=>{active=false}
+ },[historyTill,historyPage,last])
+ useEffect(()=>{const stop=(event:Event)=>{if(actionLock.current||scanLock.current){event.preventDefault();return}if(cart.length||held){if(!window.confirm('Leave checkout and discard the unsaved basket(s)? Pending payments remain recoverable.'))event.preventDefault()}};window.addEventListener('hotel:before-navigation',stop);return()=>window.removeEventListener('hotel:before-navigation',stop)},[cart.length,held])
+ const withLock=async(fn:()=>Promise<void>)=>{
+  if(actionLock.current)return
+  if(!navigator.locks){setError('A secure browser with Web Locks is required for cash/till actions.');return}
+  actionLock.current=true;setBusy(true);setError('');setNotice('')
+  const valid=captureSessionGuard()
+  try{await navigator.locks.request(key,{ifAvailable:true},async lock=>{if(!lock)throw new Error('Another tab is processing a checkout action.');if(!valid()||!mounted.current)return;await fn()})}
+  catch(e){if(valid()&&mounted.current)setError(errorMessage(e))}
+  finally{actionLock.current=false;if(valid()&&mounted.current)setBusy(false)}
+ }
+ const add=(p:Offer)=>{
+  if(blocked||!p.active||!p.conversion_ok||!p.price||p.requires_fefo||Number(p.available_packs)<=0){setError('Product unavailable or requires controlled batch checkout.');return}
+  setCart(old=>{const item=old.find(l=>l.offer===p.id);if(!item&&old.length>=200)return old
+   return item?old.map(l=>l.offer===p.id?{...l,quantity:String(Math.min(999999,Number(l.quantity)+1))}:l):[...old,{offer:p.id,quantity:'1',product:p}]})
+  setScan('');setMatches([]);setError('');setNotice(p.name+' added');input.current?.focus()
+ }
+ const lookup=async(exact:boolean)=>{
+  if(blocked||!store||!scan.trim()||scanLock.current)return
+  scanLock.current=true;setScanning(true);setError('');const valid=captureSessionGuard()
+  try{const r=await readBackendPayload<{results:Offer[]}>('retail-catalogue?'+new URLSearchParams({store,[exact?'barcode':'q']:scan.trim()}))
+   if(!valid()||!mounted.current)return
+   if(exact&&r.results.length===1)add(r.results[0]);else{setMatches(r.results);if(!r.results.length)setError('No matching configured product.')}
+  }catch(e){if(valid()&&mounted.current)setError(errorMessage(e))}
+  finally{scanLock.current=false;if(valid()&&mounted.current){setScanning(false);input.current?.focus()}}
+ }
+ const finish=async(r:Receipt,p:Pending,valid:()=>boolean)=>{
+  if(r.request_key!==p.payload.request_key||!r.receipt_number)throw new Error('Receipt verification mismatch; retain the pending request.')
+  if(!valid()||!mounted.current)return
+  const saved=parsePending(localStorage.getItem(key),user)
+  if(!saved||saved.payload.request_key!==p.payload.request_key)throw new Error('Pending record changed; contact Finance.')
+  // Do not discard evidence before the server returns the matching receipt.
+  localStorage.removeItem(key);setPending(null);setLast(r);setCart([]);setCash('');setNotice('Cash receipt recorded. Change: UGX '+fmt(r.change));setHistoryTill(p.payload.till);setHistoryPage(0)
+  await reload();input.current?.focus()
+ }
+ const submit=()=>void withLock(async()=>{
+  const old=refreshPending();if(old!==null)throw new Error('Resolve the existing payment record first.')
+  if(!enabled||!open||open.store!==store||open.business_date!==today()||!quote||quoting||due===null||tender===null||tender<due||!cart.length)return
+  if(!window.confirm('Confirm physical cash received: UGX '+fmt(cash)+'. Record this sale once?'))return
+  const valid=captureSessionGuard()
+  const payload:CashRequest={store,till:open.id,lines:linesOf(cart),request_key:crypto.randomUUID(),fingerprint:quote.fingerprint,tendered:cash,confirmed:true}
+  const p:Pending={version:1,user,payload}
+  localStorage.setItem(key,JSON.stringify(p));const stored=parsePending(localStorage.getItem(key),user)
+  if(stored?.payload.request_key!==payload.request_key)throw new Error('Cannot persist payment recovery record. No request sent.')
+  setPending(p)
+  const r=await createBackendRecord(root+'/cash',payload)
+  await finish(r as Receipt,p,valid)
+ })
+ const recover=(retry:boolean)=>void withLock(async()=>{
+  const p=refreshPending();if(!p)throw new Error('No readable pending request.')
+  if(retry&&!window.confirm('Retry the exact saved request only if the original physical cash was received. Do not collect cash again.'))return
+  const valid=captureSessionGuard()
+  const r=retry?await createBackendRecord(root+'/cash',p.payload):await readBackendPayload<Receipt>(root+'/tills/'+p.payload.till+'/receipts/'+p.payload.request_key)
+  await finish(r as Receipt,p,valid)
+ })
+ const tillAction=(close:boolean)=>void withLock(async()=>{
+  if(refreshPending()!==null)throw new Error('Resolve pending checkout before changing till custody.')
+  if(cart.length||held)throw new Error('Clear or complete unsaved baskets before changing till custody.')
+  if(close){if(!open||amountCents(count)===null)return;if(!window.confirm('Record final physical cash count and close this till?'))return
+   await createBackendRecord(root+'/tills/'+open.id+'/close',{closing_count:count});setHistoryTill(open.id);setCount('');setNotice('Till closed. Review any variance.')
+  }else{if(!enabled||!store||amountCents(float)===null)return;await createBackendRecord(root+'/tills',{store,opening_float:float});setFloat('');setNotice('Till opened.')}
+  await reload()
+ })
+ const hold=()=>{if(!blocked&&cart.length&&!held){setHeld(cart);setCart([]);setCash('');setNotice('Basket held in this tab; prices and stock will be checked again.')}}
+ const recall=()=>{if(!blocked&&!cart.length&&held){setCart(held);setHeld(null);setCash('');setNotice('Held basket recalled; refreshing quote.')}}
+ const fullScreen=()=>{if(document.fullscreenElement)void document.exitFullscreen().catch(e=>setError(errorMessage(e)));else void document.documentElement.requestFullscreen().catch(e=>setError(errorMessage(e)))}
+ const ready=Boolean(enabled&&open&&open.store===store&&open.business_date===today()&&quote&&!quoting&&due!==null&&tender!==null&&tender>=due&&!blocked&&!scanning)
+ useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(e.key==='F2'){e.preventDefault();input.current?.focus()}if(e.key==='F4'){e.preventDefault();hold()}if(e.key==='F7'){e.preventDefault();recall()}if(e.key==='F12'){e.preventDefault();if(ready)submit()}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler)})
+ return <section className="retail-preview retail-live"><header><div><small>TAFITI AXIS / Retail</small><h1>Checkout & till</h1><p>Online cash pilot · {app.user.name}</p></div><div className="rc-actions"><strong className="rp-label">{enabled?'CASH PILOT ENABLED':'QUOTE ONLY — CASH DISABLED'}</strong><button onClick={fullScreen}>Full screen</button></div></header>
+ {loading&&<p>Loading assigned outlets and till…</p>}
+ {error&&<p role="alert" className="rc-error">{error}</p>}{notice&&<p role="status">{notice}</p>}
+ {storageError&&<p role="alert" className="rc-error">{storageError}</p>}
+ {pending&&<section className="rp-panel rc-pending"><h2>Payment status unresolved</h2><p>Do not take another payment. Request {pending.payload.request_key}. Look up the original receipt first. A failed lookup is not proof of failure; retry only the exact saved request.</p><div className="rc-actions"><button disabled={busy||!!storageError} onClick={()=>recover(false)}>Recover receipt</button><button disabled={busy||!!storageError} onClick={()=>recover(true)}>Retry same request</button></div></section>}
+ <section className="rp-panel"><div className="rc-toolbar"><label>Outlet<select value={store} disabled={blocked||!!open||cart.length>0||!!held||scanning} onChange={e=>{setStore(e.target.value);setScan('');setMatches([])}}><option value="">Choose assigned outlet</option>{stores.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+ {open?<><div><small>Business date / till</small><strong>{open.business_date} · Open</strong></div><div><small>Expected cash (UGX)</small><strong>{fmt(open.expected_cash)}</strong></div><label>Physical closing count<input value={count} onChange={e=>setCount(e.target.value)} inputMode="decimal"/></label><button disabled={blocked||!!cart.length||!!held||amountCents(count)===null} onClick={()=>tillAction(true)}>Close till</button></>:<><label>Opening float (UGX)<input value={float} onChange={e=>setFloat(e.target.value)} inputMode="decimal"/></label><button disabled={blocked||loading||!enabled||!store||amountCents(float)===null||!!cart.length||!!held} onClick={()=>tillAction(false)}>Open till</button></>}
+ <button disabled={busy||loading} onClick={()=>void withLock(reload)}>Refresh</button></div></section>
+ <div className="rc-grid"><section className="rp-panel"><form className="rc-scan" onSubmit={e=>{e.preventDefault();void lookup(true)}}><label>Scan barcode · F2<input ref={input} value={scan} onChange={e=>setScan(e.target.value)} disabled={blocked||!store||scanning} autoComplete="off" placeholder="Scan barcode then Enter"/></label><button disabled={blocked||!scan.trim()||scanning}>Scan</button><button type="button" disabled={blocked||!scan.trim()||scanning} onClick={()=>void lookup(false)}>Search name</button></form>
+ {matches.length>0&&<div className="rc-matches">{matches.map(p=><button disabled={blocked||!p.conversion_ok||!p.active||!p.price||p.requires_fefo} key={p.id} onClick={()=>add(p)}>{p.name} · {p.unit} · UGX {fmt(p.price?.retail_price)}</button>)}</div>}
+ <div className="rc-actions"><button disabled={blocked||!cart.length||!!held} onClick={hold}>F4 Hold basket</button><button disabled={blocked||!!cart.length||!held} onClick={recall}>F7 Recall basket {held?'(1)':''}</button><button disabled={blocked||!cart.length} onClick={()=>{if(window.confirm('Clear this unsaved basket?')){setCart([]);setCash('')}}}>Clear</button></div>
+ <div className="rp-table"><table><thead><tr><th>Product</th><th>Qty</th><th>Unit price</th><th>Total</th><th/></tr></thead><tbody>{cart.map(l=>{const q=quote?.lines.find(v=>v.offer===l.offer);return <tr key={l.offer}><td><strong>{l.product.name}</strong><small>{l.product.unit} · {l.product.sku}</small></td><td><input aria-label={l.product.name+' quantity'} inputMode="decimal" value={l.quantity} disabled={blocked} onChange={e=>{const v=e.target.value;if(/^\d{0,6}(\.\d{0,4})?$/.test(v))setCart(old=>old.map(x=>x.offer===l.offer?{...x,quantity:v}:x))}}/></td><td>{fmt(q?.unit_price)}</td><td>{fmt(q?.gross)}</td><td><button disabled={blocked} onClick={()=>setCart(old=>old.filter(v=>v.offer!==l.offer))} aria-label={'Remove '+l.product.name}>×</button></td></tr>})}</tbody></table></div>
+ {!cart.length&&<p>Scan a product to begin. Tracked goods are blocked until FEFO fulfillment is available.</p>}
+ {quoteError&&<p role="alert" className="rc-error">{quoteError}</p>}{quoting&&<p role="status">Checking server prices and available stock…</p>}</section>
+ <section className="rp-panel rc-payment"><h2>Payment</h2><div className="rp-total"><span>{cart.length} product lines · Server quote</span><strong>UGX {fmt(quote?.gross)}</strong></div><div className="rc-summary"><span>Net sales</span><b>{fmt(quote?.net)}</b><span>Tax</span><b>{fmt(quote?.tax)}</b></div>
+ <label>Cash received (UGX)<input value={cash} disabled={blocked} inputMode="decimal" onChange={e=>setCash(e.target.value)}/></label><div className="rc-summary"><span>Change due</span><b>{due!==null&&tender!==null&&tender>=due?fmt((tender-due)/100):'—'}</b></div>
+ <button className="rp-primary" disabled={!ready} onClick={submit}>F12 Confirm cash sale</button><p>Cash only. Do not accept actual cash when the pilot is disabled. Card, Mobile Money and split tender are not enabled.</p>
+ {last&&<div className="rc-receipt"><strong>{last.receipt_number}</strong><p>Recorded · UGX {fmt(last.gross)} · Change {fmt(last.change)}</p><button onClick={()=>{try{printReceipt(last)}catch(e){setError(errorMessage(e))}}}>Print internal receipt</button></div>}</section></div>
+ <section className="rp-panel"><h2>Receipt history & reconciliation</h2><label>Till<select value={historyTill} onChange={e=>{setHistoryTill(e.target.value);setHistoryPage(0)}}><option value="">Select own till</option>{tills.map(t=><option key={t.id} value={t.id}>{t.business_date} · {t.status} · {t.id.slice(0,8)}</option>)}</select></label>{tills.filter(t=>t.id===historyTill).map(t=><p key={t.id}>Opening UGX {fmt(t.opening_float)} · Sales {fmt(t.registered_cash_sales)} · Counted {fmt(t.closing_count)} · Variance {fmt(t.variance)}</p>)}
+ <div className="rp-table"><table><thead><tr><th>Receipt</th><th>Total</th><th>Journal</th><th>Action</th></tr></thead><tbody>{history.map(r=><tr key={r.id}><td>{r.receipt_number}</td><td>{fmt(r.gross)}</td><td>{r.journal_status}</td><td><button onClick={()=>{try{printReceipt(r)}catch(e){setError(errorMessage(e))}}}>Reprint</button></td></tr>)}</tbody></table></div>
+ <div className="rc-actions"><button disabled={historyPage===0} onClick={()=>setHistoryPage(p=>p-1)}>Previous</button><span>Page {historyPage+1}</span><button disabled={(historyPage+1)*25>=historyCount} onClick={()=>setHistoryPage(p=>p+1)}>Next</button></div></section>
+ <footer>Online pilot. Held baskets are temporary and not reserved. Printed receipts are internal, not fiscal invoices. No automatic offline sales or electronic payment claims.</footer></section>
+}

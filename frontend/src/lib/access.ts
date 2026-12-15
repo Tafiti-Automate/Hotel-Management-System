@@ -233,6 +233,7 @@ const hospitalityOnly = new Set(['bar-pos','front-desk-reservations','front-desk
 
 export function canAccessRoute(user: AccessUser, route: string): boolean {
   const role = roleKey(user)
+  if (route === 'retail-checkout') return user.deploymentProfile === 'retail_preview' && !user.isSuperuser && role === 'cashier'
   if (route === 'retail-catalogue') return user.deploymentProfile === 'retail_preview' && !user.isSuperuser && ['cashier','cost controller','financial manager','general manager'].includes(role)
   if (route === 'retail-checkout-preview') return user.deploymentProfile === 'retail_preview' && (user.isSuperuser || retailPreviewRoles.has(role))
   if (user.deploymentProfile === 'retail_preview' && (hospitalityOnly.has(route) || route.startsWith('front-office-'))) return false
@@ -337,7 +338,7 @@ export function operationsLandingFor(user: AccessUser): { route: string; crumb: 
     cashier: { route: 'bar-pos', crumb: 'Cashier POS register' },
     'bar supervisor': { route: 'bar-pos', crumb: 'Bar supervisor' },
   }
-  if (user.deploymentProfile === 'retail_preview' && role === 'cashier') return {route:'retail-checkout-preview',crumb:'Retail checkout preview'}
+  if (user.deploymentProfile === 'retail_preview' && role === 'cashier') return {route:'retail-checkout',crumb:'Retail checkout'}
   const preferred = roleLanding[role]
   if (preferred && canAccessRoute(user, preferred.route)) return preferred
   const candidates = [

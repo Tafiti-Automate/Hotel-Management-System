@@ -62,6 +62,12 @@ def test_retail_cash_pilot_price_stock_idempotency_and_posting(operational_conte
         approve_journal(actor=review.user,branch_id=c['a'].pk,journal_id=r.journal_id)
         post_journal(actor=finance.user,branch_id=c['a'].pk,journal_id=r.journal_id)
         assert cashier.get(root+'tills/'+str(r.till_id)+'/receipts/'+key+'/').status_code==200
+        history=cashier.get(root+'tills/'+str(r.till_id)+'/receipts/')
+        assert history.status_code==200 and history.data['count']==1
+        assert history.data['results'][0]['receipt_number']==r.receipt_number
+        other,other_emp=c['staff']('Cashier','retail-other-cash',c['a'])
+        OutletAssignment.objects.create(employee=other_emp,outlet=c['outlet_a'],is_active=True)
+        assert other.get(root+'tills/'+str(r.till_id)+'/receipts/').status_code==404
         assert cashier.post(root+'quote/',basket,format='json').status_code==400
         close=cashier.post(root+'tills/'+str(r.till_id)+'/close/',{'closing_count':'262.40'},format='json')
         assert close.status_code==200 and D(close.data['variance'])==0
