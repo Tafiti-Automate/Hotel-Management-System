@@ -1,0 +1,158 @@
+"""Provider-only tenant registry and deterministic gateway release generator.
+
+The registry holds no credentials. Provision each private worker/database
+separately; activation requires operator-recorded acceptance evidence.
+"""
+import argparse
+from contextlib import closing
+from datetime import datetime,timezone
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import tempfile
+from uuid import uuid4
+
+SLUG=re.compile(r'[a-z0-9][a-z0-9-]{0,47}\Z')
+HOST=re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+\Z')
+DB=re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_.:-]{2,159}\Z')
+PROFILES={'hotel':'hospitality','supermarket':'retail_preview','retail_shop':'retail_preview'}
+
+def now():return datetime.now(timezone.utc).isoformat()
+
+def connect(path):
+    path=Path(path)
+    if not path.exists():
+        fd=os.open(path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600);os.close(fd)
+    if path.is_symlink() or path.stat().st_mode & 0o077:
+        raise ValueError('Registry must be a private regular file (0600).')
+    db=sqlite3.connect(path,timeout=20)
+    db.row_factory=sqlite3.Row
+    db.execute('PRAGMA foreign_keys=ON')
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS tenant(
+        id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+        host TEXT NOT NULL UNIQUE, industry TEXT NOT NULL,
+        database_ref TEXT NOT NULL UNIQUE,
+        state TEXT NOT NULL CHECK(state IN ('pending','active','suspended')),
+        evidence TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS event(
+        id INTEGER PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenant(id),
+        action TEXT NOT NULL, operator TEXT NOT NULL, evidence TEXT NOT NULL,
+        happened_at TEXT NOT NULL);
+    """)
+    return db
+
+def register(db,slug,name,host,industry,database_ref,operator):
+    if not SLUG.fullmatch(slug) or slug.endswith('-'):raise ValueError('Invalid workspace slug.')
+    if not HOST.fullmatch(host) or len(host)>253:raise ValueError('Use exact lowercase DNS hostname.')
+    if industry not in PROFILES:raise ValueError('Unsupported industry.')
+    if not DB.fullmatch(database_ref):raise ValueError('Database reference must be an opaque infrastructure identifier, not a connection URL.')
+    if not name.strip() or len(name)>150 or not operator.strip():raise ValueError('Business name and operator required.')
+    key=str(uuid4());ts=now()
+    with db:
+        db.execute("INSERT INTO tenant VALUES (?,?,?,?,?,?,'pending','',?,?)",(key,slug,name.strip(),host,industry,database_ref,ts,ts))
+        db.execute("INSERT INTO event(tenant_id,action,operator,evidence,happened_at) VALUES (?,?,?,?,?)",(key,'register',operator,'New workspace registered; not provisioned.',ts))
+    return key
+
+def change_state(db,slug,state,operator,evidence):
+    if state not in ('active','suspended') or not operator.strip() or not 20<=len(evidence.strip())<=1000:raise ValueError('Provide operator and documented acceptance/suspension evidence (20–1000 characters).')
+    with db:
+        db.execute('BEGIN IMMEDIATE')
+        row=db.execute('SELECT * FROM tenant WHERE slug=?',(slug,)).fetchone()
+        if row is None:raise ValueError('Unknown workspace.')
+        if row['state']==state:raise ValueError('Workspace already in requested state.')
+        db.execute('UPDATE tenant SET state=?,evidence=?,updated_at=? WHERE id=?',(state,evidence.strip(),now(),row['id']))
+        db.execute('INSERT INTO event(tenant_id,action,operator,evidence,happened_at) VALUES (?,?,?,?,?)',(row['id'],state,operator,evidence.strip(),now()))
+
+def worker(row):return 'axis-tenant-'+row['slug']+':8000'
+
+def tenant_env(row):
+    profile=PROFILES[row['industry']]
+    return {'AXIS_TENANT_ID':row['id'],'AXIS_TENANT_HOST':row['host'],'AXIS_DEPLOYMENT_PROFILE':profile,
+            'AXIS_RETAIL_ISOLATED_INSTALLATION':'1' if profile=='retail_preview' else '0',
+            'AXIS_RETAIL_CASH_PILOT':'0','AXIS_RETAIL_FEFO_PILOT':'0','AXIS_RETAIL_REFUND_PILOT':'0','AXIS_RETAIL_STOCK_RECOVERY':'0',
+            'AXIS_RETAIL_FISCAL_POLICY':'internal_test','DJANGO_ALLOWED_HOSTS':row['host'],
+            'DJANGO_CSRF_TRUSTED_ORIGINS':'https://'+row['host'],'CORS_ALLOWED_ORIGINS':'https://'+row['host'],
+            'PASSWORD_RESET_FRONTEND_URL':'https://'+row['host']+'/login'}
+
+def render(db,destination):
+    target=Path(destination)
+    if target.exists():raise ValueError('Release directory already exists. Never overwrite a live routing bundle.')
+    rows=list(db.execute('SELECT * FROM tenant ORDER BY slug'))
+    active=[r for r in rows if r['state']=='active']
+    if not active:raise ValueError('No activated workspaces; refusing to publish an empty gateway.')
+    routes={r['host']:{'tenantId':r['id'],'backend':'http://'+worker(r),'profile':PROFILES[r['industry']]} for r in active}
+    blocks=[]
+    for r in active:
+        h=r['host'];up=worker(r)
+        blocks.append(f"""{h} {{
+    handle /api/v1/* {{
+        reverse_proxy {up} {{
+            header_up Host {h}
+            header_up X-Forwarded-Host {h}
+            header_up X-Forwarded-Proto https
+        }}
+    }}
+    handle /api/session {{
+        reverse_proxy axis-frontend:3000 {{
+            header_up Host {h}
+            header_up X-Forwarded-Host {h}
+            header_up X-Forwarded-Proto https
+        }}
+    }}
+    handle /api/* {{
+        respond 404
+    }}
+    handle /media/* {{
+        respond 404
+    }}
+    handle /static/* {{
+        respond 404
+    }}
+    handle {{
+        reverse_proxy axis-frontend:3000 {{
+            header_up Host {h}
+            header_up X-Forwarded-Host {h}
+            header_up X-Forwarded-Proto https
+        }}
+    }}
+}}""")
+    target.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent,prefix='.axis-release-') as tmp:
+        out=Path(tmp)/'bundle';out.mkdir(mode=0o700)
+        (out/'Caddyfile').write_text('\n\n'.join(blocks)+'\n')
+        (out/'frontend-routes.json').write_text(json.dumps(routes,indent=2)+'\n')
+        for r in rows:
+            (out/(r['slug']+'.env.json')).write_text(json.dumps(tenant_env(r),indent=2)+'\n')
+        (out/'registry.json').write_text(json.dumps([dict(r) for r in rows],indent=2)+'\n')
+        out.rename(target)
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--registry',required=True,type=Path)
+    sub=p.add_subparsers(dest='command',required=True)
+    reg=sub.add_parser('register')
+    for key in ('slug','name','host','database-ref','operator'):reg.add_argument('--'+key,required=True)
+    reg.add_argument('--industry',choices=PROFILES,required=True)
+    for cmd in ('activate','suspend'):
+        s=sub.add_parser(cmd);s.add_argument('slug');s.add_argument('--operator',required=True);s.add_argument('--evidence',required=True)
+    sub.add_parser('list')
+    env=sub.add_parser('worker-config');env.add_argument('slug')
+    bundle=sub.add_parser('render');bundle.add_argument('destination',type=Path)
+    a=p.parse_args()
+    try:
+        with closing(connect(a.registry)) as db:
+            if a.command=='register':print(register(db,a.slug,a.name,a.host,a.industry,a.database_ref,a.operator))
+            elif a.command in ('activate','suspend'):change_state(db,a.slug,'active' if a.command=='activate' else 'suspended',a.operator,a.evidence)
+            elif a.command=='list':print(json.dumps([dict(r) for r in db.execute('SELECT * FROM tenant ORDER BY slug')],indent=2))
+            elif a.command=='worker-config':
+                row=db.execute('SELECT * FROM tenant WHERE slug=?',(a.slug,)).fetchone()
+                if not row:raise ValueError('Unknown workspace.')
+                print(json.dumps(tenant_env(row),indent=2))
+            else:render(db,a.destination)
+    except (ValueError,sqlite3.Error,OSError) as exc:p.exit(1,str(exc)+'\n')
+
+if __name__=='__main__':main()

@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { tenantRoute,matchesTenant } from '../../../src/lib/tenantRouting'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const SESSION_COOKIE = 'hms_server_session'
+const routedMode = () => process.env.AXIS_SHARED_FRONTEND === '1'
+const workspace = (req:NextRequest) => tenantRoute(process.env.AXIS_TENANT_ROUTES || '',req.headers.get('host'),req.headers.get('origin'))
 const backendOrigin = () => (
   process.env.BACKEND_ORIGIN ||
   (process.env.NODE_ENV !== 'production'
@@ -25,12 +28,13 @@ function northflankOrigins(): string[] {
 
 const cookieOptions = (req: NextRequest) => ({
   httpOnly: true as const,
-  secure: req.nextUrl.protocol === 'https:' || northflankOrigins().length > 0,
+  secure: routedMode() || req.nextUrl.protocol === 'https:' || northflankOrigins().length > 0,
   sameSite: 'lax' as const,
   path: '/',
 })
 
 function sameOrigin(req: NextRequest) {
+  if(routedMode())return workspace(req)!==null
   const origin = req.headers.get('origin')
   const publicOrigins = northflankOrigins()
   if (publicOrigins.length > 0) {
@@ -51,17 +55,20 @@ export async function POST(request: NextRequest) {
   if (typeof token !== 'string' || !/^[a-zA-Z0-9]{32,128}$/.test(token)) {
     return NextResponse.json({ detail: 'Invalid session token.' }, { status: 400 })
   }
-  const origin = backendOrigin()
+  const tenant=routedMode()?workspace(request):null
+  if(routedMode()&&!tenant)return NextResponse.json({detail:'Workspace not found.'},{status:404})
+  const origin = tenant?.backend || backendOrigin()
   if (!origin) return NextResponse.json({ detail: 'Backend origin not configured.' }, { status: 503 })
   try {
     const response = await fetch(origin + '/api/v1/auth/me/', {
       method: 'GET', cache: 'no-store',
-      headers: { Authorization: 'Token ' + token, Accept: 'application/json' },
+      headers: { Authorization: 'Token ' + token, Accept: 'application/json', ...(tenant?{Host:request.headers.get('host')!, 'X-Forwarded-Proto':'https'}:{}) },
+      redirect: 'error',
       signal: AbortSignal.timeout(8000),
     })
     if (!response.ok) return NextResponse.json({ detail: 'Session was not accepted by Django.' }, { status: 401 })
-    const identity = await response.json() as { id?: string }
-    if (!identity?.id) return NextResponse.json({ detail: 'No authenticated user.' }, { status: 401 })
+    const identity = await response.json() as { id?: string;tenant_id?:string;deployment_profile?:string }
+    if (!identity?.id || (tenant&&!matchesTenant(identity,tenant))) return NextResponse.json({ detail: 'No authenticated user.' }, { status: 401 })
     const result = NextResponse.json({ authenticated: true })
     result.cookies.set(SESSION_COOKIE, token, {
       ...cookieOptions(request),

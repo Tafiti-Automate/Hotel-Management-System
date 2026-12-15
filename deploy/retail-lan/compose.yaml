@@ -52,8 +52,8 @@ services:
     restart: unless-stopped
   frontend:
     build:
-      context: ../../frontend
-      dockerfile: ../deploy/retail-lan/Dockerfile.frontend
+      context: ../..
+      dockerfile: deploy/retail-lan/Dockerfile.frontend
     networks: [application]
     depends_on:
       backend:

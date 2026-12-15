@@ -17,6 +17,9 @@ const nextConfig = {
     root: process.cwd(),
   },
   async rewrites() {
+    // The trusted tenant gateway owns all operational API routing. Never
+    // fall back to a single default backend in a shared frontend build.
+    if (process.env.AXIS_SHARED_FRONTEND === '1') return []
     if (!backendOrigin) {
       console.warn('[hotel-erp] BACKEND_ORIGIN is required to proxy Django API calls.')
       return []

@@ -1,8 +1,10 @@
 import os
 from pathlib import Path
 from core.deployment_profile import deployment_profile
+from core.tenant_identity import tenant_identity
 
 AXIS_DEPLOYMENT_PROFILE = deployment_profile(os.environ)
+AXIS_TENANT_ID, AXIS_TENANT_HOST = tenant_identity(os.environ)
 
 
 BASE_DIR = Path(__file__).resolve().parents[2]
@@ -58,6 +60,7 @@ LOCAL_APPS = [
 INSTALLED_APPS = JAZZMIN_APPS + DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
 MIDDLEWARE = [
+    "core.middleware.tenant_host.TenantHostMiddleware",
     "core.middleware.request_telemetry.RequestTelemetryMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
