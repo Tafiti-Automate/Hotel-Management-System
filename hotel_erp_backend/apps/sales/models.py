@@ -1,3 +1,4 @@
+import uuid
 from collections import defaultdict
 from decimal import Decimal
 
@@ -327,3 +328,54 @@ class SaleItem(BaseModel):
 
     def __str__(self):
         return f"{self.sale} - {self.item} x {self.quantity}"
+
+
+class RetailTill(models.Model):
+    """Retail cash custody, independent of hospitality tills."""
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    store = models.ForeignKey('inventory.StoreLocation',on_delete=models.PROTECT)
+    cashier = models.ForeignKey('employees.Employee',on_delete=models.PROTECT)
+    business_date = models.DateField()
+    opening_float = models.DecimalField(max_digits=15,decimal_places=2)
+    opened_at = models.DateTimeField(auto_now_add=True)
+    status = models.CharField(max_length=10,default='open',choices=[('open','Open'),('closed','Closed')])
+    closing_count = models.DecimalField(max_digits=15,decimal_places=2,null=True,blank=True)
+    closed_at = models.DateTimeField(null=True,blank=True)
+
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=('cashier',),condition=models.Q(status='open'),name='retail_one_open_till'),
+                     models.CheckConstraint(condition=models.Q(opening_float__gte=0),name='retail_till_float_positive')]
+
+
+class RetailCashSale(models.Model):
+    """Immutable cash evidence; separate from the legacy direct sale API."""
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    till = models.ForeignKey(RetailTill,on_delete=models.PROTECT,related_name='receipts')
+    request_key = models.UUIDField()
+    fingerprint = models.CharField(max_length=64)
+    request_digest = models.CharField(max_length=64)
+    receipt_number = models.CharField(max_length=50,unique=True)
+    business_date = models.DateField()
+    gross = models.DecimalField(max_digits=15,decimal_places=2)
+    net = models.DecimalField(max_digits=15,decimal_places=2)
+    tax = models.DecimalField(max_digits=15,decimal_places=2)
+    cogs = models.DecimalField(max_digits=18,decimal_places=2)
+    tendered = models.DecimalField(max_digits=15,decimal_places=2)
+    change = models.DecimalField(max_digits=15,decimal_places=2)
+    lines = models.JSONField(default=list)
+    movements = models.JSONField(default=list)
+    account_codes = models.JSONField(default=dict)
+    journal = models.OneToOneField('finance.LedgerJournal',on_delete=models.PROTECT)
+    cashflow = models.OneToOneField('finance.CashFlow',on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=('till','request_key'),name='retail_cash_request_unique'),
+                     models.CheckConstraint(condition=models.Q(gross__gt=0,net__gte=0,tax__gte=0,cogs__gt=0,gross=models.F('net')+models.F('tax'),change=models.F('tendered')-models.F('gross'),change__gte=0),name='retail_cash_balanced')]
+
+    def save(self,*args,**kwargs):
+        if not self._state.adding:raise ValidationError('Retail receipt is immutable.')
+        return super().save(*args,**kwargs)
+
+    def delete(self,*args,**kwargs):
+        raise ValidationError('Retail receipt requires a controlled reversal.')

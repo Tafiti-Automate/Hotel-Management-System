@@ -17,7 +17,7 @@ def test_retail_catalogue_is_gated_scoped_and_preserves_stock(operational_contex
     root='/api/v1/retail-catalogue/'
     assert cc.get(root).status_code==404
     # Unit names/codes are independent of the hotel test fixtures.
-    unit=UnitOfMeasure.objects.create(name='Retail demo piece',code='RDP')
+    unit=UnitOfMeasure.objects.create(name='Retail demo piece',abbreviation='RDP')
     item=Item.objects.create(category=Category.objects.create(name='Retail test products'),name='Test milk',sku='RET-MILK',unit='piece',base_unit=unit,business_type='resale_revenue',reorder_level=0)
     b=InventoryBalance.objects.create(item=item,store=c['outlet_a'],quantity_in_stock=20,quantity_reserved=2,quantity_quarantined=3,weighted_average_cost=100)
     day=timezone.localdate()

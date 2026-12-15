@@ -1,0 +1,67 @@
+from decimal import Decimal as D
+from datetime import timedelta
+import uuid
+import pytest
+from django.test import override_settings
+from django.utils import timezone
+from apps.inventory.models import Category,Item,UnitOfMeasure,InventoryBalance,StockLedger
+from apps.materials_control.models import OutletAssignment,FiscalPeriod
+from apps.finance.models import PaymentMethod,CashFlow
+from apps.finance.ledger_models import LedgerAccount,LedgerJournal,OperationalAccountMapping
+from apps.finance.ledger_service import approve_journal,post_journal
+from apps.sales.models import RetailCashSale
+from .test_hospitality_api import operational_context
+
+
+@pytest.mark.django_db
+def test_retail_cash_pilot_price_stock_idempotency_and_posting(operational_context):
+    c=operational_context
+    cc,_=c['staff']('Cost Controller','retail-engine-cc',c['a'])
+    cashier,emp=c['staff']('Cashier','retail-engine-cash',c['a'])
+    gm,review=c['staff']('General Manager','retail-engine-gm',c['a'])
+    fm,finance=c['staff']('Financial Manager','retail-engine-fm',c['a'])
+    OutletAssignment.objects.create(employee=emp,outlet=c['outlet_a'],is_active=True)
+    unit=UnitOfMeasure.objects.create(name='Retail test unit',abbreviation='RTU')
+    item=Item.objects.create(category=Category.objects.create(name='Retail engine products'),name='Test product',sku='RETAIL-TEST',unit='piece',base_unit=unit,business_type='resale_revenue',reorder_level=0)
+    b=InventoryBalance.objects.create(item=item,store=c['outlet_a'],quantity_in_stock=4,quantity_reserved=1,weighted_average_cost=100)
+    day=timezone.localdate()
+    period=FiscalPeriod.objects.create(branch=c['a'],name='Retail engine',start_date=day-timedelta(days=1),end_date=day+timedelta(days=1),status='open')
+    LedgerJournal.objects.create(branch=c['a'],period=period,source_key='opening-retail-test',business_date=day-timedelta(days=1),is_opening=True,status='posted',evidence='Synthetic opening',prepared_by=finance.user)
+    for code,kind,cash in [('cash','asset',True),('revenue','revenue',False),('tax','liability',False),('inventory','asset',False),('cogs','expense',False)]:
+        LedgerAccount.objects.create(branch=c['a'],code=code,name=code,kind=kind,is_cash=cash,report_group='Test')
+    OperationalAccountMapping.objects.create(branch=c['a'],outlet=c['outlet_a'],profile='pos_cash',accounts={k:k for k in ('cash','revenue','tax','inventory','cogs')},status='approved',prepared_by=finance.user,reviewed_by=review.user,evidence='Synthetic account mapping',review_note='Verified synthetic policy',reviewed_at=timezone.now())
+    PaymentMethod.objects.create(name='Retail test cash')
+    root='/api/v1/retail-checkout/'
+    assert cashier.get(root+'tills/').status_code==404
+    with override_settings(AXIS_DEPLOYMENT_PROFILE='retail_preview',AXIS_RETAIL_CASH_PILOT=False):
+        payload=dict(store=str(c['outlet_a'].pk),item=str(item.pk),unit=str(unit.pk),barcodes=['00123'],price=dict(effective_date=str(day),retail_price='118.00',wholesale_price='106.20',wholesale_minimum='2',tax_category='standard',tax_rate='18',evidence='Synthetic price policy'))
+        offer=cc.post('/api/v1/retail-catalogue/',payload,format='json')
+        assert offer.status_code==201,offer.data
+        basket={'store':payload['store'],'lines':[{'offer':offer.data['id'],'quantity':'1'},{'offer':offer.data['id'],'quantity':'1'}]}
+        q=cashier.post(root+'quote/',basket,format='json')
+        assert q.status_code==200,q.data
+        assert D(q.data['gross'])==D('212.40') and D(q.data['tax'])==D('32.40')
+        assert cashier.post(root+'tills/',{'store':payload['store'],'opening_float':'50'},format='json').status_code==403
+        assert not RetailCashSale.objects.exists()
+    with override_settings(AXIS_DEPLOYMENT_PROFILE='retail_preview',AXIS_RETAIL_CASH_PILOT=True,AXIS_RETAIL_CASH_PAYMENT_METHOD='Retail test cash'):
+        till=cashier.post(root+'tills/',{'store':payload['store'],'opening_float':'50'},format='json')
+        assert till.status_code==201,till.data
+        key=str(uuid.uuid4())
+        sale=dict(basket,till=till.data['id'],request_key=key,fingerprint=q.data['fingerprint'],tendered='300',confirmed=True)
+        first=cashier.post(root+'cash/',sale,format='json')
+        assert first.status_code==201,first.data
+        assert cashier.post(root+'cash/',sale,format='json').status_code==200
+        assert cashier.post(root+'cash/',dict(sale,tendered='400'),format='json').status_code==400
+        r=RetailCashSale.objects.get()
+        assert r.gross==D('212.40') and r.cogs==D('200.00') and r.change==D('87.60')
+        b.refresh_from_db()
+        assert b.quantity_in_stock==2 and b.quantity_reserved==1
+        assert StockLedger.objects.filter(reference_id=r.pk).count()==1 and CashFlow.objects.filter(reference=r.receipt_number).count()==1
+        assert r.journal.status=='draft'
+        assert sum(l.debit for l in r.journal.lines.all())==sum(l.credit for l in r.journal.lines.all())==D('412.40')
+        approve_journal(actor=review.user,branch_id=c['a'].pk,journal_id=r.journal_id)
+        post_journal(actor=finance.user,branch_id=c['a'].pk,journal_id=r.journal_id)
+        assert cashier.get(root+'tills/'+str(r.till_id)+'/receipts/'+key+'/').status_code==200
+        assert cashier.post(root+'quote/',basket,format='json').status_code==400
+        close=cashier.post(root+'tills/'+str(r.till_id)+'/close/',{'closing_count':'262.40'},format='json')
+        assert close.status_code==200 and D(close.data['variance'])==0
