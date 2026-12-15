@@ -33,8 +33,17 @@ def configured_modules(env,profile,tenant):
     return modules
 
 
-def required_module(path):
+def api_parts(path):
     parts=path.strip('/').split('/')
+    # DRF DefaultRouter accepts format suffixes on collection URLs.
+    # Normalize resource names before checking industry policy.
+    if len(parts)>=3 and parts[:2]==['api','v1']:
+        parts[2]=parts[2].split('.',1)[0]
+    return parts
+
+
+def required_module(path):
+    parts=api_parts(path)
     if len(parts)<3 or parts[:2]!=['api','v1']:return None
     resource=parts[2]
     if resource.startswith('hospitality-') or resource in HOTEL_RESOURCES:return 'hospitality'

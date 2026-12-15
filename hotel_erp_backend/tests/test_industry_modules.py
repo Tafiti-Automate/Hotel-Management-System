@@ -20,7 +20,7 @@ def test_catalogue_only_direct_api_boundary():
     def view(request):
         calls.append(request.path);return HttpResponse('ok')
     guard=IndustryModuleMiddleware(view)
-    for path in ('/api/v1/retail-checkout/cash/','/api/v1/retail-returns/','/api/v1/retail-performance/','/api/v1/hospitality-pos-checks/','/api/v1/financial-reports/hotel-profitability/','/api/v1/recipes/','/api/v1/sales/','/admin/'):
+    for path in ('/api/v1/retail-checkout/cash/','/api/v1/retail-returns/','/api/v1/retail-performance/','/api/v1/hospitality-pos-checks/','/api/v1/financial-reports/hotel-profitability/','/api/v1/recipes/','/api/v1/sales/','/api/v1/sales.json','/api/v1/recipes.json','/api/v1/pos-imports.json','/api/v1/sale-items.api','/admin/'):
         assert guard(f.post(path)).status_code==404,path
     assert not calls
     for path in ('/api/v1/retail-catalogue/import/','/api/v1/items/','/api/v1/financial-reports/statements/','/api/v1/auth/me/'):

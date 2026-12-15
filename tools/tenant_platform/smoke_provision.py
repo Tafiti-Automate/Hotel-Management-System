@@ -5,7 +5,7 @@ from pathlib import Path
 import secrets
 import subprocess
 import tempfile
-from registry import connect,register
+from registry import connect,register,configure_modules
 from provision import prepare,provision,row_for,project,NETWORK
 
 def run(args,**kwargs):
@@ -22,6 +22,9 @@ def main():
             for slug,name,industry in [('ci-hotel','Fictional Hotel','hotel'),('ci-retail','Fictional Retail','supermarket')]:
                 register(db,slug,name,slug+'.example.test',industry,'ci-db-'+slug,'ci')
                 row=row_for(db,slug)
+                if industry=='supermarket':
+                    configure_modules(db,slug,'retail_catalogue','ci',row['updated_at'])
+                    row=row_for(db,slug)
                 dest=prepare(db,row,root,image,'ci')
                 rows.append((row,dest))
                 provision(db,row,root,'ci','tenant-admin','Ci!'+secrets.token_hex(24))
@@ -42,6 +45,23 @@ def main():
                     "req=urllib.request.Request('http://127.0.0.1:8000/api/v1/ready/',headers={'Host':"+repr(other['host'])+",'X-Forwarded-Proto':'https'}); "
                     "exec(\"try:\\n urllib.request.urlopen(req,timeout=4)\\nexcept urllib.error.HTTPError as e:\\n assert e.code==404\\nelse:\\n raise AssertionError('Foreign host accepted')\")")
                 run(prefix+['exec','-T','backend','python','-c',probe])
+                if row['industry']=='supermarket':
+                    # Check the actual restricted worker's HTTP boundary, not
+                    # only settings or a mocked middleware call.
+                    check = """import urllib.request, urllib.error
+def status(path,method='GET'):
+    headers={'Host':HOST,'X-Forwarded-Proto':'https'}
+    req=urllib.request.Request('http://127.0.0.1:8000'+path,headers=headers,method=method)
+    try:
+        with urllib.request.urlopen(req,timeout=5) as response:return response.status
+    except urllib.error.HTTPError as exc:return exc.code
+for path in ('/api/v1/retail-checkout/quote/','/api/v1/retail-performance/','/api/v1/hospitality-reservations/','/api/v1/recipes.json'):
+    assert status(path)==404,path
+assert status('/api/v1/sales.json','POST')==404
+assert status('/api/v1/retail-catalogue/') in (401,403)
+assert status('/api/v1/ready/')==200
+"""
+                    run(prefix+['exec','-T','backend','python','-c','HOST='+repr(row['host'])+'\n'+check])
             assert db.execute("SELECT count(*) FROM provisioning WHERE status='verified'").fetchone()[0]==2
             assert db.execute("SELECT count(*) FROM tenant WHERE state='pending'").fetchone()[0]==2
             print('Two private workers, distinct company records, database bindings and foreign-host rejection verified.')
