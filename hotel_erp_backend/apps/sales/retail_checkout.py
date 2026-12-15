@@ -107,9 +107,11 @@ def quote(store,lines,lock=False):
 
 def till_payload(t):
     total=t.receipts.aggregate(total=Sum('gross'))['total'] or ZERO
-    expected=t.opening_float+total
+    from .models import RetailCashReturn
+    refunds=RetailCashReturn.objects.filter(sale__till=t,status='paid').aggregate(total=Sum('gross'))['total'] or ZERO
+    expected=t.opening_float+total-refunds
     return dict(id=str(t.pk),store=str(t.store_id),business_date=t.business_date,status=t.status,opening_float=str(t.opening_float),
-        registered_cash_sales=str(total),expected_cash=str(expected),closing_count=str(t.closing_count) if t.closing_count is not None else None,
+        registered_cash_sales=str(total),registered_cash_refunds=str(refunds),expected_cash=str(expected),closing_count=str(t.closing_count) if t.closing_count is not None else None,
         variance=str(t.closing_count-expected) if t.closing_count is not None else None)
 def receipt(r):
     return dict(id=str(r.pk),request_key=str(r.request_key),receipt_number=r.receipt_number,business_date=r.business_date,
@@ -163,6 +165,8 @@ class RetailTillClose(APIView):
         if t.status=='closed':
             if t.closing_count==count:return output(till_payload(t))
             raise ValidationError('Closed count is immutable.')
+        from .models import RetailCashReturn
+        if RetailCashReturn.objects.filter(sale__till=t,status__in=('pending','approved')).exists():raise ValidationError('Resolve pending or approved returns before closing this till.')
         t.closing_count=count;t.closed_at=timezone.now();t.status='closed'
         t.save(update_fields=['closing_count','closed_at','status'])
         record_audit(action='retail_till_closed',entity_type='sales.RetailTill',entity_id=str(t.pk),actor=request.user)

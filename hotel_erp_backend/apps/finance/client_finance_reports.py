@@ -81,7 +81,12 @@ class DailyTrialBalance(FinancialBase):
             payments[(f.journal.status,"Guest folio deposit application" if f.deposit_id else "Guest folio bank receipt")]+=f.amount
         for f in CustomerCreditReceipt.objects.filter(branch_id=branch,journal__branch_id=branch,journal__business_date__range=(start,end)).select_related("journal"):
             payments[(f.journal.status,"Customer credit bank receipt")]+=f.amount
+        from apps.sales.models import RetailCashSale, RetailCashReturn
+        for sale in RetailCashSale.objects.filter(till__store__branch_id=branch,journal__branch_id=branch,business_date__range=(start,end)).select_related('journal'):
+            payments[(sale.journal.status,'Retail cash receipt')]+=sale.gross
         refunds=defaultdict(lambda:ZERO)
+        for refund in RetailCashReturn.objects.filter(sale__till__store__branch_id=branch,journal__branch_id=branch,journal__business_date__range=(start,end),status='paid').select_related('journal'):
+            refunds[(refund.journal.status,'Retail cash refund')]+=refund.gross
         for f in POSCashReversal.objects.filter(status="paid",receipt__pos_check__branch_id=branch,journal__branch_id=branch,journal__business_date__range=(start,end)).select_related("journal"):
             refunds[(f.journal.status,"Full cash refund")]+=f.amount
         for f in POSItemReturn.objects.filter(status="paid",snapshot__receipt__pos_check__branch_id=branch,journal__branch_id=branch,journal__business_date__range=(start,end)).select_related("journal","snapshot"):

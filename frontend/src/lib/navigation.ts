@@ -4,7 +4,7 @@
  * state until their backend-backed deep-link contracts are defined.
  */
 export const workspaceRoutes = [
-  'retail-checkout', 'retail-catalogue', 'retail-checkout-preview', 'dashboard', 'hr-dashboard', 'hr-payroll', 'hr-affectors', 'hr-advances', 'hr-attendance', 'hr-shifts', 'hr-leave', 'hr-calendar', 'hr-documents', 'front-desk-reservations', 'front-desk-rooms', 'front-office-dashboard', 'front-office-arrivals', 'front-office-inhouse', 'front-office-departures', 'front-office-assignments', 'front-office-housekeeping', 'front-office-guests', 'front-office-folios', 'front-office-cashier', 'front-office-night-audit', 'front-office-reports', 'front-office-config', 'bar-pos', 'workflow-stores', 'workflow-procure',
+  'retail-returns', 'retail-checkout', 'retail-catalogue', 'retail-checkout-preview', 'dashboard', 'hr-dashboard', 'hr-payroll', 'hr-affectors', 'hr-advances', 'hr-attendance', 'hr-shifts', 'hr-leave', 'hr-calendar', 'hr-documents', 'front-desk-reservations', 'front-desk-rooms', 'front-office-dashboard', 'front-office-arrivals', 'front-office-inhouse', 'front-office-departures', 'front-office-assignments', 'front-office-housekeeping', 'front-office-guests', 'front-office-folios', 'front-office-cashier', 'front-office-night-audit', 'front-office-reports', 'front-office-config', 'bar-pos', 'workflow-stores', 'workflow-procure',
   'workflow-pay', 'workflow-consume', 'workflow-configure',
   'usage-groups', 'waste-control', 'recipes-production', 'pos-control', 'pos-menu-management',
   'maintenance-centre', 'laundry-centre', 'minibar-centre', 'events-centre', 'recreation-centre', 'lost-property-centre', 'housekeeping-centre', 'electronic-clearing', 'hotel-night-audit', 'account-mapping', 'chart-centre', 'accommodation-billing', 'membership-centre', 'delivery-centre', 'pos-report-centre', 'financial-reports', 'finance-governance', 'integration-control',
@@ -62,6 +62,7 @@ const semanticPaths: Partial<Record<WorkspaceRoute, string>> = {
   'front-office-config': '/front-desk/configuration',
   'bar-pos': '/bar/pos',
   'retail-checkout': '/retail/checkout',
+  'retail-returns': '/retail/returns',
   'retail-checkout-preview': '/retail/checkout-preview',
   'retail-catalogue': '/retail/catalogue',
   'workflow-stores': '/transfers/requisitions',
@@ -185,6 +186,7 @@ export function labelForRoute(route: string): string {
     'front-office-config': 'Front Office Configuration',
     'bar-pos': 'Bar and restaurant POS',
     'retail-checkout': 'Retail checkout',
+    'retail-returns': 'Retail returns',
     'retail-checkout-preview': 'Retail checkout preview',
     'retail-catalogue': 'Retail product catalogue',
     'new-store-request': 'New internal requisition',

@@ -57,7 +57,7 @@ def prepare_journal(*, actor, branch_id, source_key, business_date, evidence, li
     Branch.objects.select_for_update().get(pk=branch_id)
     period = _period(branch_id, business_date)
     source_key, evidence = source_key.strip(), evidence.strip()
-    if source_key.lower().startswith(('native-pos-cash:', 'native-pos-account:', 'native-pos-refund:', 'native-pos-deposit:', 'native-pos-deposit-apply:', 'native-pos-electronic:', 'native-pos-item-return:', 'native-pos-clearing:', 'native-retail-cash:')):
+    if source_key.lower().startswith(('native-pos-cash:', 'native-pos-account:', 'native-pos-refund:', 'native-pos-deposit:', 'native-pos-deposit-apply:', 'native-pos-electronic:', 'native-pos-item-return:', 'native-pos-clearing:', 'native-retail-cash:', 'native-retail-refund:')):
         raise ValidationError('Reserved native POS source reference.')
     if not source_key or len(source_key) > 150 or not evidence:
         raise ValidationError('Source key and supporting evidence are required.')
@@ -163,6 +163,9 @@ def post_journal(*, actor, branch_id, journal_id):
         validate_post(journal)
     if journal.source_key.startswith('native-retail-cash:'):
         from apps.sales.retail_checkout import validate_post
+        validate_post(journal)
+    if journal.source_key.startswith('native-retail-refund:'):
+        from apps.sales.retail_returns import validate_post
         validate_post(journal)
     journal.status, journal.posted_by, journal.posted_at = 'posted', actor, timezone.now()
     journal.save(update_fields=('status', 'posted_by', 'posted_at'))
