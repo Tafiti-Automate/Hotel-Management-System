@@ -4,6 +4,7 @@ COPY package*.json ./
 RUN npm ci
 COPY app ./app
 COPY src ./src
+COPY scripts ./scripts
 COPY next.config.mjs next-env.d.ts tsconfig.json postcss.config.mjs ./
 ENV BACKEND_ORIGIN=http://backend:8000 NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
