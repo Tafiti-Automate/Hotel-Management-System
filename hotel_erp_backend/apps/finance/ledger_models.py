@@ -105,3 +105,29 @@ class OperationalAccountMapping(models.Model):
             models.UniqueConstraint(fields=('branch','profile'),condition=models.Q(outlet__isnull=True,status='approved'),name='fin_map_property_approved'),
             models.UniqueConstraint(fields=('branch','outlet','profile'),condition=models.Q(outlet__isnull=False,status='approved'),name='fin_map_outlet_approved'),
         ]
+
+
+class ReportingDepartment(models.Model):
+    """Client-approved property reporting code, separate from HR department names."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    branch = models.ForeignKey('departments.Branch', on_delete=models.PROTECT)
+    code = models.CharField(max_length=30)
+    name = models.CharField(max_length=100)
+    evidence = models.CharField(max_length=500)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('code',)
+        constraints = [models.UniqueConstraint(fields=('branch','code'),name='fin_reporting_department_code')]
+
+
+class LedgerDepartmentAttribution(models.Model):
+    """Approved reporting-only attribution of an entire individual ledger line."""
+    line = models.OneToOneField(LedgerLine,on_delete=models.PROTECT,related_name='department_attribution')
+    department = models.ForeignKey(ReportingDepartment,on_delete=models.PROTECT)
+    code_snapshot = models.CharField(max_length=30)
+    name_snapshot = models.CharField(max_length=100)
+    evidence = models.CharField(max_length=500)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name='+')
+    reviewed_at = models.DateTimeField(auto_now_add=True)
