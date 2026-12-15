@@ -233,6 +233,7 @@ const hospitalityOnly = new Set(['bar-pos','front-desk-reservations','front-desk
 
 export function canAccessRoute(user: AccessUser, route: string): boolean {
   const role = roleKey(user)
+  if (route === 'retail-devices') return user.deploymentProfile === 'retail_preview' && (user.isSuperuser || retailPreviewRoles.has(role))
   if (route === 'retail-performance') return user.deploymentProfile === 'retail_preview' && !user.isSuperuser && ['general manager','financial manager','cost controller'].includes(role)
   if (route === 'retail-returns') return user.deploymentProfile === 'retail_preview' && !user.isSuperuser && ['cashier','general manager','cost controller'].includes(role)
   if (route === 'retail-checkout') return user.deploymentProfile === 'retail_preview' && !user.isSuperuser && role === 'cashier'

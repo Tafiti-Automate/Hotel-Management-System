@@ -2,6 +2,7 @@ import {useCallback,useEffect,useRef,useState} from 'react'
 import {useApp} from '../state/AppContext'
 import {captureSessionGuard,createBackendRecord,readBackendPayload,errorMessage} from '../lib/api'
 import {amountCents,parsePending,pendingKey,signature,type Pending,type SaleLine,type CashRequest} from '../features/shared/retailCashRecovery'
+import {validateScan,printThermal,type PaperWidth} from '../features/shared/retailDevices'
 import './retail-preview.css'
 import './retail-checkout.css'
 
@@ -18,24 +19,13 @@ const fmt=(v:string|number|undefined|null)=>v==null?'—':Number(v).toLocaleStri
 const linesOf=(cart:CartLine[]):SaleLine[]=>cart.map(({offer,quantity})=>({offer,quantity}))
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Kampala',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
 
-function printReceipt(r:Receipt){
- const win=window.open('','_blank','width=420,height=680')
- if(!win)throw new Error('Allow the receipt print window in your browser.')
- win.opener=null
- const doc=win.document;doc.title='Internal receipt '+r.receipt_number
- const style=doc.createElement('style');style.textContent='body{font:12px monospace;margin:8mm;max-width:72mm;color:black;background:white}h1{font-size:15px}pre{white-space:pre-wrap}hr{border:0;border-top:1px dashed #777}@page{margin:4mm}';doc.head.append(style)
- const add=(tag:string,text:string)=>{const e=doc.createElement(tag);e.textContent=text;doc.body.append(e)}
- add('h1','TAFITI AXIS — Internal receipt');add('p',r.receipt_number+' · '+r.business_date);add('p','REPRINT / INTERNAL — NOT AN EFRIS INVOICE')
- r.lines.forEach(l=>add('p',l.name+' / '+l.unit+' × '+l.quantity+' @ '+fmt(l.unit_price)+' = '+fmt(l.gross)))
- doc.body.append(doc.createElement('hr'));add('pre','Total UGX '+fmt(r.gross)+'\nTax '+fmt(r.tax)+'\nCash '+fmt(r.tendered)+'\nChange '+fmt(r.change))
- add('p',r.notice);win.focus();win.print()
-}
-
 export default function RetailCheckout(){
  const app=useApp(),user=app.user.id,key=pendingKey(user)
  const [stores,setStores]=useState<Store[]>([]),[store,setStore]=useState(''),[tills,setTills]=useState<Till[]>([]),[enabled,setEnabled]=useState(false),[loading,setLoading]=useState(true)
  const [cart,setCart]=useState<CartLine[]>([]),[held,setHeld]=useState<CartLine[]|null>(null),[scan,setScan]=useState(''),[matches,setMatches]=useState<Offer[]>([])
  const [quoted,setQuoted]=useState<{store:string;signature:string;value:Quote}|null>(null),[quoting,setQuoting]=useState(false),[quoteError,setQuoteError]=useState('')
+ const [paper,setPaper]=useState<PaperWidth>(80),[queued,setQueued]=useState(0),[failedScans,setFailedScans]=useState<string[]>([])
+ const scanQueue=useRef<string[]>([])
  const [confirmedLots,setConfirmedLots]=useState('')
  const [cash,setCash]=useState(''),[float,setFloat]=useState(''),[count,setCount]=useState(''),[pending,setPending]=useState<Pending|null>(null),[storageError,setStorageError]=useState('')
  const [busy,setBusy]=useState(false),[scanning,setScanning]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[last,setLast]=useState<Receipt|null>(null)
@@ -72,7 +62,7 @@ export default function RetailCheckout(){
  },[historyTill,historyPage,last])
  useEffect(()=>{const stop=(event:Event)=>{if(actionLock.current||scanLock.current){event.preventDefault();return}if(cart.length||held){if(!window.confirm('Leave checkout and discard the unsaved basket(s)? Pending payments remain recoverable.'))event.preventDefault()}};window.addEventListener('hotel:before-navigation',stop);return()=>window.removeEventListener('hotel:before-navigation',stop)},[cart.length,held])
  const withLock=async(fn:()=>Promise<void>)=>{
-  if(actionLock.current)return
+  if(actionLock.current||scanLock.current)return
   if(!navigator.locks){setError('A secure browser with Web Locks is required for cash/till actions.');return}
   actionLock.current=true;setBusy(true);setError('');setNotice('')
   const valid=captureSessionGuard()
@@ -80,20 +70,42 @@ export default function RetailCheckout(){
   catch(e){if(valid()&&mounted.current)setError(errorMessage(e))}
   finally{actionLock.current=false;if(valid()&&mounted.current)setBusy(false)}
  }
- const add=(p:Offer)=>{
+ const add=(p:Offer,clearInput=true)=>{
   if(blocked||!p.active||!p.conversion_ok||!p.price||(p.requires_fefo&&!p.fefo_enabled)||Number(p.available_packs)<=0){setError('Product unavailable or requires controlled batch checkout.');return}
   setCart(old=>{const item=old.find(l=>l.offer===p.id);if(!item&&old.length>=200)return old
    return item?old.map(l=>l.offer===p.id?{...l,quantity:String(Math.min(999999,Number(l.quantity)+1))}:l):[...old,{offer:p.id,quantity:'1',product:p}]})
-  setScan('');setMatches([]);setError('');setNotice(p.name+' added');input.current?.focus()
+  if(clearInput){setScan('');setMatches([])}setNotice(p.name+' added');input.current?.focus()
  }
  const lookup=async(exact:boolean)=>{
-  if(blocked||!store||!scan.trim()||scanLock.current)return
-  scanLock.current=true;setScanning(true);setError('');const valid=captureSessionGuard()
-  try{const r=await readBackendPayload<{results:Offer[]}>('retail-catalogue?'+new URLSearchParams({store,[exact?'barcode':'q']:scan.trim()}))
-   if(!valid()||!mounted.current)return
-   if(exact&&r.results.length===1)add(r.results[0]);else{setMatches(r.results);if(!r.results.length)setError('No matching configured product.')}
-  }catch(e){if(valid()&&mounted.current)setError(errorMessage(e))}
-  finally{scanLock.current=false;if(valid()&&mounted.current){setScanning(false);input.current?.focus()}}
+  if(blocked||!store||!scan.trim())return
+  if(!exact){
+   if(scanLock.current)return
+   scanLock.current=true;setScanning(true);setError('');const valid=captureSessionGuard()
+   try{const r=await readBackendPayload<{results:Offer[]}>('retail-catalogue?'+new URLSearchParams({store,q:scan.trim()}))
+    if(valid()&&mounted.current){setMatches(r.results);if(!r.results.length)setError('No matching configured product.')}
+   }catch(e){if(valid()&&mounted.current)setError(errorMessage(e))}
+   finally{scanLock.current=false;if(valid()&&mounted.current){setScanning(false);input.current?.focus()}}
+   return
+  }
+  let code:string
+  try{code=validateScan(scan)}catch(e){setError(errorMessage(e));return}
+  if(scanQueue.current.length>=50){setError('Scanner queue full. Wait before scanning again; this barcode is still in the input.');return}
+  scanQueue.current.push(code);setScan('');setQueued(scanQueue.current.length);setMatches([])
+  if(scanLock.current)return
+  scanLock.current=true;setScanning(true);const valid=captureSessionGuard()
+  try{
+   while(scanQueue.current.length&&valid()&&mounted.current){
+    const current=scanQueue.current.shift()!;setQueued(scanQueue.current.length)
+    try{
+     if(localStorage.getItem(key)!==null)throw new Error('Pending payment; resolve before scanning.')
+     const r=await readBackendPayload<{results:Offer[]}>('retail-catalogue?'+new URLSearchParams({store,barcode:current}))
+     if(!valid()||!mounted.current)return
+     const p=r.results.length===1?r.results[0]:null
+     if(!p||!p.active||!p.conversion_ok||!p.price||(p.requires_fefo&&!p.fefo_enabled)||Number(p.available_packs)<=0)throw new Error('Unknown or unavailable barcode.')
+     add(p,false)
+    }catch(e){if(valid()&&mounted.current){setFailedScans(old=>[...old,current].slice(-100));setError(current+': '+errorMessage(e))}}
+   }
+  }finally{scanLock.current=false;scanQueue.current=[];if(valid()&&mounted.current){setQueued(0);setScanning(false);input.current?.focus()}}
  }
  const finish=async(r:Receipt,p:Pending,valid:()=>boolean)=>{
   if(r.request_key!==p.payload.request_key||!r.receipt_number)throw new Error('Receipt verification mismatch; retain the pending request.')
@@ -106,7 +118,7 @@ export default function RetailCheckout(){
  }
  const submit=()=>void withLock(async()=>{
   const old=refreshPending();if(old!==null)throw new Error('Resolve the existing payment record first.')
-  if(!enabled||!open||open.store!==store||open.business_date!==today()||!quote||quoting||due===null||tender===null||tender<due||!cart.length||(quote.lots?.length&&confirmedLots!==quote.fingerprint))return
+  if(!enabled||!open||open.store!==store||open.business_date!==today()||!quote||quoting||due===null||tender===null||tender<due||!cart.length||scanLock.current||scan.trim()||failedScans.length||(quote.lots?.length&&confirmedLots!==quote.fingerprint))return
   if(!window.confirm('Confirm physical cash received: UGX '+fmt(cash)+'. Record this sale once?'))return
   const valid=captureSessionGuard()
   const payload:CashRequest={store,till:open.id,lines:linesOf(cart),request_key:crypto.randomUUID(),fingerprint:quote.fingerprint,tendered:cash,confirmed:true,...(quote.lots?.length?{lots_confirmed:true}:{})}
@@ -132,10 +144,10 @@ export default function RetailCheckout(){
   }else{if(!enabled||!store||amountCents(float)===null)return;await createBackendRecord(root+'/tills',{store,opening_float:float});setFloat('');setNotice('Till opened.')}
   await reload()
  })
- const hold=()=>{if(!blocked&&cart.length&&!held){setHeld(cart);setCart([]);setCash('');setNotice('Basket held in this tab; prices and stock will be checked again.')}}
- const recall=()=>{if(!blocked&&!cart.length&&held){setCart(held);setHeld(null);setCash('');setNotice('Held basket recalled; refreshing quote.')}}
+ const hold=()=>{if(!scanning&&!failedScans.length&&!scan.trim()&&!blocked&&cart.length&&!held){setHeld(cart);setCart([]);setCash('');setNotice('Basket held in this tab; prices and stock will be checked again.')}}
+ const recall=()=>{if(!scanning&&!failedScans.length&&!scan.trim()&&!blocked&&!cart.length&&held){setCart(held);setHeld(null);setCash('');setNotice('Held basket recalled; refreshing quote.')}}
  const fullScreen=()=>{if(document.fullscreenElement)void document.exitFullscreen().catch(e=>setError(errorMessage(e)));else void document.documentElement.requestFullscreen().catch(e=>setError(errorMessage(e)))}
- const ready=Boolean(enabled&&open&&open.store===store&&open.business_date===today()&&quote&&!quoting&&due!==null&&tender!==null&&tender>=due&&!blocked&&!scanning&&(!quote.lots?.length||confirmedLots===quote.fingerprint))
+ const ready=Boolean(enabled&&open&&open.store===store&&open.business_date===today()&&quote&&!quoting&&due!==null&&tender!==null&&tender>=due&&!blocked&&!scanning&&!scan.trim()&&!failedScans.length&&(!quote.lots?.length||confirmedLots===quote.fingerprint))
  useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(e.key==='F2'){e.preventDefault();input.current?.focus()}if(e.key==='F4'){e.preventDefault();hold()}if(e.key==='F7'){e.preventDefault();recall()}if(e.key==='F12'){e.preventDefault();if(ready)submit()}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler)})
  return <section className="retail-preview retail-live"><header><div><small>TAFITI AXIS / Retail</small><h1>Checkout & till</h1><p>Online cash pilot · {app.user.name}</p></div><div className="rc-actions"><strong className="rp-label">{enabled?'CASH PILOT ENABLED':'QUOTE ONLY — CASH DISABLED'}</strong><button onClick={fullScreen}>Full screen</button></div></header>
  {loading&&<p>Loading assigned outlets and till…</p>}
@@ -145,19 +157,21 @@ export default function RetailCheckout(){
  <section className="rp-panel"><div className="rc-toolbar"><label>Outlet<select value={store} disabled={blocked||!!open||cart.length>0||!!held||scanning} onChange={e=>{setStore(e.target.value);setScan('');setMatches([])}}><option value="">Choose assigned outlet</option>{stores.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
  {open?<><div><small>Business date / till</small><strong>{open.business_date} · Open</strong></div><div><small>Expected cash (UGX)</small><strong>{fmt(open.expected_cash)}</strong></div><label>Physical closing count<input value={count} onChange={e=>setCount(e.target.value)} inputMode="decimal"/></label><button disabled={blocked||!!cart.length||!!held||amountCents(count)===null} onClick={()=>tillAction(true)}>Close till</button></>:<><label>Opening float (UGX)<input value={float} onChange={e=>setFloat(e.target.value)} inputMode="decimal"/></label><button disabled={blocked||loading||!enabled||!store||amountCents(float)===null||!!cart.length||!!held} onClick={()=>tillAction(false)}>Open till</button></>}
  <button disabled={busy||loading} onClick={()=>void withLock(reload)}>Refresh</button></div></section>
- <div className="rc-grid"><section className="rp-panel"><form className="rc-scan" onSubmit={e=>{e.preventDefault();void lookup(true)}}><label>Scan barcode · F2<input ref={input} value={scan} onChange={e=>setScan(e.target.value)} disabled={blocked||!store||scanning} autoComplete="off" placeholder="Scan barcode then Enter"/></label><button disabled={blocked||!scan.trim()||scanning}>Scan</button><button type="button" disabled={blocked||!scan.trim()||scanning} onClick={()=>void lookup(false)}>Search name</button></form>
+ <div className="rc-grid"><section className="rp-panel"><form className="rc-scan" onSubmit={e=>{e.preventDefault();void lookup(true)}}><label>Scan barcode · F2<input ref={input} value={scan} onChange={e=>setScan(e.target.value)} disabled={blocked||!store} autoComplete="off" placeholder="Scan barcode then Enter"/></label><button disabled={blocked||!scan.trim()}>Scan</button><button type="button" disabled={blocked||!scan.trim()||scanning} onClick={()=>void lookup(false)}>Search name</button></form>
+ {scanning&&<p role="status">Resolving barcode queue · {queued} waiting. Keep scanning; payment remains locked.</p>}
+ {failedScans.length>0&&<div className="rc-error" role="alert"><p>Unresolved barcodes: {failedScans.join(', ')}. Reconcile the physical basket before payment.</p><button disabled={scanning||blocked} onClick={()=>{if(window.confirm('Confirm every unresolved barcode was rescanned successfully or the physical item was removed from this basket.'))setFailedScans([])}}>Confirm scan reconciliation</button></div>}
  {matches.length>0&&<div className="rc-matches">{matches.map(p=><button disabled={blocked||!p.conversion_ok||!p.active||!p.price||(p.requires_fefo&&!p.fefo_enabled)} key={p.id} onClick={()=>add(p)}>{p.name} · {p.unit} · UGX {fmt(p.price?.retail_price)}</button>)}</div>}
- <div className="rc-actions"><button disabled={blocked||!cart.length||!!held} onClick={hold}>F4 Hold basket</button><button disabled={blocked||!!cart.length||!held} onClick={recall}>F7 Recall basket {held?'(1)':''}</button><button disabled={blocked||!cart.length} onClick={()=>{if(window.confirm('Clear this unsaved basket?')){setCart([]);setCash('')}}}>Clear</button></div>
+ <div className="rc-actions"><button disabled={blocked||scanning||!!failedScans.length||!cart.length||!!held} onClick={hold}>F4 Hold basket</button><button disabled={blocked||scanning||!!failedScans.length||!!cart.length||!held} onClick={recall}>F7 Recall basket {held?'(1)':''}</button><button disabled={blocked||scanning||!cart.length} onClick={()=>{if(window.confirm('Clear this unsaved basket?')){setCart([]);setCash('')}}}>Clear</button></div>
  <div className="rp-table"><table><thead><tr><th>Product</th><th>Qty</th><th>Unit price</th><th>Total</th><th/></tr></thead><tbody>{cart.map(l=>{const q=quote?.lines.find(v=>v.offer===l.offer);return <tr key={l.offer}><td><strong>{l.product.name}</strong><small>{l.product.unit} · {l.product.sku}</small></td><td><input aria-label={l.product.name+' quantity'} inputMode="decimal" value={l.quantity} disabled={blocked} onChange={e=>{const v=e.target.value;if(/^\d{0,6}(\.\d{0,4})?$/.test(v))setCart(old=>old.map(x=>x.offer===l.offer?{...x,quantity:v}:x))}}/></td><td>{fmt(q?.unit_price)}</td><td>{fmt(q?.gross)}</td><td><button disabled={blocked} onClick={()=>setCart(old=>old.filter(v=>v.offer!==l.offer))} aria-label={'Remove '+l.product.name}>×</button></td></tr>})}</tbody></table></div>
  {!cart.length&&<p>Scan a product to begin. Tracked goods require the enabled FEFO pilot and verified physical lots.</p>}
  {quoteError&&<p role="alert" className="rc-error">{quoteError}</p>}{quoting&&<p role="status">Checking server prices and available stock…</p>}</section>
- <section className="rp-panel rc-payment"><h2>Payment</h2><div className="rp-total"><span>{cart.length} product lines · Server quote</span><strong>UGX {fmt(quote?.gross)}</strong></div><div className="rc-summary"><span>Net sales</span><b>{fmt(quote?.net)}</b><span>Tax</span><b>{fmt(quote?.tax)}</b></div>
+ <section className="rp-panel rc-payment"><h2>Payment</h2><label>Receipt paper<select value={paper} onChange={e=>setPaper(Number(e.target.value)===58?58:80)}><option value={80}>80 mm</option><option value={58}>58 mm</option></select></label><div className="rp-total"><span>{cart.length} product lines · Server quote</span><strong>UGX {fmt(quote?.gross)}</strong></div><div className="rc-summary"><span>Net sales</span><b>{fmt(quote?.net)}</b><span>Tax</span><b>{fmt(quote?.tax)}</b></div>
  <label>Cash received (UGX)<input value={cash} disabled={blocked} inputMode="decimal" onChange={e=>setCash(e.target.value)}/></label><div className="rc-summary"><span>Change due</span><b>{due!==null&&tender!==null&&tender>=due?fmt((tender-due)/100):'—'}</b></div>
  {Boolean(quote?.lots?.length)&&<section className="rp-panel"><h2>Verify physical lots</h2><p>Match each item, batch, expiry and base-unit quantity. If goods differ, stop and correct the basket or contact stock control.</p><div className="rp-table"><table><thead><tr><th>Product</th><th>Batch</th><th>Expiry</th><th>Base units</th></tr></thead><tbody>{quote?.lots?.map(l=><tr key={l.batch_id}><td>{cart.find(x=>quote?.lines.find(q=>q.offer===x.offer&&q.item===l.item))?.product.name||l.item}</td><td>{l.batch_number}</td><td>{l.expiry_date||'Not dated'}</td><td>{l.quantity}</td></tr>)}</tbody></table></div><label><input type="checkbox" disabled={blocked} checked={confirmedLots===quote?.fingerprint} onChange={e=>setConfirmedLots(e.target.checked?quote?.fingerprint||'':'')}/> Physical goods match all allocated lots.</label></section>}
  <button className="rp-primary" disabled={!ready} onClick={submit}>F12 Confirm cash sale</button><p>Cash only. Do not accept actual cash when the pilot is disabled. Card, Mobile Money and split tender are not enabled.</p>
- {last&&<div className="rc-receipt"><strong>{last.receipt_number}</strong><p>Recorded · UGX {fmt(last.gross)} · Change {fmt(last.change)}</p><button onClick={()=>{try{printReceipt(last)}catch(e){setError(errorMessage(e))}}}>Print internal receipt</button></div>}</section></div>
+ {last&&<div className="rc-receipt"><strong>{last.receipt_number}</strong><p>Recorded · UGX {fmt(last.gross)} · Change {fmt(last.change)}</p><button onClick={()=>{try{printThermal(last,paper)}catch(e){setError(errorMessage(e))}}}>Print internal receipt</button></div>}</section></div>
  <section className="rp-panel"><h2>Receipt history & reconciliation</h2><label>Till<select value={historyTill} onChange={e=>{setHistoryTill(e.target.value);setHistoryPage(0)}}><option value="">Select own till</option>{tills.map(t=><option key={t.id} value={t.id}>{t.business_date} · {t.status} · {t.id.slice(0,8)}</option>)}</select></label>{tills.filter(t=>t.id===historyTill).map(t=><p key={t.id}>Opening UGX {fmt(t.opening_float)} · Sales {fmt(t.registered_cash_sales)} · Counted {fmt(t.closing_count)} · Variance {fmt(t.variance)}</p>)}
- <div className="rp-table"><table><thead><tr><th>Receipt</th><th>Total</th><th>Journal</th><th>Action</th></tr></thead><tbody>{history.map(r=><tr key={r.id}><td>{r.receipt_number}</td><td>{fmt(r.gross)}</td><td>{r.journal_status}</td><td><button onClick={()=>{try{printReceipt(r)}catch(e){setError(errorMessage(e))}}}>Reprint</button></td></tr>)}</tbody></table></div>
+ <div className="rp-table"><table><thead><tr><th>Receipt</th><th>Total</th><th>Journal</th><th>Action</th></tr></thead><tbody>{history.map(r=><tr key={r.id}><td>{r.receipt_number}</td><td>{fmt(r.gross)}</td><td>{r.journal_status}</td><td><button onClick={()=>{try{printThermal(r,paper)}catch(e){setError(errorMessage(e))}}}>Reprint</button></td></tr>)}</tbody></table></div>
  <div className="rc-actions"><button disabled={historyPage===0} onClick={()=>setHistoryPage(p=>p-1)}>Previous</button><span>Page {historyPage+1}</span><button disabled={(historyPage+1)*25>=historyCount} onClick={()=>setHistoryPage(p=>p+1)}>Next</button></div></section>
  <footer>Online pilot. Held baskets are temporary and not reserved. Printed receipts are internal, not fiscal invoices. No automatic offline sales or electronic payment claims.</footer></section>
 }

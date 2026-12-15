@@ -3,7 +3,7 @@ export type SnapshotMode='none'|'core'|'full'
 // Only routes inspected to use their own endpoint data and no shared entity
 // collections or shared create/edit forms. New routes default to full.
 const independent=new Set([
- 'retail-performance','retail-returns','retail-checkout','retail-catalogue','retail-checkout-preview','security-centre','audit-log','ledgers','batches','bar-pos','front-desk-reservations',
+ 'retail-devices','retail-performance','retail-returns','retail-checkout','retail-catalogue','retail-checkout-preview','security-centre','audit-log','ledgers','batches','bar-pos','front-desk-reservations',
  'front-office-dashboard','front-office-arrivals','front-office-inhouse','front-office-departures',
  'front-office-assignments','front-office-housekeeping','front-office-guests','front-office-folios',
  'front-office-cashier','front-office-night-audit','front-office-reports','front-office-config',

@@ -29,6 +29,7 @@ const RetailCatalogue = lazy(() => import('./RetailCatalogue'))
 const RetailCheckout = lazy(() => import('./RetailCheckout'))
 const RetailReturns = lazy(() => import('./RetailReturns'))
 const RetailPerformance = lazy(() => import('./RetailPerformance'))
+const RetailDevices = lazy(() => import('./RetailDevices'))
 const WorkflowHub = lazy(() => import('./WorkflowHub'))
 const HRDashboard = lazy(() => import('./HRDashboard'))
 const PayrollWorkspace = lazy(() => import('./HRWorkspaces').then(module => ({ default: module.PayrollWorkspace })))
@@ -162,6 +163,7 @@ export default function AppShell() {
   else if (route === 'retail-checkout') content = <RetailCheckout />
   else if (route === 'retail-returns') content = <RetailReturns />
   else if (route === 'retail-performance') content = <RetailPerformance />
+  else if (route === 'retail-devices') content = <RetailDevices />
   else if (route === 'purchasing-workbench') content = <EnterprisePurchasingWorkbench />
   else if (route === 'purchasing-quotes') content = <EnterpriseQuoteMatrix />
   else if (route === 'purchasing-pr-new') content = <EnterprisePurchaseRequisitionBuilder />
