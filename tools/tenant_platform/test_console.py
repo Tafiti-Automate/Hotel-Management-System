@@ -18,10 +18,10 @@ class ConsoleTests(unittest.TestCase):
         self.app=Console(self.root/'registry.sqlite3',self.root/'operator.json',self.root/'releases')
         self.cookie=''
 
-    def call(self,path='/',method='GET',form=None,origin=None,host=None):
+    def call(self,path='/',method='GET',form=None,origin=None,host=None,query=''):
         env={};setup_testing_defaults(env)
         payload=urlencode(form or {}).encode()
-        env.update(PATH_INFO=path,REQUEST_METHOD=method,HTTP_HOST=host or self.app.host,HTTP_COOKIE=self.cookie,CONTENT_LENGTH=str(len(payload)),CONTENT_TYPE='application/x-www-form-urlencoded')
+        env.update(PATH_INFO=path,QUERY_STRING=query,REQUEST_METHOD=method,HTTP_HOST=host or self.app.host,HTTP_COOKIE=self.cookie,CONTENT_LENGTH=str(len(payload)),CONTENT_TYPE='application/x-www-form-urlencoded')
         env['wsgi.input']=io.BytesIO(payload)
         if method=='POST':env['HTTP_ORIGIN']=self.app.origin if origin is None else origin
         response=[]
@@ -77,21 +77,27 @@ class ConsoleTests(unittest.TestCase):
         self.assertNotIn('a unique test password 123',(self.root/'operator.json').read_text())
         with self.assertRaises(FileExistsError):init_operator(self.root/'operator.json','new-admin','another unique password')
 
-    def test_billing_console_and_business_scope(self):
-        from billing import today
+    def test_direct_industry_registration_and_filter(self):
         csrf=self.login()
-        self.assertEqual(self.register(csrf)[0],303)
-        plan=dict(csrf=csrf,code='retail-v1',tier='Professional',preset='retail_full',monthly='100000',annual='1000000',branches='2',users='20')
-        self.assertEqual(self.call('/billing/plan','POST',dict(plan,csrf='invalid'))[0],403)
-        self.assertEqual(self.call('/billing/plan','POST',plan)[0],303)
-        self.assertEqual(self.call('/billing/plan','POST',plan)[0],409)
-        self.assertIn('retail-v1',self.call('/billing')[2])
-        term=dict(csrf=csrf,code='retail-v1',cycle='monthly',start=str(today()),trial_days='14',grace_days='7',evidence='Verified synthetic contract')
-        self.assertEqual(self.call('/business/shop-a/subscription','POST',term)[0],303)
-        with closing(connect(self.app.registry)) as db:invoice=db.execute('SELECT id FROM subscription_invoice').fetchone()[0]
-        pay=dict(csrf=csrf,invoice=invoice,amount='50000',reference='synthetic-123',received=str(today()),evidence='Verified synthetic transfer')
-        self.assertEqual(self.call('/business/shop-a/payment','POST',pay)[0],303)
-        self.assertEqual(self.call('/business/shop-a/payment','POST',pay)[0],303)
-        self.assertEqual(self.call('/register','POST',dict(csrf=csrf,name='Other retail',slug='shop-b',host='shop-b.example.test',industry='supermarket',database_ref='pg-shop-b'))[0],303)
-        self.assertEqual(self.call('/business/shop-b/payment','POST',dict(pay,reference='synthetic-456'))[0],400)
-        self.assertIn('UGX 50,000',self.call('/business/shop-a')[2])
+        retail=dict(csrf=csrf,name='Shop A',slug='shop-a',host='shop-a.example.test',industry='supermarket',database_ref='pg-shop-a')
+        hotel=dict(csrf=csrf,name='Hotel B',slug='hotel-b',host='hotel-b.example.test',industry='hotel',database_ref='pg-hotel-b')
+        self.assertEqual(self.call('/register','POST',dict(retail,preset='hotel_full'))[0],400)
+        self.assertEqual(self.call('/register','POST',dict(retail,preset='retail_checkout'))[0],303)
+        self.assertEqual(self.call('/register','POST',hotel)[0],303)
+        self.assertIn('Full hospitality suite',self.call('/business/hotel-b')[2])
+        detail=self.call('/business/shop-a')[2]
+        self.assertIn('Retail checkout and returns',detail)
+        self.assertIn('AXIS_MODULE_PRESET',detail)
+        self.assertIn('Save initial configuration',detail)
+        overview=self.call('/',query='industry=supermarket')[2]
+        self.assertIn('Shop A',overview)
+        self.assertNotIn('Hotel B',overview)
+        self.assertNotIn('/billing',overview)
+        for path in ('/billing','/billing/plan','/business/shop-a/subscription','/business/shop-a/payment'):
+            with self.subTest(path=path):
+                self.assertEqual(self.call(path)[0],404)
+                self.assertEqual(self.call(path,'POST',{'csrf':csrf})[0],404)
+        self.assertNotIn('subscription',detail.lower())
+        with closing(connect(self.app.registry)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM tenant").fetchone()[0],2)
+            self.assertFalse(db.execute("SELECT name FROM sqlite_master WHERE name='subscription_term'").fetchone())

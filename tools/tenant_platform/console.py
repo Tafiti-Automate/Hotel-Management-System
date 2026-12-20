@@ -16,7 +16,6 @@ import time
 from urllib.parse import parse_qs,quote
 from wsgiref.simple_server import make_server
 from registry import connect, register, change_state, render, tenant_env, PROFILES, SLUG, PRESET_OPTIONS, selected_preset, configure_modules
-import billing_views
 
 COOKIE='axis_provider_session'
 STYLE=Path(__file__).with_name('console.css')
@@ -55,7 +54,7 @@ def load_operator(path):
 def page(title,body,signed=False,csrf=''):
     nav=''
     if signed:
-        nav=f'<nav><a href="/">Businesses</a><a href="/billing">Subscriptions &amp; billing</a><a href="/audit">Audit log</a><a href="/releases">Routing releases</a><form method="post" action="/logout">{hidden("csrf",csrf)}<button class="quiet">Sign out</button></form></nav>'
+        nav=f'<nav><a href="/">Businesses</a><a href="/audit">Audit log</a><a href="/releases">Routing releases</a><form method="post" action="/logout">{hidden("csrf",csrf)}<button class="quiet">Sign out</button></form></nav>'
     return f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{esc(title)} | Tafiti AXIS Provider</title><link rel="stylesheet" href="/style.css"></head><body><header><div><strong>TAFITI AXIS</strong><small>Platform administration · Provider only</small></div>{nav}</header><main>{body}</main><footer>Private provider control plane · No client operational data · Registry changes require a routing release and deployment.</footer></body></html>'
 
 def hidden(name,value):return f'<input type="hidden" name="{esc(name)}" value="{esc(value)}">'
@@ -119,31 +118,34 @@ class Console:
     def overview(self,db,csrf,query):
         q=query.get('q',[''])[0][:120];state=query.get('state',[''])[0]
         if state not in STATES:state=''
+        industry=query.get('industry',[''])[0]
+        if industry not in INDUSTRIES:industry=''
         counts={r['state']:r['n'] for r in db.execute('SELECT state,count(*) n FROM tenant GROUP BY state')}
         params=[];where=[]
         if q:
             where.append('(instr(lower(name),lower(?))>0 OR instr(lower(host),lower(?))>0 OR instr(lower(slug),lower(?))>0)')
             params.extend([q]*3)
         if state:where.append('state=?');params.append(state)
+        if industry:where.append('industry=?');params.append(industry)
         clause=' WHERE '+' AND '.join(where) if where else ''
         total=db.execute('SELECT count(*) FROM tenant'+clause,params).fetchone()[0]
         try:index=max(0,min(100000,int(query.get('page',['0'])[0])))
         except ValueError:index=0
         rows=db.execute('SELECT * FROM tenant'+clause+' ORDER BY name,slug LIMIT 50 OFFSET ?',params+[index*50]).fetchall()
         metrics=''.join(f'<div class="metric"><small>{label}</small><strong>{n}</strong></div>' for label,n in [('Registered',sum(counts.values())),('Pending',counts.get('pending',0)),('Active in registry',counts.get('active',0)),('Suspended',counts.get('suspended',0))])
-        table=''.join(f'<tr><td><a href="/business/{esc(r["slug"])}"><strong>{esc(r["name"])}</strong></a><small>{esc(r["slug"])}</small></td><td>{esc(INDUSTRIES[r["industry"]])}</td><td>{esc(r["host"])}</td><td>{tag(r["state"])}</td><td>{esc(r["database_ref"])}</td><td><a href="/business/{esc(r["slug"])}">Manage</a></td></tr>' for r in rows)
+        table=''.join(f'<tr><td><a href="/business/{esc(r["slug"])}"><strong>{esc(r["name"])}</strong></a><small>{esc(r["slug"])}</small></td><td>{esc(INDUSTRIES[r["industry"]])}<small>{esc(PRESET_OPTIONS[r["industry"]][selected_preset(r)])}</small></td><td>{esc(r["host"])}</td><td>{tag(r["state"])}</td><td>{esc(r["database_ref"])}</td><td><a href="/business/{esc(r["slug"])}">Manage</a></td></tr>' for r in rows)
         if not table:table='<tr><td colspan="6">No matching businesses.</td></tr>'
         pagination=f'<p>Page {index+1} · {total} matching businesses '
-        if index:pagination+=f'<a href="/?q={quote(q)}&amp;state={quote(state)}&amp;page={index-1}">Previous</a> '
-        if (index+1)*50<total:pagination+=f'<a href="/?q={quote(q)}&amp;state={quote(state)}&amp;page={index+1}">Next</a>'
+        if index:pagination+=f'<a href="/?q={quote(q)}&amp;state={quote(state)}&amp;industry={quote(industry)}&amp;page={index-1}">Previous</a> '
+        if (index+1)*50<total:pagination+=f'<a href="/?q={quote(q)}&amp;state={quote(state)}&amp;industry={quote(industry)}&amp;page={index+1}">Next</a>'
         pagination+='</p>'
-        body='<div class="heading"><div><h1>Business management</h1><p>Register independent client workspaces and prepare routing changes.</p></div><a class="button" href="/new">Register new business</a></div><div class="metrics">'+metrics+'</div>'
-        body+='<section><form class="filters" method="get" action="/">'+field('Search business or hostname','q',q,extra='maxlength="120"')+'<label>Status'+select('state',[('', 'All statuses')]+[(s,s.title()) for s in STATES],state)+'</label><button>Filter</button></form><div class="table"><table><thead><tr><th>Business</th><th>Industry</th><th>Hostname</th><th>Registry status</th><th>Database reference</th><th>Action</th></tr></thead><tbody>'+table+'</tbody></table></div>'+pagination+'</section>'
+        body='<div class="heading"><div><h1>Business management</h1><p>Manage hotel, supermarket and retail shop workspaces with direct industry configuration.</p></div><a class="button" href="/new">Register new business</a></div><div class="metrics">'+metrics+'</div>'
+        body+='<section><form class="filters" method="get" action="/">'+field('Search business or hostname','q',q,extra='maxlength="120"')+'<label>Status'+select('state',[('', 'All statuses')]+[(s,s.title()) for s in STATES],state)+'</label><label>Industry'+select('industry',[('', 'All industries')]+list(INDUSTRIES.items()),industry)+'</label><button>Filter</button></form><div class="table"><table><thead><tr><th>Business</th><th>Industry</th><th>Hostname</th><th>Registry status</th><th>Database reference</th><th>Action</th></tr></thead><tbody>'+table+'</tbody></table></div>'+pagination+'</section>'
         body+='<p class="muted">An active registry record does not prove a workspace is deployed or reachable. A suspended record does not revoke a running deployment until its route and worker access are removed.</p>'
         return page('Businesses',body,True,csrf)
 
     def new(self,csrf):
-        body='<h1>Register new business</h1><p>Choose the client industry. Each business needs its own database and backend worker. Registration creates a pending record only.</p><section><form class="stack" method="post" action="/register">'+hidden('csrf',csrf)+field('Registered business name','name',extra='required maxlength="150"')+field('Workspace slug','slug',extra='required pattern="[a-z0-9][a-z0-9-]{0,47}" maxlength="48"')+'<label>Industry'+select('industry',list(INDUSTRIES.items()))+'</label>'+field('Exact public hostname','host',extra='required maxlength="253"')+field('Unique infrastructure database reference','database_ref',extra='required maxlength="160"')+'<p class="muted">Enter an opaque reference, not a connection URL, password or database secret.</p><button>Register pending workspace</button></form></section>'
+        body='<h1>Register new business</h1><p>Choose the business industry and initial modules. Each independent business needs its own database and backend worker. Registration creates a pending record only.</p><section><form class="stack" method="post" action="/register">'+hidden('csrf',csrf)+field('Registered business name','name',extra='required maxlength="150"')+field('Workspace slug','slug',extra='required pattern="[a-z0-9][a-z0-9-]{0,47}" maxlength="48"')+'<label>Industry'+select('industry',list(INDUSTRIES.items()))+'</label><label>Initial modules'+select('preset',[('', 'Full suite for selected industry'),('hotel_full','Hotel · full hospitality suite'),('retail_full','Retail · full suite'),('retail_checkout','Retail · checkout and returns'),('retail_catalogue','Retail · catalogue and devices'),('shared_only','Shared ERP only')])+'</label><p class="muted">Choose the default for full industry functionality, or a compatible reduced configuration.</p>'+field('Exact public hostname','host',extra='required maxlength="253"')+field('Unique infrastructure database reference','database_ref',extra='required maxlength="160"')+'<p class="muted">Enter an opaque reference, not a connection URL, password or database secret.</p><button>Register pending workspace</button></form></section>'
         return page('Register business',body,True,csrf)
 
     def detail(self,db,row,csrf):
@@ -158,17 +160,15 @@ class Console:
         if adoption:
             body+='<section><h2>Existing hotel migration</h2><p>State: '+esc(adoption['state'])+' · '+str(adoption['table_count'])+' reconciled tables · '+str(adoption['row_count'])+' rows</p><p>Manifest: '+esc(adoption['manifest_sha256'])+'</p><p>'+esc(adoption['evidence'])+'</p><p>Cutover review is an operator attestation. No production routing is changed here.</p></section>'
         body+='<section><h2>Industry modules</h2><p>Selected configuration: '+esc(PRESET_OPTIONS[row['industry']][selected_preset(row)])+'</p><p>Shared ERP remains available. Checkout includes returns to protect transaction reconciliation. Role permissions still apply.</p>'
-        contracted=db.execute('SELECT 1 FROM subscription_term WHERE tenant_id=?',(row['id'],)).fetchone()
-        if row['state']=='pending' and not provisioning and not contracted and not adoption:
+        if row['state']=='pending' and not provisioning and not adoption:
             body+='<form class="stack" method="post" action="/business/'+esc(row['slug'])+'/modules">'+hidden('csrf',csrf)+hidden('updated_at',row['updated_at'])+'<label>Module configuration'+select('preset',list(PRESET_OPTIONS[row['industry']].items()),selected_preset(row))+'</label><button>Save initial configuration</button></form>'
-        else:body+='<p>Configuration locked after a subscription, provisioning or activation. A controlled contract and infrastructure release is required for changes.</p>'
+        else:body+='<p>Configuration locked after provisioning, adoption or activation. A controlled infrastructure upgrade is required for changes.</p>'
         body+='</section>'
         if provisioning:
             body+='<section><h2>Infrastructure provisioning</h2><p>Status: '+esc(provisioning['status'])+' · Image: '+esc(provisioning['image'])+' · Project: '+esc(provisioning['project'])+'</p><p>Private worker checks are separate from public routing and client acceptance.</p></section>'
         else:
             body+='<section><h2>Infrastructure provisioning</h2><p>Not prepared. Use the provider provisioning command on the trusted Docker host.</p></section>'
         body+='<section><h2>Non-secret worker configuration</h2><p>Provision and inject independent database credentials, secrets and storage separately. Retail transaction gates are off by default.</p><pre>'+esc(env)+'</pre></section>'
-        body+=billing_views.business_billing(db,row,csrf)
         events=db.execute('SELECT * FROM event WHERE tenant_id=? ORDER BY id DESC LIMIT 50',(row['id'],)).fetchall()
         body+='<section><h2>Recent lifecycle history</h2>'+self.event_table(events)+'</section>'
         return page(row['name'],body,True,csrf)
@@ -223,12 +223,8 @@ class Console:
                     return self.response(start,'200 OK',self.overview(db,csrf,query))
                 if method=='GET' and path=='/new':return self.response(start,'200 OK',self.new(csrf))
                 if method=='POST' and path=='/register':
-                    register(db,form.get('slug',''),form.get('name',''),form.get('host',''),form.get('industry',''),form.get('database_ref',''),self.operator)
+                    register(db,form.get('slug',''),form.get('name',''),form.get('host',''),form.get('industry',''),form.get('database_ref',''),self.operator,preset=form.get('preset',''))
                     return self.redirect(start,'/business/'+form['slug'])
-                if method=='GET' and path=='/billing':return self.response(start,'200 OK',billing_views.billing_page(db,csrf))
-                if method=='POST' and path=='/billing/plan':
-                    billing_views.mutate(db,path,form,self.operator)
-                    return self.redirect(start,'/billing')
                 if method=='GET' and path=='/audit':
                     rows=db.execute('SELECT * FROM event ORDER BY id DESC LIMIT 200').fetchall()
                     return self.response(start,'200 OK',page('Audit log','<h1>Provider audit log</h1><p>Latest 200 registry lifecycle events, UTC.</p><section>'+self.event_table(rows)+'</section>',True,csrf))
@@ -237,15 +233,12 @@ class Console:
                     if form.get('confirm')!='yes':raise ValueError('Confirmation required.')
                     target=self.releases/('release-'+secrets.token_hex(16));render(db,target)
                     return self.redirect(start,'/releases')
-                match=re.fullmatch(r'/business/([a-z0-9][a-z0-9-]{0,47})(/state|/modules|/subscription|/payment)?',path)
+                match=re.fullmatch(r'/business/([a-z0-9][a-z0-9-]{0,47})(/state|/modules)?',path)
                 if match:
                     slug=match.group(1)
                     row=db.execute('SELECT * FROM tenant WHERE slug=?',(slug,)).fetchone()
                     if row is None:return self.response(start,'404 Not Found',page('Not found','<h1>Workspace not found</h1>',True,csrf))
                     if method=='GET' and not match.group(2):return self.response(start,'200 OK',self.detail(db,row,csrf))
-                    if method=='POST' and match.group(2) in ('/subscription','/payment'):
-                        billing_views.mutate(db,match.group(2),form,self.operator,tenant=row)
-                        return self.redirect(start,'/business/'+slug)
                     if method=='POST' and match.group(2)=='/modules':
                         configure_modules(db,slug,form.get('preset',''),self.operator,form.get('updated_at',''))
                         return self.redirect(start,'/business/'+slug)
@@ -255,7 +248,7 @@ class Console:
                         return self.redirect(start,'/business/'+slug)
             return self.response(start,'404 Not Found',page('Not found','<h1>Page not found</h1>',True,csrf))
         except sqlite3.IntegrityError:
-            return self.response(start,'409 Conflict',page('Conflict','<h1>Record conflict</h1><p>A unique record already exists. Check the business, plan or invoice register before retrying.</p><a href="/">Back to businesses</a>',bool(session),session['csrf'] if session else ''))
+            return self.response(start,'409 Conflict',page('Conflict','<h1>Record conflict</h1><p>A unique record already exists. Check the registered business name, workspace code, hostname or database reference before retrying.</p><a href="/">Back to businesses</a>',bool(session),session['csrf'] if session else ''))
         except (ValueError,UnicodeError) as exc:
             return self.response(start,'400 Bad Request',page('Request rejected','<h1>Request rejected</h1>'+notice(str(exc))+'<a href="/">Return to businesses</a>',bool(session),session['csrf'] if session else ''))
         except (sqlite3.Error,OSError):

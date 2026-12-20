@@ -41,7 +41,6 @@ def configure_modules(db,slug,preset,operator,expected_updated_at):
         if db.execute('SELECT 1 FROM provisioning WHERE tenant_id=?',(row['id'],)).fetchone() or db.execute('SELECT 1 FROM hotel_adoption WHERE tenant_id=?',(row['id'],)).fetchone():raise ValueError('Provisioning or adoption has started; module changes require a controlled upgrade.')
         if preset not in PRESET_OPTIONS[row['industry']]:raise ValueError('Invalid module configuration for industry.')
         if selected_preset(row)==preset:return
-        if db.execute('SELECT 1 FROM subscription_term WHERE tenant_id=?',(row['id'],)).fetchone():raise ValueError('Existing subscription terms bind this package; use a controlled contract upgrade.')
         ts=now()
         db.execute('UPDATE tenant SET module_preset=?,updated_at=? WHERE id=?',(preset,ts,row['id']))
         db.execute('INSERT INTO event(tenant_id,action,operator,evidence,happened_at) VALUES (?,?,?,?,?)',(row['id'],'modules_configured',operator,'Initial module preset: '+preset,ts))
@@ -79,8 +78,7 @@ def connect(path):
         action TEXT NOT NULL, operator TEXT NOT NULL, evidence TEXT NOT NULL,
         happened_at TEXT NOT NULL);
     """)
-    from billing import schema as billing_schema
-    billing_schema(db)
+    # Retired provider billing tables, if present, are preserved untouched.
     # Upgrade older private registries without rewriting tenant identities.
     with db:
         db.execute("BEGIN IMMEDIATE")
@@ -88,16 +86,17 @@ def connect(path):
             db.execute("ALTER TABLE tenant ADD COLUMN module_preset TEXT NOT NULL DEFAULT ''")
     return db
 
-def register(db,slug,name,host,industry,database_ref,operator):
+def register(db,slug,name,host,industry,database_ref,operator,*,preset=''):
     if not SLUG.fullmatch(slug) or slug.endswith('-'):raise ValueError('Invalid workspace slug.')
     if not HOST.fullmatch(host) or len(host)>253:raise ValueError('Use exact lowercase DNS hostname.')
     if industry not in PROFILES:raise ValueError('Unsupported industry.')
+    if preset and preset not in PRESET_OPTIONS[industry]:raise ValueError('Invalid module configuration for industry.')
     if not DB.fullmatch(database_ref):raise ValueError('Database reference must be an opaque infrastructure identifier, not a connection URL.')
     if not name.strip() or len(name)>150 or not operator.strip():raise ValueError('Business name and operator required.')
     key=str(uuid4());ts=now()
     with db:
-        db.execute("INSERT INTO tenant(id,slug,name,host,industry,database_ref,state,evidence,created_at,updated_at) VALUES (?,?,?,?,?,?,'pending','',?,?)",(key,slug,name.strip(),host,industry,database_ref,ts,ts))
-        db.execute("INSERT INTO event(tenant_id,action,operator,evidence,happened_at) VALUES (?,?,?,?,?)",(key,'register',operator,'New workspace registered; not provisioned.',ts))
+        db.execute("INSERT INTO tenant(id,slug,name,host,industry,database_ref,state,evidence,created_at,updated_at,module_preset) VALUES (?,?,?,?,?,?,'pending','',?,?,?)",(key,slug,name.strip(),host,industry,database_ref,ts,ts,preset))
+        db.execute("INSERT INTO event(tenant_id,action,operator,evidence,happened_at) VALUES (?,?,?,?,?)",(key,'register',operator,'New workspace registered; initial module preset: '+(preset or DEFAULT_PRESET[industry])+'; not provisioned.',ts))
     return key
 
 def change_state(db,slug,state,operator,evidence,expected_updated_at=None):
@@ -189,6 +188,7 @@ def main():
     reg=sub.add_parser('register')
     for key in ('slug','name','host','database-ref','operator'):reg.add_argument('--'+key,required=True)
     reg.add_argument('--industry',choices=PROFILES,required=True)
+    reg.add_argument('--preset',choices=sorted({p for options in PRESET_OPTIONS.values() for p in options}),default='',help='Optional initial modules; defaults to full industry suite.')
     for cmd in ('activate','suspend'):
         s=sub.add_parser(cmd);s.add_argument('slug');s.add_argument('--operator',required=True);s.add_argument('--evidence',required=True)
     sub.add_parser('list')
@@ -198,7 +198,7 @@ def main():
     a=p.parse_args()
     try:
         with closing(connect(a.registry)) as db:
-            if a.command=='register':print(register(db,a.slug,a.name,a.host,a.industry,a.database_ref,a.operator))
+            if a.command=='register':print(register(db,a.slug,a.name,a.host,a.industry,a.database_ref,a.operator,preset=a.preset))
             elif a.command in ('activate','suspend'):change_state(db,a.slug,'active' if a.command=='activate' else 'suspended',a.operator,a.evidence)
             elif a.command=='list':print(json.dumps([dict(r) for r in db.execute('SELECT * FROM tenant ORDER BY slug')],indent=2))
             elif a.command=='modules':
