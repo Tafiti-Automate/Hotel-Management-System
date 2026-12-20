@@ -40,6 +40,7 @@ jobs:
           done
           node scripts/visual-smoke.mjs
           node scripts/public-retail-demo-smoke.mjs
+          node scripts/retail-visual-smoke.mjs
       - name: Upload screenshots and UX evidence
         if: always()
         uses: actions/upload-artifact@v4

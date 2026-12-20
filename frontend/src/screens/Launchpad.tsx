@@ -3,15 +3,17 @@ import { PRODUCT_NAME } from '../lib/productBrand'
 import { Icon } from '../components/Icon'
 import { Avatar } from '../components/Avatar'
 import { canAccessModule } from '../lib/access'
+import { retailWorkspaceTheme } from '../lib/industryModules'
 
 export default function Launchpad() {
   const app = useApp()
+  const retail = retailWorkspaceTheme(app.user,app.route)
   const modules = [
     {
       module: 'operations' as const,
-      title: 'Business Operations',
-      description: 'Procurement, stores, inventory, suppliers, finance and operational reporting.',
-      meta: ['Procurement', 'Stores', 'Finance'],
+      title: retail ? 'Retail Operations' : 'Business Operations',
+      description: retail ? 'Sales, product catalogue, inventory, procurement and financial reporting.' : 'Procurement, stores, inventory, suppliers, finance and operational reporting.',
+      meta: retail ? ['Retail', 'Inventory', 'Finance'] : ['Procurement', 'Stores', 'Finance'],
       icon: 'inventory_2',
       action: app.enterApp,
     },

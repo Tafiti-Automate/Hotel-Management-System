@@ -13,3 +13,9 @@ export function industryRouteAllowed(user:IndustryAccess,route:string):boolean{
  return !required||hasIndustryModule(user,required)
 }
 export const hotelFinanceSections=new Set(['hotel_profitability','hotel_department_profitability','hotel_budgets','room_statistics','pos_summary','pos_sales','pos_detailed','pos_kot','event_finance','electronic_evidence','pos_authorizations','cash_reversals','item_returns','deposits','day_close'])
+
+/** Presentation only; no new route or transaction permissions. On combined installations,
+ * only retail routes use the retail palette. The hotel and legacy shell are unchanged. */
+export function retailWorkspaceTheme(user:IndustryAccess,route:string):boolean{
+ return user.deploymentProfile==='retail_preview' && (!hasIndustryModule(user,'hospitality') || route.startsWith('retail-'))
+}

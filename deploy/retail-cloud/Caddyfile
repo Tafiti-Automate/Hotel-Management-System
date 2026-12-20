@@ -5,6 +5,9 @@
 
 http://{$AXIS_TENANT_HOST}:8080 {
     encode gzip
+    # Evaluate training redirects before the terminal catch-all proxy.
+    @training path /retail-demo /retail-demo/*
+    redir @training /login 302
     handle /api/v1/* {
         reverse_proxy {$AXIS_PRIVATE_WORKER}:8000 {
             header_up Host {$AXIS_TENANT_HOST}
@@ -25,10 +28,6 @@ http://{$AXIS_TENANT_HOST}:8080 {
     @unavailable path /media /media/* /static /static/* /admin /admin/*
     handle @unavailable {
         respond 404
-    }
-    @training path /retail-demo /retail-demo/*
-    handle @training {
-        redir /login 302
     }
     handle {
         reverse_proxy 127.0.0.1:3000 {

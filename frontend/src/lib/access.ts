@@ -348,6 +348,7 @@ export function operationsLandingFor(user: AccessUser): { route: string; crumb: 
   if (user.deploymentProfile === 'retail_preview' && role === 'cashier') {
     for(const [route,crumb] of [['retail-checkout','Retail checkout'],['retail-catalogue','Retail catalogue'],['retail-devices','POS diagnostics']])if(canAccessRoute(user,route))return {route,crumb}
   }
+  if (user.deploymentProfile === 'retail_preview' && ['general manager','financial manager','cost controller'].includes(role) && canAccessRoute(user,'retail-performance')) return {route:'retail-performance',crumb:'Sales dashboard'}
   const preferred = roleLanding[role]
   if (preferred && canAccessRoute(user, preferred.route)) return preferred
   const candidates = [

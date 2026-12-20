@@ -110,9 +110,10 @@ def main():
             compose(['up','-d','--wait','--wait-timeout','240',WORKER,'gateway'])
             ready()
             expect(request('/api/v1/ready/',host='unknown.example.test'),404,'unknown host')
-            demo=request('/retail-demo')
-            expect(demo,302,'training redirect')
-            assert demo[2].get('location')=='/login'
+            for training_path in ('/retail-demo','/retail-demo/','/retail-demo/anything'):
+                demo=request(training_path)
+                expect(demo,302,'training redirect '+training_path)
+                assert demo[2].get('location')=='/login'
             expect(request('/api/business-entry'),404,'private portal route')
             origin='https://'+HOST;path='/api/v1/auth/login/'
             payload={'username':'retail-admin','password':temp_password}

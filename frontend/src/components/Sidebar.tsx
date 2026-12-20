@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useApp } from '../state/AppContext'
 import { Icon } from './Icon'
+import { retailWorkspaceTheme } from '../lib/industryModules'
 import { Avatar } from './Avatar'
 import { canAccessRoute, canSwitchBranches, canSwitchModules, roleKey } from '../lib/access'
 
@@ -221,6 +222,7 @@ export default function Sidebar() {
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set())
   const role = roleKey(app.user)
   const administrator = app.user.isSuperuser || role === 'system administrator'
+  const retailTheme = retailWorkspaceTheme(app.user, app.route)
   // Front Office Manager always receives the dedicated operational sidebar.
   // The HR module switch must never replace the PMS navigation for this role.
   const rawGroups = role === 'front office manager'
@@ -235,8 +237,13 @@ export default function Sidebar() {
   const operationalGroups = app.activeModule !== 'hr' ? [...reportingGroups,{heading:'POS operations',items:[{route:'membership-centre',label:'Membership Centre',icon:'group'},{route:'delivery-centre',label:'Delivery Centre',icon:'local_shipping'}]}] : reportingGroups
   const billingGroups = app.activeModule !== 'hr' ? [...operationalGroups,{heading:'Hotel billing',items:[{route:'accommodation-billing',label:'Accommodation Billing',icon:'receipt_long'},{route:'hotel-night-audit',label:'Hotel Night Audit',icon:'schedule'}]}] : operationalGroups
   const hotelGroups = app.activeModule !== 'hr' ? [...billingGroups,{heading:'Hotel operations',items:[{route:'housekeeping-centre',label:'Housekeeping Management',icon:'cleaning_services'},{route:'maintenance-centre',label:'Engineering & Maintenance',icon:'build'},{route:'laundry-centre',label:'Laundry & Linen',icon:'local_laundry_service'},{route:'minibar-centre',label:'Minibar Management',icon:'local_bar'},{route:'events-centre',label:'Conference & Events',icon:'event'},{route:'recreation-centre',label:'Recreation & Wellness',icon:'pool'},{route:'lost-property-centre',label:'Lost & Found',icon:'lost_property'}]}] : billingGroups
-  const profileGroups = app.activeModule !== 'hr' && ['retail-checkout-preview','retail-catalogue','retail-checkout','retail-returns','retail-performance','retail-devices'].some(route=>canAccessRoute(app.user,route))
-    ? [{heading:'Retail operations',items:[{route:'retail-devices',label:'POS diagnostics',icon:'devices'},{route:'retail-performance',label:'Retail performance',icon:'analytics'},{route:'retail-checkout',label:'Checkout & till',icon:'point_of_sale'},{route:'retail-returns',label:'Returns & refunds',icon:'receipt_long'},{route:'retail-checkout-preview',label:'Checkout sandbox',icon:'point_of_sale'},{route:'retail-catalogue',label:'Product catalogue',icon:'inventory_2'}]},...hotelGroups] : hotelGroups
+  const retailGroups: NavGroup[] = [
+    {heading:'Trading',items:[{route:'retail-checkout',label:'Point of sale',icon:'point_of_sale'},{route:'retail-returns',label:'Returns & refunds',icon:'receipt_long'}]},
+    {heading:'Retail management',items:[{route:'retail-performance',label:'Sales dashboard',icon:'analytics'},{route:'retail-catalogue',label:'Product catalogue',icon:'inventory_2'}]},
+    {heading:'Counter support',items:[{route:'retail-devices',label:'POS diagnostics',icon:'devices'}]},
+  ]
+  const profileGroups = app.activeModule !== 'hr' && retailGroups.some(group=>group.items.some(item=>canAccessRoute(app.user,item.route)))
+    ? [...retailGroups,...hotelGroups] : hotelGroups
   const groups = profileGroups
     .map((group) => ({ ...group, items: group.items.filter((item) => canAccessRoute(app.user, item.route)) }))
     .filter((group) => group.items.length)
@@ -270,8 +277,8 @@ export default function Sidebar() {
 
     <aside className={`neo-sidebar ${collapsed ? 'is-collapsed' : ''} ${mobileOpen ? 'is-mobile-open' : ''}`}>
       <div className="neo-sidebar-brand">
-        <span className="neo-brand-mark"><Icon name="business_center" size={21} color="#D8B46C" /></span>
-        {!collapsed && <span className="neo-brand-copy"><strong>Tafiti AXIS</strong><small>Business Management</small></span>}
+        <span className="neo-brand-mark"><Icon name="business_center" size={21} color={retailTheme ? '#B9D8FF' : '#D8B46C'} /></span>
+        {!collapsed && <span className="neo-brand-copy"><strong>Tafiti AXIS</strong><small>{retailTheme ? 'Retail management' : 'Business Management'}</small></span>}
         <button className="neo-icon-button neo-sidebar-collapse" onClick={() => setCollapsed((value) => !value)} aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'} title={collapsed ? 'Expand navigation' : 'Collapse navigation'}>
           <Icon name={collapsed ? 'right_panel_open' : 'left_panel_close'} size={18} />
         </button>
@@ -288,7 +295,7 @@ export default function Sidebar() {
           disabled={!administrator || branchLocked}
         >
           <span className="neo-context-icon"><Icon name={role === 'store keeper' ? 'warehouse' : app.activeModule === 'hr' ? 'groups' : 'business'} size={17} /></span>
-          <span className="neo-context-copy"><small>{role === 'store keeper' ? 'Store / property' : app.user.departmentName ? 'Department' : 'Property'}</small><strong>{contextName}</strong></span>
+          <span className="neo-context-copy"><small>{role === 'store keeper' ? 'Store / property' : app.user.departmentName ? 'Department' : retailTheme ? 'Outlet' : 'Property'}</small><strong>{contextName}</strong></span>
           {administrator && !branchLocked && <Icon name="expand_more" size={16} />}
         </button>
         {app.branchOpen && <>

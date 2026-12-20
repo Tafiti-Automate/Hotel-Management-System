@@ -1,5 +1,6 @@
 import { useApp } from './state/AppContext'
 import { themeVars } from './lib/theme'
+import { retailWorkspaceTheme } from './lib/industryModules'
 import { brandThemeVars, type BrandPalette } from './lib/brandTheme'
 import { fetchHotels, type HotelRecord } from './lib/api'
 import { useEffect, useState } from 'react'
@@ -39,6 +40,7 @@ export default function App() {
   // chrome keeps the selected high-contrast corporate appearance.
   const vars = { ...brandThemeVars(brand, app.mode), ...themeVars({ mode: app.mode, accentName: app.accentName, density: app.density }) }
 
+  const retailTheme = app.screen !== 'login' && retailWorkspaceTheme(app.user, app.route)
   const rootStyle: CSSProperties = {
     ...(vars as CSSProperties),
     minHeight: '100vh',
@@ -50,7 +52,7 @@ export default function App() {
 
   return (
     <div
-      className={`application-root screen-${app.screen} mode-${app.mode}`}
+      className={`application-root screen-${app.screen} mode-${app.mode}${retailTheme ? ' axis-retail-shell' : ''}`}
       data-ui-version="hotel-inventory-control-v1"
       style={rootStyle}
     >
