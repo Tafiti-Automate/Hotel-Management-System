@@ -75,6 +75,10 @@ try {
      assert.equal(await page.locator('.rc-product').count(),1)
      await page.getByRole('searchbox',{name:'Browse products'}).fill('')
      await page.locator('.rc-product').filter({hasText:'Rice 1 kg'}).waitFor()
+     if(viewport.label==='mobile'){await page.getByRole('button',{name:/View basket/}).click();assert.ok(await page.locator('.rc-basket').isVisible())}
+     await page.getByLabel('Cash received (UGX)').fill('10000')
+     assert.ok(await page.getByRole('button',{name:/Confirm cash sale/}).isEnabled())
+     await page.evaluate(()=>{document.activeElement?.blur();window.scrollTo(0,0)})
      await fits('checkout')
      await page.screenshot({path:out+'/retail-checkout-'+viewport.label+'.png',fullPage:true,animations:'disabled'})
      await page.getByRole('button',{name:'Remove Rice 1 kg'}).click()
@@ -84,9 +88,13 @@ try {
      await page.getByText('Current stock value',{exact:true}).waitFor();await fits('sales dashboard')
      await page.screenshot({path:out+'/retail-dashboard-'+viewport.label+'.png',fullPage:true,animations:'disabled'})
      await go('retail-catalogue');await page.locator('.rp-table').getByText('Rice 1 kg',{exact:true}).waitFor();await fits('catalogue')
+     if(viewport.label==='mobile')assert.ok(await page.locator('.rp-catalogue-table').evaluate(el=>el.scrollWidth<=el.clientWidth+2),'Mobile product cards must not scroll sideways')
+     await page.screenshot({path:out+'/retail-catalogue-'+viewport.label+'.png',fullPage:true})
      await page.locator('.rp-table').getByRole('button',{name:'Revise price'}).first().click()
      assert.ok(await page.getByRole('heading',{name:'Schedule price revision'}).isVisible())
-     await page.screenshot({path:out+'/retail-catalogue-'+viewport.label+'.png',fullPage:true})
+     await page.locator('.rp-catalogue-table').evaluate(el=>el.scrollLeft=0)
+     await page.evaluate(()=>{document.activeElement?.blur();window.scrollTo(0,0)})
+     await page.screenshot({path:out+'/retail-price-editor-'+viewport.label+'.png',fullPage:true})
     }
     assert.equal(cashWrites,0,'Visual smoke must not post cash receipts')
    }finally{await context.close()}

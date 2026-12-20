@@ -77,3 +77,22 @@
 @media(prefers-reduced-motion:reduce){.retail-preview button{transition:none}}
 
 .rp-pagehead .rc-actions{display:flex;gap:9px;flex-wrap:wrap}.rp-editor{scroll-margin-top:12px}.rp-editor summary>span{display:flex;gap:8px;align-items:center}.rp-editor-form{display:grid;gap:16px;margin-top:15px}.rp-editor-form>.rp-primary{justify-self:start}.rp-editor>.rp-panel{border:0;padding:0;box-shadow:none;margin-top:14px}.rp-editor>.rp-panel>h2{display:none}.rp-editor .rp-wide{grid-column:1/-1}.retail-catalogue .rc-empty{display:grid;justify-items:center;text-align:center;gap:6px;min-height:110px;align-content:center;padding:16px;color:var(--text-muted)}
+
+/* Keep wide desktop registers aligned, and expose every catalogue field in mobile cards. */
+.rp-trading-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+@media(min-width:1750px){.rp-trading-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.rp-catalogue-table :is(th,td):first-child{position:sticky;left:0;z-index:2;background:var(--surface);min-width:150px;max-width:240px;white-space:normal}
+.rp-catalogue-table th:first-child{z-index:3;background:var(--surface-2)}
+@media(max-width:700px){
+ .rp-catalogue-table{border:0;overflow:visible;border-radius:0}
+ .rp-catalogue-table table,.rp-catalogue-table tbody{display:block;width:100%}
+ .rp-catalogue-table thead{position:absolute!important;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .rp-catalogue-table tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px 9px;padding:12px;border:1px solid var(--border);border-radius:10px;margin-bottom:10px;background:var(--surface)}
+ .rp-catalogue-table tbody td,.rp-catalogue-table tbody tr:last-child td{padding:0;border:0!important;min-width:0;max-width:none;white-space:normal;overflow-wrap:anywhere;background:transparent!important;display:block;font-size:12px}
+ .rp-catalogue-table tbody td::before{content:attr(data-label);display:block;margin-bottom:3px;color:var(--text-muted);font-size:11px;font-weight:600}
+ .rp-catalogue-table tbody td:first-child{position:static;grid-column:1/-1;max-width:none;min-width:0;font-size:14px;border-bottom:1px solid var(--border)!important;padding-bottom:8px}
+ .rp-catalogue-table tbody td:first-child::before,.rp-catalogue-table tbody td[data-label="Actions"]::before{display:none}
+ .rp-catalogue-table tbody td[data-label="Actions"]{grid-column:1/-1;display:flex;gap:7px;flex-wrap:wrap}
+ .rp-catalogue-table tbody td[data-label="Actions"] button{flex:1 1 auto;min-height:40px;margin:0}
+ .rp-catalogue-table .rp-status{white-space:normal}
+}

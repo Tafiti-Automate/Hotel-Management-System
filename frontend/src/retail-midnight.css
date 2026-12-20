@@ -30,4 +30,7 @@
 .application-root.axis-retail-shell.screen-app[data-ui-version] .neo-workspace .retail-preview :is(input:not([type=checkbox]),select,textarea) {background:var(--hotel-panel)!important;color:var(--hotel-ink)!important;border-color:var(--hotel-line-strong)!important}
 .application-root.axis-retail-shell.screen-app[data-ui-version] .neo-workspace .retail-preview :is(input,textarea)::placeholder {color:var(--hotel-muted)!important}
 .application-root.axis-retail-shell.screen-app[data-ui-version] .neo-workspace .retail-preview :is(input,button,select,textarea,summary):focus-visible {outline:2px solid var(--hotel-accent)!important;outline-offset:2px}
+.application-root.axis-retail-shell.screen-app[data-ui-version] .neo-workspace .retail-preview .rp-table thead th {background:var(--hotel-soft)!important;color:var(--hotel-muted)!important;border-color:var(--hotel-line)!important}
+.application-root.axis-retail-shell.screen-app[data-ui-version] .neo-workspace .retail-preview .rp-table tbody td {color:var(--hotel-ink)!important;border-color:var(--hotel-line)!important}
+.application-root.axis-retail-shell.screen-app[data-ui-version] .neo-skip-link:not(:focus) {clip-path:inset(50%)!important;width:1px!important;height:1px!important;overflow:hidden!important;white-space:nowrap!important}
 }

@@ -63,3 +63,16 @@
 @media(max-width:1100px){.retail-live .rc-grid{grid-template-columns:1fr}.rc-product-grid{max-height:380px}}
 @media(max-width:600px){.rc-product-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-height:340px}.retail-preview .rc-product{padding:10px;min-height:132px}.rc-product-price{font-size:12px}.rc-product-icon{width:29px;height:29px}.rc-stock{font-size:10px}.rc-till{padding:12px}.rc-scan>button{flex:1}.rc-basket-line{grid-template-columns:minmax(0,1fr) auto}.rc-quantity input{width:60px!important}}
 @media(max-width:350px){.rc-product-grid{grid-template-columns:1fr}.rc-line-total{font-size:12px}.rc-quantity input{width:50px!important}}
+
+/* Keep the verified payment action easy to reach on real counter-sized screens. */
+.rc-cash-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(92px,auto);gap:10px;align-items:end}
+.rc-cash-row input{font-size:16px!important;min-height:44px!important;font-variant-numeric:tabular-nums}
+.rc-change{display:grid;gap:6px;justify-items:end;text-align:right;min-width:0;padding:5px 0}
+.rc-change b{font-size:17px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.rc-basket{scroll-margin-top:10px}
+.retail-preview .rc-mobile-basket{display:none}
+.rc-paper-setting{flex-wrap:nowrap}
+.rc-paper-setting select{max-width:145px;flex:1}
+@media(min-width:1101px){.retail-pos .rc-basket{gap:9px;padding:15px}.retail-pos .rc-payment{gap:10px;padding:15px}.retail-pos .rc-basket-lines{max-height:200px}.retail-pos .rp-total{padding:13px 15px}}
+@media(max-width:1100px){.retail-preview .rc-mobile-basket{display:flex;justify-self:stretch;min-height:46px}}
+@media(max-width:350px){.rc-cash-row{grid-template-columns:1fr}.rc-change{justify-items:start;text-align:left}}
