@@ -15,14 +15,22 @@ from .models import Category,Item,UnitOfMeasure,RetailOffer,RetailBarcode,Retail
 from .serializers import ItemSerializer
 from .retail_catalogue import context,output,store_for,PriceInput,OfferInput
 
-HEADERS=('sku','name','category_code','base_unit','selling_unit','barcodes','weighted','batch_tracking','expiry_tracking','retail_price','wholesale_price','wholesale_minimum','tax_category','tax_rate','effective_date','evidence')
-MAX_ROWS=500
+from .retail_workbook import HEADERS,MAX_ROWS,workbook_to_csv
 
 
 class ImportInput(serializers.Serializer):
     store=serializers.UUIDField()
-    csv_text=serializers.CharField(max_length=1000000,trim_whitespace=False)
+    csv_text=serializers.CharField(max_length=1000000,trim_whitespace=False,required=False)
+    xlsx_base64=serializers.CharField(max_length=1333336,trim_whitespace=False,required=False)
     preview_digest=serializers.RegexField(r'^[0-9a-f]{64}$',required=False)
+
+    def validate(self,attrs):
+        if ('csv_text' in attrs)==('xlsx_base64' in attrs):
+            raise serializers.ValidationError('Provide exactly one CSV or XLSX catalogue.')
+        if 'xlsx_base64' in attrs:
+            try:attrs['csv_text']=workbook_to_csv(attrs.pop('xlsx_base64'))
+            except ValueError as exc:raise serializers.ValidationError(str(exc)) from exc
+        return attrs
 
 
 def boolean(v):

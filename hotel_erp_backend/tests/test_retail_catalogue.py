@@ -45,3 +45,48 @@ def test_retail_catalogue_is_gated_scoped_and_preserves_stock(operational_contex
         assert RetailPrice.objects.count()==2 and RetailOffer.objects.count()==1
     b.refresh_from_db()
     assert b.quantity_in_stock==20 and b.quantity_reserved==2 and b.quantity_quarantined==3
+
+
+@pytest.mark.django_db
+def test_promotion_server_price_restore_and_schedule_protection(operational_context):
+    from unittest.mock import patch
+    c=operational_context
+    cc,_=c['staff']('Cost Controller','promotion-cost',c['a'])
+    cashier,emp=c['staff']('Cashier','promotion-cashier',c['a'])
+    OutletAssignment.objects.create(employee=emp,outlet=c['outlet_a'],is_active=True)
+    unit=UnitOfMeasure.objects.create(name='Promotion piece',abbreviation='PMP')
+    item=Item.objects.create(category=Category.objects.create(name='Promotion products'),name='Promoted product',sku='PROMO-001',unit='piece',base_unit=unit,business_type='resale_revenue',reorder_level=0)
+    InventoryBalance.objects.create(item=item,store=c['outlet_a'],quantity_in_stock=20,weighted_average_cost=50)
+    day=timezone.localdate();start=day+timedelta(days=1);end=day+timedelta(days=4)
+    root='/api/v1/retail-catalogue/'
+    price=dict(effective_date=str(day),retail_price='150.00',wholesale_price='130.00',wholesale_minimum='2',tax_category='standard',tax_rate='18',evidence='Synthetic regular price policy')
+    payload=dict(store=str(c['outlet_a'].pk),item=str(item.pk),unit=str(unit.pk),barcodes=['000771'],price=price)
+    with override_settings(AXIS_DEPLOYMENT_PROFILE='retail_preview'):
+        response=cc.post(root,payload,format='json')
+        assert response.status_code==201,response.data
+        offer=response.data['id'];url=root+offer+'/prices/'
+        order={'store':payload['store'],'lines':[{'offer':offer,'quantity':'2'}]}
+        quote='/api/v1/retail-checkout/quote/'
+        before=cashier.post(quote,order,format='json')
+        assert before.status_code==200 and Decimal(before.data['gross'])==260
+        promo=dict(effective_date=str(start),promotion_end=str(end),retail_price='118.00',evidence='Approved temporary campaign')
+        assert cashier.post(url,promo,format='json').status_code==403
+        assert cc.post(url,dict(promo,retail_price='200'),format='json').status_code==400
+        scheduled=cc.post(url,promo,format='json')
+        assert scheduled.status_code==201,scheduled.data
+        assert Decimal(scheduled.data['restoration']['retail_price'])==150
+        assert cc.post(url,promo,format='json').status_code==400
+        assert cc.post(url,dict(price,effective_date=str(start+timedelta(days=1))),format='json').status_code==400
+        manager=cc.get(root,{'store':payload['store'],'barcode':'000771'})
+        assert manager.data['results'][0]['next_price']['effective_date']==start
+        assert 'next_price' not in cashier.get(root,{'store':payload['store']}).data['results'][0]
+        with patch('django.utils.timezone.localdate',return_value=start):
+            active=cashier.post(quote,order,format='json')
+            assert active.status_code==200,active.data
+            assert Decimal(active.data['gross'])==236 and Decimal(active.data['tax'])==36
+            assert active.data['fingerprint']!=before.data['fingerprint']
+        with patch('django.utils.timezone.localdate',return_value=end):
+            restored=cashier.post(quote,order,format='json')
+            assert restored.status_code==200,restored.data
+            assert Decimal(restored.data['gross'])==260
+        assert RetailPrice.objects.filter(offer_id=offer).count()==3

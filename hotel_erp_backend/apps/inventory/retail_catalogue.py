@@ -1,5 +1,6 @@
 """Retail preview catalogue only. No stock or payment writes."""
 from decimal import Decimal
+from datetime import timedelta
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
@@ -96,6 +97,7 @@ def catalogue_rows(offers,store,manager):
     from .retail_fefo import batch_groups,available_for,tracked,enabled
     groups=batch_groups(store.pk,ids)
     prices={p.offer_id:p for p in RetailPrice.objects.filter(pk__in=[o.current_price_id for o in offers if o.current_price_id])}
+    upcoming={p.pk:p for p in RetailPrice.objects.filter(pk__in=[o.next_price_id for o in offers if manager and getattr(o,'next_price_id',None)])}
     rows=[]
     for o in offers:
         b=balances.get(o.item_id)
@@ -112,6 +114,7 @@ def catalogue_rows(offers,store,manager):
                  active=o.is_active,conversion_ok=conversion_ok,requires_fefo=needs_fefo,fefo_enabled=enabled(),price=price_data(p,manager),
                  checkout_enabled=False)
         if manager:
+            row['next_price']=price_data(upcoming.get(getattr(o,'next_price_id',None)),True)
             cost=b.weighted_average_cost*o.conversion_factor if b and b.quantity_in_stock>0 else None
             row['estimated_pack_cost']=str(cost.quantize(Decimal('.01'))) if cost is not None else None
         rows.append(row)
@@ -133,7 +136,7 @@ class RetailCatalogue(APIView):
         if not manager:qs=qs.filter(is_active=True)
         if exact:qs=qs.filter(barcodes__store=store,barcodes__code=exact)
         elif q:qs=qs.filter(Q(item__name__icontains=q)|Q(item__sku__icontains=q)|Q(barcodes__code__icontains=q)).distinct()
-        qs=qs.annotate(current_price_id=Subquery(RetailPrice.objects.filter(offer_id=OuterRef('pk'),effective_date__lte=timezone.localdate()).order_by('-effective_date','-created_at','-pk').values('pk')[:1])).order_by('item__name','unit_id','pk')
+        qs=qs.annotate(current_price_id=Subquery(RetailPrice.objects.filter(offer_id=OuterRef('pk'),effective_date__lte=timezone.localdate()).order_by('-effective_date','-created_at','-pk').values('pk')[:1]),next_price_id=Subquery(RetailPrice.objects.filter(offer_id=OuterRef('pk'),effective_date__gt=timezone.localdate()).order_by('effective_date','-created_at','-pk').values('pk')[:1])).order_by('item__name','unit_id','pk')
         count=qs.count()
         return output({'stores':options,'results':catalogue_rows(list(qs[offset:offset+50]),store,manager),'count':count,'manager':manager})
 
@@ -158,16 +161,53 @@ class RetailCatalogue(APIView):
         return output({'id':str(offer.pk)},201)
 
 
+class PromotionInput(serializers.Serializer):
+    effective_date=serializers.DateField()
+    promotion_end=serializers.DateField()
+    retail_price=serializers.DecimalField(max_digits=15,decimal_places=2,min_value=Decimal('.01'))
+    evidence=serializers.CharField(min_length=12,max_length=500)
+    def validate(self,v):
+        today=timezone.localdate()
+        start,end=v['effective_date'],v['promotion_end']
+        if start<today or start>today+timedelta(days=365) or not 1<=(end-start).days<=90:
+            raise serializers.ValidationError('Choose a start within one year and 1–90 promotional days; the end date restores the regular price.')
+        return v
+
+
 class RetailPriceRevisions(APIView):
     permission_classes=[IsAuthenticated]
     @transaction.atomic
     def post(self,request,offer_id):
         employee,stores,_=context(request,write=True)
-        s=PriceInput(data=request.data);s.is_valid(raise_exception=True)
+        promotional='promotion_end' in request.data
+        s=(PromotionInput if promotional else PriceInput)(data=request.data);s.is_valid(raise_exception=True)
         Branch.objects.select_for_update().get(pk=employee.branch_id)
-        offer=RetailOffer.objects.filter(pk=offer_id,store__in=stores).first()
-        if not offer:raise NotFound('Retail offer not found.')
-        p=RetailPrice.objects.create(offer=offer,created_by=request.user,**s.validated_data)
+        offer=RetailOffer.objects.filter(pk=offer_id,store__in=stores,is_active=True).first()
+        if not offer:raise NotFound('Active retail offer not found.')
+        v=s.validated_data
+        today=timezone.localdate()
+        future=offer.prices.filter(effective_date__gt=today).order_by('-effective_date','-created_at','-pk').first()
+        if promotional:
+            # Promotions are two immutable price revisions. Reject an existing
+            # future schedule, including an outstanding restoration; there is
+            # no silent cancellation or overlapping promotion.
+            if future:raise ValidationError('This offer already has a future price schedule. Complete that schedule before creating a promotion.')
+            regular=offer.prices.filter(effective_date__lte=today).order_by('-effective_date','-created_at','-pk').first()
+            if not regular or v['retail_price']>=regular.retail_price:
+                raise ValidationError('An effective regular price and a lower promotional retail price are required.')
+            wholesale=min(regular.wholesale_price,v['retail_price']) if regular.wholesale_price is not None else None
+            common=dict(offer=offer,created_by=request.user,tax_category=regular.tax_category,tax_rate=regular.tax_rate,wholesale_minimum=regular.wholesale_minimum)
+            p=RetailPrice.objects.create(**common,effective_date=v['effective_date'],retail_price=v['retail_price'],wholesale_price=wholesale,evidence=v['evidence'])
+            restore=RetailPrice.objects.create(**common,effective_date=v['promotion_end'],retail_price=regular.retail_price,wholesale_price=regular.wholesale_price,
+                evidence='Scheduled restoration of regular price after promotion '+str(p.pk)+'; baseline '+str(regular.pk))
+            record_audit(action='retail_promotion_scheduled',entity_type='inventory.RetailPrice',entity_id=str(p.pk),actor=request.user,
+                metadata={'offer':str(offer.pk),'baseline':str(regular.pk),'restore_id':str(restore.pk),'start':str(p.effective_date),'end_exclusive':str(restore.effective_date)})
+            return output(dict(price_data(p,True),restoration=price_data(restore,True)),201)
+        # Append beyond any future schedule. Inserting on or before a scheduled
+        # restoration could silently override the approved promotion/regular price.
+        if future and v['effective_date']<=future.effective_date:
+            raise ValidationError('A future price schedule already exists. New revisions must follow its last date.')
+        p=RetailPrice.objects.create(offer=offer,created_by=request.user,**v)
         record_audit(action='retail_price_revision',entity_type='inventory.RetailPrice',entity_id=str(p.pk),actor=request.user,metadata={'offer':str(offer.pk)})
         return output(price_data(p,True),201)
 

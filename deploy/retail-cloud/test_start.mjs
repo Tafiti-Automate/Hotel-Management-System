@@ -1,0 +1,14 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {routeEnvironment} from './start.mjs'
+
+const good={AXIS_TENANT_ID:'12345678-1234-1234-1234-123456789abc',AXIS_TENANT_HOST:'retail.example.test',AXIS_BUSINESS_SLUG:'market-a'}
+test('gateway generates exactly one private route from fixed business identity',()=>{
+ const env=routeEnvironment({...good,AXIS_TENANT_ROUTES:'{"untrusted":"anything"}',AXIS_PRIVATE_WORKER:'wrong'})
+ assert.equal(env.AXIS_SHARED_FRONTEND,'1')
+ assert.equal(env.AXIS_PRIVATE_WORKER,'axis-tenant-market-a')
+ assert.deepEqual(JSON.parse(env.AXIS_TENANT_ROUTES),{'retail.example.test':{tenantId:good.AXIS_TENANT_ID,backend:'http://axis-tenant-market-a:8000',profile:'retail_preview'}})
+})
+test('gateway rejects noncanonical and injectable configuration',()=>{
+ for(const patch of [{AXIS_TENANT_ID:'invalid'},{AXIS_TENANT_ID:good.AXIS_TENANT_ID+'\n'},{AXIS_TENANT_HOST:'https://retail.example.test'},{AXIS_TENANT_HOST:'market.test\n'},{AXIS_TENANT_HOST:'market.test:8080'},{AXIS_BUSINESS_SLUG:'foo/bar'},{AXIS_BUSINESS_SLUG:'market-'},{AXIS_BUSINESS_SLUG:'market\n'}])assert.throws(()=>routeEnvironment({...good,...patch}))
+})

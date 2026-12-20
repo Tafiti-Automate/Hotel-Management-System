@@ -1,0 +1,14 @@
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+COPY hotel_erp_backend/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt \
+ && groupadd --system axis && useradd --system --gid axis --home-dir /app axis
+COPY --chown=axis:axis hotel_erp_backend/manage.py .
+COPY --chown=axis:axis hotel_erp_backend/apps ./apps
+COPY --chown=axis:axis hotel_erp_backend/core ./core
+RUN mkdir -p media staticfiles && chown axis:axis media staticfiles
+USER axis
+EXPOSE 8000
+ENV DJANGO_SETTINGS_MODULE=core.settings.retail_cloud
+CMD ["sh","-ec","python manage.py check_tenant_installation && exec gunicorn core.wsgi:application --bind 0.0.0.0:8000 --workers \"${AXIS_GUNICORN_WORKERS:-2}\" --timeout 60"]

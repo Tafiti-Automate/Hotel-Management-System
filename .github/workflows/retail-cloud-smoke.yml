@@ -1,0 +1,44 @@
+name: Dedicated cloud retail packaging
+on:
+  push:
+    branches:
+      - 'back$front'
+    paths:
+      - 'deploy/retail-cloud/**'
+      - 'hotel_erp_backend/core/retail_cloud_config.py'
+      - 'hotel_erp_backend/apps/inventory/retail_workbook.py'
+      - 'hotel_erp_backend/core/settings/retail_cloud.py'
+      - '.github/workflows/retail-cloud-smoke.yml'
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install workbook parser dependency
+        run: python -m pip install openpyxl==3.1.5
+      - name: Test strict cloud configuration
+        run: |
+          python -m unittest discover -s deploy/retail-cloud -v
+          node --test deploy/retail-cloud/test_start.mjs
+      - name: Validate gateway configuration
+        run: |
+          docker run --rm -e AXIS_TENANT_HOST=market.example.test -e AXIS_PRIVATE_WORKER=axis-tenant-market -v "$PWD/deploy/retail-cloud/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - name: Build isolated retail worker
+        run: docker build -t "axis-retail-cloud-backend:$GITHUB_SHA" -f deploy/retail-cloud/Dockerfile.backend .
+      - name: Build authenticated retail frontend and gateway
+        run: docker build -t "axis-retail-cloud-front:$GITHUB_SHA" -f deploy/retail-cloud/Dockerfile.frontend .
+      - name: Verify actual hosted retail login and persistence on disposable TLS database
+        env:
+          AXIS_DISPOSABLE_RETAIL_CLOUD_CI: '1'
+        run: |
+          export AXIS_CI_CLOUD_BACKEND="axis-retail-cloud-backend:$GITHUB_SHA"
+          export AXIS_CI_CLOUD_FRONTEND="axis-retail-cloud-front:$GITHUB_SHA"
+          python deploy/retail-cloud/smoke.py

@@ -1,0 +1,44 @@
+{
+    admin off
+    auto_https off
+}
+
+http://{$AXIS_TENANT_HOST}:8080 {
+    encode gzip
+    handle /api/v1/* {
+        reverse_proxy {$AXIS_PRIVATE_WORKER}:8000 {
+            header_up Host {$AXIS_TENANT_HOST}
+            header_up X-Forwarded-Host {$AXIS_TENANT_HOST}
+            header_up X-Forwarded-Proto https
+        }
+    }
+    handle /api/session {
+        reverse_proxy 127.0.0.1:3000 {
+            header_up Host {$AXIS_TENANT_HOST}
+            header_up X-Forwarded-Host {$AXIS_TENANT_HOST}
+            header_up X-Forwarded-Proto https
+        }
+    }
+    handle /api/* {
+        respond 404
+    }
+    @unavailable path /media /media/* /static /static/* /admin /admin/*
+    handle @unavailable {
+        respond 404
+    }
+    @training path /retail-demo /retail-demo/*
+    handle @training {
+        redir /login 302
+    }
+    handle {
+        reverse_proxy 127.0.0.1:3000 {
+            header_up Host {$AXIS_TENANT_HOST}
+            header_up X-Forwarded-Host {$AXIS_TENANT_HOST}
+            header_up X-Forwarded-Proto https
+        }
+    }
+}
+
+:8080 {
+    respond 404
+}

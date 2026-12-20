@@ -1,4 +1,5 @@
 """Initialize a fresh private worker; no changes to existing tenant accounts."""
+import getpass
 import json
 import sys
 from datetime import timedelta
@@ -23,11 +24,26 @@ def lock_database():
 
 
 class Command(BaseCommand):
-    help='Bootstrap an empty, explicitly identified tenant database using JSON on stdin.'
+    help='Bootstrap an empty, explicitly identified tenant database using private JSON stdin or an interactive terminal.'
+
+    def add_arguments(self,parser):
+        parser.add_argument('--interactive',action='store_true')
+        parser.add_argument('--company')
+        parser.add_argument('--username')
 
     def handle(self,*args,**options):
         tenant,host,profile=expected()
-        raw=sys.stdin.read(8193)
+        if options['interactive']:
+            if not options['company'] or not options['username'] or not sys.stdin.isatty():
+                raise CommandError('Interactive bootstrap needs a private terminal, company and username.')
+            password=getpass.getpass('Temporary administrator password: ')
+            if password!=getpass.getpass('Repeat temporary administrator password: '):
+                raise CommandError('Passwords do not match.')
+            raw=json.dumps({'tenant_id':tenant,'company':options['company'],'username':options['username'],'password':password})
+        else:
+            if options['company'] or options['username']:
+                raise CommandError('Company and username flags require --interactive.')
+            raw=sys.stdin.read(8193)
         if len(raw)>8192:raise CommandError('Bootstrap payload too large.')
         try:
             d=json.loads(raw)

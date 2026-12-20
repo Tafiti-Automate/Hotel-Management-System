@@ -126,6 +126,12 @@ def test_retail_cash_pilot_price_stock_idempotency_and_posting(operational_conte
                 assert report.status_code==200,report.data
                 assert D(report.data['gross'])==D('212.40') and D(report.data['refunds'])==D('212.40')
                 assert D(report.data['gross_profit'])==D('-100')
+                assert len(report.data['cashiers'])==1 and report.data['cashiers'][0]['name']==emp.user.username
+                assert D(report.data['cashiers'][0]['net_cash'])==D('0.00')
+                assert D(report.data['outlets'][0]['refunds'])==D('212.40')
+                assert report.data['products'][0]['sku']=='RETAIL-TEST' and D(report.data['products'][0]['base_quantity'])==2
+                assert D(report.data['products'][0]['gross'])==D('212.40')
+                assert report.data['categories'][0]['name']=='Retail engine products'
                 assert cashier.get('/api/v1/retail-performance/').status_code==403
         # Full tracked cash sale after the previous till is closed.
         from apps.inventory.models import InventoryBatch

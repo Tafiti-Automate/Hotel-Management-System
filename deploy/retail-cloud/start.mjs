@@ -1,0 +1,40 @@
+import {spawn} from 'node:child_process'
+import {fileURLToPath} from 'node:url'
+import {resolve} from 'node:path'
+
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const dns=/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/
+const slugPattern=/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/
+
+export function routeEnvironment(env) {
+ const tenant=env.AXIS_TENANT_ID,host=env.AXIS_TENANT_HOST,slug=env.AXIS_BUSINESS_SLUG
+ if(!tenant||!uuid.test(tenant)||/[\r\n]/.test(tenant)||!host||host.length>253||!dns.test(host)||/[\r\n]/.test(host)||!slug||!slugPattern.test(slug)||/[\r\n]/.test(slug))throw Error('Set a canonical tenant UUID, exact public hostname and safe business slug (1–32 characters).')
+ const worker='axis-tenant-'+slug
+ return {...env,AXIS_SHARED_FRONTEND:'1',AXIS_PRIVATE_WORKER:worker,AXIS_TENANT_ROUTES:JSON.stringify({[host]:{tenantId:tenant,backend:'http://'+worker+':8000',profile:'retail_preview'}}),PORT:'3000'}
+}
+
+export function serve() {
+ const env=routeEnvironment(process.env)
+ const services=[
+  spawn('node',['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3000'],{env,stdio:'inherit'}),
+  spawn('caddy',['run','--config','/app/retail-cloud/Caddyfile','--adapter','caddyfile'],{env,stdio:'inherit'}),
+ ]
+ let stopping=false
+ function stop(code) {
+  if(stopping)return
+  stopping=true
+  process.exitCode=code
+  for(const child of services)child.kill('SIGTERM')
+  const deadline=setTimeout(()=>{for(const child of services)if(child.exitCode===null)child.kill('SIGKILL')},8000)
+  deadline.unref()
+ }
+ for(const child of services) {
+  child.on('error',()=>stop(1))
+  child.on('exit',()=>stop(1))
+ }
+ process.on('SIGTERM',()=>stop(0))
+ process.on('SIGINT',()=>stop(0))
+}
+if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])) {
+ try{serve()}catch(err){console.error(err.message);process.exitCode=1}
+}

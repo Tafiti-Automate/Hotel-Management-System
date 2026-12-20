@@ -27,6 +27,7 @@ try{
  assert.equal(await page.locator('.adr-receipt').count(),0)
  assert.equal(apiRequests.length,0)
  await page.goto('http://127.0.0.1:3000/login')
- await page.getByRole('link',{name:/Explore supermarket demo/}).waitFor()
- console.log('Public retail demo: browser sale, no API calls, mobile layout, reload reset and login entry verified.')
+ await page.getByRole('button',{name:'LOGIN',exact:true}).waitFor()
+ assert.equal(await page.getByRole('link',{name:/Explore supermarket demo/}).count(),0,'Training must not be advertised as the staff workspace')
+ console.log('Public retail demo: browser sale, no API calls, mobile layout, reload reset and separation from staff login verified.')
 }finally{await browser.close()}
