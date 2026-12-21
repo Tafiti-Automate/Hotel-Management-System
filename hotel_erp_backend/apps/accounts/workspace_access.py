@@ -6,7 +6,7 @@ from django.conf import settings
 from django.db.models import Q
 from rest_framework.authtoken.models import Token
 
-from apps.accounts.models import WorkspaceManagerLink, WorkspaceSwitchSession
+from apps.accounts.models import User, WorkspaceManagerLink, WorkspaceSwitchSession
 from core.combined_workspace import branch_sector, effective_modules
 
 MANAGER_ROLES = frozenset(("General Manager", "Financial Manager", "Cost Controller"))

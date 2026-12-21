@@ -31,6 +31,8 @@ jobs:
         run: python -m unittest discover -s tools/tenant_platform -p 'test_*.py'
       - name: Benchmark harness self-tests
         run: python -m unittest discover -s tools/load -p 'test_*.py'
+      - name: Combined manager workspace authorization
+        run: python -m pytest hotel_erp_backend/tests/test_combined_workspace.py -q
       - name: Full Django regression suite
         # Preserve a failed migration check while still collecting test results.
         if: ${{ always() }}
@@ -78,6 +80,7 @@ jobs:
           hotel_erp_backend/tests/test_retail_import.py
           hotel_erp_backend/tests/test_tenant_bootstrap.py
           hotel_erp_backend/tests/test_hotel_adoption.py
+          hotel_erp_backend/tests/test_combined_workspace.py
           hotel_erp_backend/tests/test_retail_demo_seed.py
 
   frontend:
