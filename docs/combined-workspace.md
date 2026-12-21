@@ -13,3 +13,21 @@ Combined is an explicitly separate installation profile, for a business that ope
 ## Retail go-live
 
 The transaction flags remain off by default. Enable cash, batch/expiry, refund and stock-recovery features only after a separate acceptance review and fiscal-policy confirmation using the existing retail controls; don't enable fictional demo mode for real business. Test actual stock receipts, checkout, settlement, receipt reprint, shift close, return, and finance posting with separate operational accounts. Verify hardware against the intended barcode scanner, scale, cash drawer and thermal printer. No new payment provider, offline checkout or EFRIS integration is added by this change. EFRIS-required live selling is not enabled by the internal-test cash policy. The existing hotel client is not migrated by this setup; a live migration requires a separate reviewed database clone, reconciliation and rollout.
+
+## Manager workspace switcher
+
+A combined installation can now optionally link two **already provisioned, named operating accounts belonging to the same manager**. The top navigation shows the current workspace and branch; approved linked managers can select Hotel or Supermarket without entering credentials again. This is not a permission override or a new combined reporting role.
+
+Only General Manager, Financial Manager and Cost Controller employee accounts qualify. Both accounts must be active, non-technical, have the same supported role and full name, have completed password setup, and be assigned to active branches of opposite sectors. The operator must separately verify that the identities belong to the same person (a matching name alone is not evidence of ownership). Do not link accounts belonging to different people or create duplicate payroll enrollments. Hotel-only and supermarket-only installations retain their normal automatic landing; unlinked staff and cashiers cannot switch.
+
+After migrating the **combined** worker, an authorized deployment administrator can approve the pair:
+```sh
+python manage.py migrate --noinput
+python manage.py manager_workspace_link --hotel <existing-hotel-manager-username> --retail <existing-retail-manager-username> --confirm-same-person
+```
+Replace the angle-bracket values with the two real usernames. This management command is the grant administration interface for this release; no public grant-entry endpoint exists. Revoke the link when employment or scope changes:
+```sh
+python manage.py manager_workspace_link --hotel <existing-hotel-manager-username> --revoke
+```
+
+Every switch replaces the current token with one belonging to the approved destination account and maintains the original absolute session deadline. Previous credentials for both linked accounts are invalidated (including other devices). Grant revocation, account lifecycle changes, and a fresh password login invalidate switched sessions. The switch is audited with both account and branch IDs. The frontend reloads its authorized workspace to discard stale branch data and does not switch while an open form or guarded document is being edited. Existing sector, role, branch, outlet and financial permissions still govern APIs; the switch does not enable a transaction pilot or EFRIS. Reconcile and test against an isolated combined installation before using real transactions.

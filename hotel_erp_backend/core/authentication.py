@@ -35,6 +35,10 @@ class ExpiringTokenAuthentication(TokenAuthentication):
         if user.must_change_password or not employment_allows_access(user):
             token.delete()
             raise AuthenticationFailed("Access is inactive or password setup is required.")
+        from apps.accounts.workspace_access import valid_workspace_token
+        if not valid_workspace_token(token):
+            token.delete()
+            raise AuthenticationFailed("Workspace authorization changed. Sign in again.")
         now = timezone.now()
         max_age = int(getattr(settings, "AUTH_TOKEN_MAX_AGE_SECONDS", 14400))
         idle_timeout = int(getattr(settings, "AUTH_TOKEN_IDLE_TIMEOUT_SECONDS", 1800))

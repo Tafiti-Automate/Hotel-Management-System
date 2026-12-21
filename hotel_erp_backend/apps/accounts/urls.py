@@ -1,6 +1,7 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 from apps.accounts.security_centre import SecurityCentreView
+from apps.accounts.workspace_views import ManagerWorkspacesView
 from apps.accounts.system_health import SystemHealthView
 from apps.accounts.incidents import IncidentRegister, IncidentTransition, IncidentScan
 from apps.accounts.access_requests import AccessRequests, RequestCandidates, RequestReview, RequestFulfillment
@@ -27,6 +28,7 @@ urlpatterns = [
     path("auth/logout/", LogoutView.as_view(), name="auth-logout"),
     path("auth/password-reset/request/", PasswordResetRequestView.as_view(), name="password-reset-request"),
     path("auth/password-reset/confirm/", PasswordResetConfirmView.as_view(), name="password-reset-confirm"),
+    path("auth/workspaces/", ManagerWorkspacesView.as_view(), name="auth-workspaces"),
     path("auth/me/", CurrentUserView.as_view(), name="auth-me"),
     *router.urls,
 ]

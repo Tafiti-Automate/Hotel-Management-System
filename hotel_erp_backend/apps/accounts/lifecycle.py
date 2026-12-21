@@ -10,6 +10,8 @@ def employment_allows_access(user):
     return employee is None or (employee.is_active and (employee.branch_id is None or employee.branch.is_active))
 
 def revoke_access(user,actor=None,action="account_access_changed"):
+    from apps.accounts.workspace_access import revoke_linked_sessions
+    revoke_linked_sessions(user)
     Token.objects.filter(user=user).delete()
     record_audit(actor=actor,action=action,entity_type="accounts.User",entity_id=str(user.pk),
                  metadata={"active":user.is_active,"role_names":list(user.groups.values_list("name",flat=True))})

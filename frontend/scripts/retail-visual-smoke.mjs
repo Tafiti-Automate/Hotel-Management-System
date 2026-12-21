@@ -100,5 +100,65 @@ try {
    }finally{await context.close()}
   }
  }
+ // Real combined workspace component; synthetic API exchange only.
+ for(const viewport of [{width:1440,height:900,label:'desktop'},{width:390,height:844,label:'mobile'}]){
+  const context=await browser.newContext({viewport:{width:viewport.width,height:viewport.height},reducedMotion:'reduce'})
+  try{
+   const common={name:'Named QA Manager',role:'Cost Controller',is_staff:false,is_superuser:false,deployment_profile:'combined',permissions:['inventory.view_item','inventory.view_category']}
+   const hotel={...common,id:'qa-hotel-manager',username:'qa-hotel',branch_id:'qa-hotel',branch_name:'QA Hotel',industry_modules:['core','hospitality']}
+   const retail={...common,id:'qa-retail-manager',username:'qa-retail',branch_id:'qa-market',branch_name:'QA Market',industry_modules:modules}
+   let identity=hotel, token='a'.repeat(40), switched=0
+   await context.addInitScript(({hotel})=>{
+    if(!localStorage.getItem('hms_token')){
+     localStorage.setItem('hms_user',JSON.stringify(hotel))
+     localStorage.setItem('hms_token','a'.repeat(40))
+     localStorage.setItem('hms_last_activity',String(Date.now()))
+    }
+   },{hotel})
+   const page=await context.newPage()
+   await page.route('**/api/**',async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname.replace(/\/$/,'')
+    let result=[]
+    if(path.endsWith('/api/session')) result={authenticated:true}
+    else if(path.endsWith('/auth/me')) result=identity
+    else if(path.endsWith('/auth/workspaces')){
+     if(req.method()==='POST'){
+      assert.equal(req.headers().authorization,'Token '+token)
+      const sector=req.postDataJSON().sector
+      identity=sector==='retail'?retail:hotel
+      token=(sector==='retail'?'b':'c').repeat(40);switched++
+      result={token,user:identity}
+     }else result={workspaces:[
+      {sector:'hospitality',branch_id:hotel.branch_id,branch_name:hotel.branch_name,active:identity===hotel},
+      {sector:'retail',branch_id:retail.branch_id,branch_name:retail.branch_name,active:identity===retail},
+     ]}
+    }else if(path.endsWith('/branches'))result=[{id:identity.branch_id,name:identity.branch_name}]
+    else if(path.endsWith('/retail-performance'))result=report
+    assert.ok(!path.endsWith('/retail-checkout/cash'),'No cash write during switch')
+    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(result)})
+   })
+   await page.goto(base)
+   const picker=page.getByRole('button',{name:'Operating workspace'})
+   await picker.waitFor()
+   await page.waitForFunction(()=>!document.querySelector('[aria-label="Operating workspace"]')?.disabled)
+   await picker.click()
+   await page.getByRole('option',{name:'Supermarket · QA Market'}).waitFor()
+   await page.screenshot({path:out+'/combined-workspace-selector-'+viewport.label+'.png',fullPage:true})
+   await page.getByRole('option',{name:'Supermarket · QA Market'}).click()
+   await page.locator('.neo-workspace[data-route="retail-performance"]').waitFor()
+   assert.equal(switched,1)
+   assert.equal(await page.evaluate(()=>localStorage.getItem('hms_token')),'b'.repeat(40))
+   assert.ok((await picker.innerText()).includes('Supermarket'))
+   await page.waitForFunction(()=>!document.querySelector('[aria-label="Operating workspace"]')?.disabled)
+   await picker.click()
+   await page.getByRole('option',{name:'Hotel · QA Hotel'}).click()
+   await page.waitForFunction(()=>document.querySelector('[aria-label="Operating workspace"]')?.textContent?.includes('Hotel'))
+   assert.equal(switched,2)
+   assert.equal(await page.evaluate(()=>localStorage.getItem('hms_token')),'c'.repeat(40))
+   assert.equal(await page.locator('.application-root.axis-retail-shell').count(),0)
+  }finally{await context.close()}
+ }
+ console.log('Combined hotel / supermarket manager switch verified in desktop and mobile layouts.')
  console.log('Retail: authenticated cashier, management, catalogue editor, expiry protection, quote, hold/recall and mobile layout checks passed.')
 }finally{await browser.close()}
+

@@ -1,10 +1,12 @@
 import {browserProductBrand} from '../lib/productBrand'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useApp } from '../state/AppContext'
+import { isRetailWorkspace } from '../lib/industryModules'
 import { workspaceStatus } from '../features/shared/workspaceIsolation'
 import { Icon } from './Icon'
 import { Avatar } from './Avatar'
 import CommandPalette from './CommandPalette'
+import WorkspaceSwitcher from './WorkspaceSwitcher'
 import {useBrowserOnline} from '../features/shared/networkExperience'
 import { canAccessRoute, canSwitchBranches, canSwitchModules } from '../lib/access'
 import {
@@ -64,8 +66,9 @@ export default function Header() {
   const health=workspaceStatus(app.route,app.apiSnapshotMode,app.apiStatus,app.apiCoreSyncedAt)
   const propertyName = app.currentBranch || app.user.branchName || app.user.departmentName || 'Current property'
   const propertyOption = app.data.branches.find((branch) => String(branch.name) === app.currentBranch)
-  const selectedBranchId = String(propertyOption?.id || app.user.branchId || '')
-  const canSelectProperty = canSwitchBranches(app.user) && app.data.branches.length > 1
+  const combinedOperating = app.user.deploymentProfile === 'combined' && (isRetailWorkspace(app.user) || app.user.industryModules?.includes('hospitality'))
+  const selectedBranchId = String((combinedOperating ? app.user.branchId : propertyOption?.id) || app.user.branchId || '')
+  const canSelectProperty = canSwitchBranches(app.user) && !combinedOperating && app.data.branches.length > 1
   const contextName = (
     String(app.user.role).toLowerCase() === 'store keeper' && app.data.locations.length === 1
       ? String(app.data.locations[0].name)
@@ -206,7 +209,7 @@ export default function Header() {
     <header className="neo-header">
       <div className="erp-topbar-left">
         <button className="neo-mobile-menu" type="button" onClick={openMobileNavigation} aria-label="Open navigation"><Icon name="menu" size={20} /></button>
-<div className="neo-popover-anchor">
+{combinedOperating ? <WorkspaceSwitcher /> : <div className="neo-popover-anchor">
           <button type="button" className="neo-property-chip neo-switch-property" disabled={!canSelectProperty} aria-label="Active property" aria-haspopup={canSelectProperty ? 'listbox' : undefined} aria-expanded={canSelectProperty ? propertyMenuOpen : undefined} onClick={() => setPropertyMenuOpen((open) => !open)}>
             <Icon name="business" size={15} /><span>{propertyName}</span>{canSelectProperty && <Icon name="expand_more" size={14} />}
           </button>
@@ -216,7 +219,7 @@ export default function Header() {
               {app.data.branches.map((branch) => <button type="button" role="option" aria-selected={String(branch.name) === app.currentBranch} key={String(branch.id)} onClick={() => { app.selectBranch(String(branch.name)); setPropertyMenuOpen(false) }}>{String(branch.name)}</button>)}
             </div>
           </>}
-        </div>
+        </div>}
       </div>
 
       <button type="button" className="neo-search" onClick={() => setSearchOpen(true)} aria-label="Open global search">

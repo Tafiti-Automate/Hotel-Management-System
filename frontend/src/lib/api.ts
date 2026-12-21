@@ -408,6 +408,53 @@ export async function login(username: string, password: string, remember = true)
   return body.user
 }
 
+export type ManagerWorkspace = {
+  sector: 'hospitality' | 'retail'
+  branch_id: string
+  branch_name: string
+  active: boolean
+}
+
+export async function fetchManagerWorkspaces(): Promise<ManagerWorkspace[]> {
+  const guard = captureSessionGuard()
+  const response = await fetchWithTimeout(`${apiRoot()}/auth/workspaces/`, {
+    headers: { Accept: 'application/json', ...authHeaders() }, cache: 'no-store',
+  })
+  if (!response.ok || !guard()) throw new Error('Workspace access could not be verified.')
+  const body = await response.json() as { workspaces: ManagerWorkspace[] }
+  if (!guard()) throw new Error('Session changed.')
+  return Array.isArray(body.workspaces) ? body.workspaces : []
+}
+
+export async function switchManagerWorkspace(sector: ManagerWorkspace['sector']): Promise<AuthUser> {
+  const guard = captureSessionGuard()
+  return singleFlightMutation('manager-workspace-switch', async () => {
+    const response = await fetchWithTimeout(`${apiRoot()}/auth/workspaces/`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ sector }), cache: 'no-store',
+    })
+    const body = await response.json().catch(() => ({}))
+    if (!guard()) throw new Error('Session changed. Refresh before continuing.')
+    if (!response.ok) throw new ApiHttpError(apiErrorDetail(body, 'Workspace switch failed. Please refresh and retry.'), response.status)
+    if (typeof body.token !== 'string' || !body.user?.id) throw new Error('Workspace switch could not be confirmed. Sign in again.')
+    let remember = true
+    try { remember = Boolean(localStorage.getItem(TOKEN_KEY)) } catch { /* storage unavailable */ }
+    // The backend has already invalidated the prior token. Install the new
+    // scoped credential before reloading; do not retain the old snapshot.
+    setStoredUser(body.user, remember)
+    setToken(body.token, remember)
+    try {
+      await registerServerSession(body.token, remember)
+    } catch {
+      // The new credential is valid; a subsequent authenticated identity read
+      // can re-register the server session after a temporary gateway failure.
+    }
+    if (getToken() !== body.token) throw new Error('Session changed. Refresh before continuing.')
+    return body.user as AuthUser
+  })
+}
+
 export function fetchCurrentUser(): Promise<AuthUser> {
   const token=getToken(),generation=sessionGeneration
   if(!token)return Promise.reject(new ApiHttpError('401: Sign in again.',401))

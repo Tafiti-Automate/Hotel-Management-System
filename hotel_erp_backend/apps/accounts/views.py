@@ -171,6 +171,8 @@ class LoginView(APIView):
 
         # One active API credential per user reduces stolen-token lifetime and
         # invalidates credentials left behind on another workstation.
+        from apps.accounts.workspace_access import revoke_linked_sessions
+        revoke_linked_sessions(user)
         Token.objects.filter(user=user).delete()
         token = Token.objects.create(user=user)
         record_audit(

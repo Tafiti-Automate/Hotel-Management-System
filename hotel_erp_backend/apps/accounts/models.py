@@ -91,3 +91,21 @@ class SystemJobRun(models.Model):
     class Meta:
         ordering = ("-started_at", "-pk")
         constraints = [models.UniqueConstraint(fields=("job", "slot"), name="unique_system_job_slot")]
+
+
+class WorkspaceManagerLink(models.Model):
+    """Explicit same-person link between two pre-provisioned operating identities."""
+    hotel_account = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="hotel_workspace_link")
+    retail_account = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="retail_workspace_link")
+    hotel_branch = models.ForeignKey("departments.Branch", on_delete=models.PROTECT, related_name="+")
+    retail_branch = models.ForeignKey("departments.Branch", on_delete=models.PROTECT, related_name="+")
+    role = models.CharField(max_length=80)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class WorkspaceSwitchSession(models.Model):
+    """Provenance for a rotated token, invalidated by either account or its grant."""
+    token = models.OneToOneField("authtoken.Token", on_delete=models.CASCADE, related_name="workspace_switch_session", primary_key=True)
+    link = models.ForeignKey(WorkspaceManagerLink, on_delete=models.CASCADE)
+    authority = models.CharField(max_length=64)
