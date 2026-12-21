@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
-import { PRODUCT_NAME, PRODUCT_DESCRIPTION } from '../src/lib/productBrand'
+import { requestProductBrand } from '../src/lib/serverProductBrand'
+import { ProductBrandProvider } from '../src/state/ProductBrandContext'
 import type { ReactNode } from 'react'
 import '@fontsource/inter/400.css'
 import '@fontsource/inter/500.css'
@@ -62,14 +63,16 @@ import '../src/pos-report-centre.css'
 import '../src/fluid-enterprise.css'
 /* Isolated supermarket design tokens; never override the legacy hotel shell. */
 import '../src/retail-midnight.css'
+import '../src/i3-brand.css'
 
-export const metadata: Metadata = {
-  title: PRODUCT_NAME,
-  description: `${PRODUCT_DESCRIPTION} — procurement, inventory, finance, sales, hospitality and administration.`,
+export async function generateMetadata(): Promise<Metadata> {
+  const brand = await requestProductBrand()
+  return { title: brand.name, description: `${brand.description} — procurement, inventory, finance, sales, hospitality and administration.` }
 }
 
-export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
-  return <html lang="en">
-    <body>{children}</body>
+export default async function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
+  const brand = await requestProductBrand()
+  return <html lang="en" data-product-brand={brand.id}>
+    <body><ProductBrandProvider brandId={brand.id}>{children}</ProductBrandProvider></body>
   </html>
 }

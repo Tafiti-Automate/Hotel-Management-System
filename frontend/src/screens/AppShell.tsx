@@ -1,3 +1,4 @@
+import {useProductBrand} from '../state/ProductBrandContext'
 import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react'
 import { getSessionGeneration } from '../lib/api'
 import { workspaceScope,readWorkspaceScroll,writeWorkspaceScroll } from '../features/shared/registerContinuity'
@@ -119,6 +120,7 @@ const departmentSupplyRoles = new Set([
 ])
 
 export default function AppShell() {
+  const brand=useProductBrand()
   const app = useApp()
   const workspaceRef = useRef<HTMLElement>(null)
   const role = String(app.user.role || '').trim().toLowerCase()
@@ -265,7 +267,7 @@ export default function AppShell() {
           </WorkspaceErrorBoundary>
         </EnterpriseDocumentHotspots>
       </main>
-      <footer className="hotel-system-footer">Powered by Tafiti Automate</footer>
+      <footer className="hotel-system-footer">{brand.footer}</footer>
     </div>
   </div></DocumentDrawerProvider>
 }

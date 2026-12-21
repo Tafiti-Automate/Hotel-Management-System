@@ -20,6 +20,8 @@ HOST=re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{
 DB=re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_.:-]{2,159}\Z')
 PROFILES={'hotel':'hospitality','supermarket':'retail_preview','retail_shop':'retail_preview','combined':'combined'}
 
+PRODUCT_BRANDS={'tafiti':'Tafiti AXIS','i3':'I3 Solutions'}
+
 PRESET_OPTIONS={
     'combined':{'combined_full':'Hotel and supermarket suite','shared_only':'Shared ERP only'},
     'hotel':{'hotel_full':'Full hospitality suite','shared_only':'Shared ERP only'},
@@ -27,6 +29,11 @@ PRESET_OPTIONS={
     'retail_shop':{'retail_full':'Full retail suite','retail_checkout':'Retail checkout and returns','retail_catalogue':'Retail catalogue and devices','shared_only':'Shared ERP only'},
 }
 DEFAULT_PRESET={'hotel':'hotel_full','supermarket':'retail_full','retail_shop':'retail_full','combined':'combined_full'}
+
+def selected_brand(row):
+    brand=row['product_brand'] if 'product_brand' in row.keys() else 'tafiti'
+    if brand not in PRODUCT_BRANDS:raise ValueError('Invalid product branding configuration.')
+    return brand
 
 def selected_preset(row):
     value=row['module_preset'] if 'module_preset' in row.keys() else ''
@@ -85,19 +92,22 @@ def connect(path):
         db.execute("BEGIN IMMEDIATE")
         if "module_preset" not in {r[1] for r in db.execute("PRAGMA table_info(tenant)")}:
             db.execute("ALTER TABLE tenant ADD COLUMN module_preset TEXT NOT NULL DEFAULT ''")
+        if 'product_brand' not in {r[1] for r in db.execute('PRAGMA table_info(tenant)')}:
+            db.execute("ALTER TABLE tenant ADD COLUMN product_brand TEXT NOT NULL DEFAULT 'tafiti' CHECK(product_brand IN ('tafiti','i3'))")
     return db
 
-def register(db,slug,name,host,industry,database_ref,operator,*,preset=''):
+def register(db,slug,name,host,industry,database_ref,operator,*,preset='',brand='tafiti'):
     if not SLUG.fullmatch(slug) or slug.endswith('-'):raise ValueError('Invalid workspace slug.')
     if not HOST.fullmatch(host) or len(host)>253:raise ValueError('Use exact lowercase DNS hostname.')
     if industry not in PROFILES:raise ValueError('Unsupported industry.')
+    if brand not in PRODUCT_BRANDS:raise ValueError('Unsupported product brand.')
     if preset and preset not in PRESET_OPTIONS[industry]:raise ValueError('Invalid module configuration for industry.')
     if not DB.fullmatch(database_ref):raise ValueError('Database reference must be an opaque infrastructure identifier, not a connection URL.')
     if not name.strip() or len(name)>150 or not operator.strip():raise ValueError('Business name and operator required.')
     key=str(uuid4());ts=now()
     with db:
-        db.execute("INSERT INTO tenant(id,slug,name,host,industry,database_ref,state,evidence,created_at,updated_at,module_preset) VALUES (?,?,?,?,?,?,'pending','',?,?,?)",(key,slug,name.strip(),host,industry,database_ref,ts,ts,preset))
-        db.execute("INSERT INTO event(tenant_id,action,operator,evidence,happened_at) VALUES (?,?,?,?,?)",(key,'register',operator,'New workspace registered; initial module preset: '+(preset or DEFAULT_PRESET[industry])+'; not provisioned.',ts))
+        db.execute("INSERT INTO tenant(id,slug,name,host,industry,database_ref,state,evidence,created_at,updated_at,module_preset,product_brand) VALUES (?,?,?,?,?,?,'pending','',?,?,?,?)",(key,slug,name.strip(),host,industry,database_ref,ts,ts,preset,brand))
+        db.execute("INSERT INTO event(tenant_id,action,operator,evidence,happened_at) VALUES (?,?,?,?,?)",(key,'register',operator,'New workspace registered; initial module preset: '+(preset or DEFAULT_PRESET[industry])+'; brand: '+PRODUCT_BRANDS[brand]+'; not provisioned.',ts))
     return key
 
 def change_state(db,slug,state,operator,evidence,expected_updated_at=None):
@@ -127,6 +137,7 @@ def tenant_env(row):
     # Old default bundles retain their exact configuration. Explicit selections
     # are immutable once provisioning begins.
     if profile=='combined':result['AXIS_COMBINED_BRANCH_SECTORS']='{}'
+    if selected_brand(row)!='tafiti':result['AXIS_PRODUCT_BRAND']=selected_brand(row)
     if selected_preset(row)!=DEFAULT_PRESET[row['industry']]:result['AXIS_MODULE_PRESET']=selected_preset(row)
     return result
 
@@ -136,7 +147,7 @@ def render(db,destination):
     rows=list(db.execute('SELECT * FROM tenant ORDER BY slug'))
     active=[r for r in rows if r['state']=='active']
     if not active:raise ValueError('No activated workspaces; refusing to publish an empty gateway.')
-    routes={r['host']:{'tenantId':r['id'],'backend':'http://'+worker(r),'profile':PROFILES[r['industry']]} for r in active}
+    routes={r['host']:{'tenantId':r['id'],'backend':'http://'+worker(r),'profile':PROFILES[r['industry']],**({'brand':selected_brand(r)} if selected_brand(r)!='tafiti' else {})} for r in active}
     blocks=[]
     for r in active:
         h=r['host'];up=worker(r)
@@ -190,6 +201,7 @@ def main():
     reg=sub.add_parser('register')
     for key in ('slug','name','host','database-ref','operator'):reg.add_argument('--'+key,required=True)
     reg.add_argument('--industry',choices=PROFILES,required=True)
+    reg.add_argument('--brand',choices=PRODUCT_BRANDS,default='tafiti',help='Product identity for this tenant; defaults to Tafiti AXIS.')
     reg.add_argument('--preset',choices=sorted({p for options in PRESET_OPTIONS.values() for p in options}),default='',help='Optional initial modules; defaults to full industry suite.')
     for cmd in ('activate','suspend'):
         s=sub.add_parser(cmd);s.add_argument('slug');s.add_argument('--operator',required=True);s.add_argument('--evidence',required=True)
@@ -200,7 +212,7 @@ def main():
     a=p.parse_args()
     try:
         with closing(connect(a.registry)) as db:
-            if a.command=='register':print(register(db,a.slug,a.name,a.host,a.industry,a.database_ref,a.operator,preset=a.preset))
+            if a.command=='register':print(register(db,a.slug,a.name,a.host,a.industry,a.database_ref,a.operator,preset=a.preset,brand=a.brand))
             elif a.command in ('activate','suspend'):change_state(db,a.slug,'active' if a.command=='activate' else 'suspended',a.operator,a.evidence)
             elif a.command=='list':print(json.dumps([dict(r) for r in db.execute('SELECT * FROM tenant ORDER BY slug')],indent=2))
             elif a.command=='modules':

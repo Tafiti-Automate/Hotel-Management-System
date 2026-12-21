@@ -43,3 +43,18 @@ class RegistryTests(unittest.TestCase):
         for args in [('a;bad','b.example.test','hotel','pg-second'),('b','bad.example.test\n','hotel','pg-second'),('b','b.example.test','hotel','postgresql://secret')]:
             with self.assertRaises(ValueError):self.add(*args)
         with self.assertRaises(ValueError):render(self.db,self.root/'none')
+
+    def test_branded_tenant_does_not_rename_other_businesses(self):
+        self.add('hotel-a','hotel-a.example.test','hotel','pg-hotel-a')
+        register(self.db,'i3-client','Client business','i3.example.test','combined','pg-i3','operator',brand='i3')
+        for slug in ('hotel-a','i3-client'):
+            change_state(self.db,slug,'active','operator','Validated independent synthetic workspaces')
+        render(self.db,self.root/'brand-release')
+        routes=json.loads((self.root/'brand-release/frontend-routes.json').read_text())
+        self.assertNotIn('brand',routes['hotel-a.example.test'])
+        self.assertEqual(routes['i3.example.test']['brand'],'i3')
+        self.assertEqual(routes['i3.example.test']['profile'],'combined')
+        self.assertEqual(json.loads((self.root/'brand-release/i3-client.env.json').read_text())['AXIS_PRODUCT_BRAND'],'i3')
+        self.assertNotIn('AXIS_PRODUCT_BRAND',json.loads((self.root/'brand-release/hotel-a.env.json').read_text()))
+        with self.assertRaises(ValueError):
+            register(self.db,'evil','Invalid','evil.example.test','hotel','pg-evil','operator',brand='<script>')

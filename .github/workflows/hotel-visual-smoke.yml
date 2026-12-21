@@ -41,6 +41,14 @@ jobs:
           node scripts/visual-smoke.mjs
           node scripts/public-retail-demo-smoke.mjs
           node scripts/retail-visual-smoke.mjs
+      - name: Verify I3 white-label edition from the same build
+        run: |
+          AXIS_PRODUCT_BRAND=i3 npm run start -- --hostname 127.0.0.1 --port 3100 > /tmp/i3-next.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3100/login >/dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/i3-brand-smoke.mjs
       - name: Upload screenshots and UX evidence
         if: always()
         uses: actions/upload-artifact@v4

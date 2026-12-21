@@ -1,4 +1,5 @@
 'use client'
+import {useProductBrand} from '../state/ProductBrandContext'
 import {useReducer,useState,useRef,useEffect} from 'react'
 import {ArrowLeft,Barcode,ShoppingCart,Package,ReceiptText,Wallet,Plus,Minus,Trash2,RotateCcw,Search,ShieldCheck,Store} from 'lucide-react'
 import {products,initial,reduce,total,sales,expected,amount,type Product} from '../features/shared/publicRetailDemo'
@@ -6,6 +7,7 @@ import './public-retail-demo.css'
 const money=(n:number)=>'UGX '+n.toLocaleString('en-UG')
 const groups=['All',...new Set(products.map(p=>p.category))]
 export default function PublicRetailDemo(){
+ const brand=useProductBrand()
  const [state,dispatch]=useReducer(reduce,undefined,initial)
  const [query,setQuery]=useState(''),[category,setCategory]=useState('All'),[float,setFloat]=useState('50000'),[tender,setTender]=useState(''),[counted,setCounted]=useState('')
  const [showReset,setShowReset]=useState(false),[showReceipts,setShowReceipts]=useState(false)
@@ -20,7 +22,7 @@ export default function PublicRetailDemo(){
   window.addEventListener('keydown',listener);return()=>window.removeEventListener('keydown',listener)
  },[ready,tender])
  return <main className="axis-public-retail">
-  <header className="adr-top"><div className="adr-brand"><Store size={25}/><div><b>TAFITI <span>AXIS</span></b><small>Retail point of sale</small></div></div><div className="adr-top-end"><span className="adr-tag"><ShieldCheck size={16}/> TRAINING ONLY</span><a href="/login"><ArrowLeft size={17}/> Staff login</a></div></header>
+  <header className="adr-top"><div className="adr-brand"><Store size={25}/><div><b>{brand.id==='i3'?brand.wordmark:<>TAFITI <span>AXIS</span></>}</b><small>Retail point of sale</small></div></div><div className="adr-top-end"><span className="adr-tag"><ShieldCheck size={16}/> TRAINING ONLY</span><a href="/login"><ArrowLeft size={17}/> Staff login</a></div></header>
   <div className="adr-content">
    <div className="adr-heading"><div><small>SUPERMARKET / COUNTER 01</small><h1>Cashier workspace</h1><p>Explore checkout using sample products and fictional cash.</p></div><div className="adr-cashier"><span className="adr-avatar">DC</span><div><b>Demo cashier</b><small>Guest training access</small></div></div></div>
    <div className="adr-warning"><ShieldCheck size={19}/><span><b>Fictional demonstration.</b> No real payments, customer information, hotel records or accounting transactions. Refreshing clears this session.</span></div>
@@ -50,7 +52,7 @@ export default function PublicRetailDemo(){
     {state.closing!==null&&<p>Expected {money(expected(state))} · Counted {money(state.closing)} · Variance {money(state.closing-expected(state))}</p>}
     {!showReset?<button className="adr-text adr-reset" onClick={()=>setShowReset(true)}><RotateCcw size={17}/> Reset demonstration</button>:<div className="adr-confirm"><p>Clear all fictional receipts, stock and till state?</p><button onClick={()=>{dispatch({type:'reset'});setTender('');setQuery('');setCategory('All');setCounted('');setShowReset(false);setShowReceipts(false)}}>Reset</button><button onClick={()=>setShowReset(false)}>Cancel</button></div>}
    </section>
-   <footer>Powered by Tafiti Automate · Training sandbox · No backend data is accessed.</footer>
+   <footer>{brand.footer} · Training sandbox · No backend data is accessed.</footer>
   </div>
  </main>
 }

@@ -18,3 +18,11 @@ test('combined cloud gateway preserves the exact tenant profile',()=>{
  assert.equal(JSON.parse(env.AXIS_TENANT_ROUTES)['retail.example.test'].profile,'combined')
  assert.throws(()=>routeEnvironment({...good,AXIS_DEPLOYMENT_PROFILE:'hospitality'}))
 })
+
+test('I3 branding is an explicit route property, not a global default',()=>{
+ const branded=routeEnvironment({...good,AXIS_PRODUCT_BRAND:'i3'})
+ const plain=routeEnvironment(good)
+ assert.equal(JSON.parse(branded.AXIS_TENANT_ROUTES)[good.AXIS_TENANT_HOST].brand,'i3')
+ assert.equal(JSON.parse(plain.AXIS_TENANT_ROUTES)[good.AXIS_TENANT_HOST].brand,undefined)
+ assert.throws(()=>routeEnvironment({...good,AXIS_PRODUCT_BRAND:'arbitrary'}))
+})

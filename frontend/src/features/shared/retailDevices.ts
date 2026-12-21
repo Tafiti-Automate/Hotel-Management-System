@@ -1,3 +1,4 @@
+import {browserProductBrand} from '../../lib/productBrand'
 export type PaperWidth=58|80
 export type PrintReceipt={receipt_number:string;business_date:string;lines:{name:string;unit:string;quantity:string;unit_price:string;gross:string}[];gross:string;tax:string;tendered:string;change:string;notice:string}
 export const printableWidth=(paper:PaperWidth)=>paper===58?48:72
@@ -20,7 +21,7 @@ export function printThermal(r:PrintReceipt,paper:PaperWidth,sample=false){
  style.textContent='*{box-sizing:border-box}body{font:11px monospace;margin:0;width:'+printableWidth(paper)+'mm;color:black;background:white;overflow-wrap:anywhere}h1{font-size:14px}pre{white-space:pre-wrap}hr{border:0;border-top:1px dashed #777}@page{margin:2mm} @media screen{body{margin:8px}}'
  doc.head.append(style)
  const add=(tag:string,text:string)=>{const e=doc.createElement(tag);e.textContent=text;doc.body.append(e)}
- add('h1','TAFITI AXIS — '+(sample?'PRINTER TEST':'Internal receipt'))
+ add('h1',browserProductBrand().wordmark.toUpperCase()+' — '+(sample?'PRINTER TEST':'Internal receipt'))
  add('p',r.receipt_number+' · '+r.business_date)
  add('p',sample?'SAMPLE ONLY — NOT A SALE':'REPRINT / INTERNAL — NOT AN EFRIS INVOICE')
  if(sample)add('pre','Paper: '+paper+'mm\n12345678901234567890123456789012')

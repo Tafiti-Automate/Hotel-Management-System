@@ -15,7 +15,7 @@ import stat
 import time
 from urllib.parse import parse_qs,quote
 from wsgiref.simple_server import make_server
-from registry import connect, register, change_state, render, tenant_env, PROFILES, SLUG, PRESET_OPTIONS, selected_preset, configure_modules
+from registry import connect, register, change_state, render, tenant_env, PROFILES, SLUG, PRESET_OPTIONS, selected_preset, configure_modules, PRODUCT_BRANDS, selected_brand
 
 COOKIE='axis_provider_session'
 STYLE=Path(__file__).with_name('console.css')
@@ -133,7 +133,7 @@ class Console:
         except ValueError:index=0
         rows=db.execute('SELECT * FROM tenant'+clause+' ORDER BY name,slug LIMIT 50 OFFSET ?',params+[index*50]).fetchall()
         metrics=''.join(f'<div class="metric"><small>{label}</small><strong>{n}</strong></div>' for label,n in [('Registered',sum(counts.values())),('Pending',counts.get('pending',0)),('Active in registry',counts.get('active',0)),('Suspended',counts.get('suspended',0))])
-        table=''.join(f'<tr><td><a href="/business/{esc(r["slug"])}"><strong>{esc(r["name"])}</strong></a><small>{esc(r["slug"])}</small></td><td>{esc(INDUSTRIES[r["industry"]])}<small>{esc(PRESET_OPTIONS[r["industry"]][selected_preset(r)])}</small></td><td>{esc(r["host"])}</td><td>{tag(r["state"])}</td><td>{esc(r["database_ref"])}</td><td><a href="/business/{esc(r["slug"])}">Manage</a></td></tr>' for r in rows)
+        table=''.join(f'<tr><td><a href="/business/{esc(r["slug"])}"><strong>{esc(r["name"])}</strong></a><small>{esc(r["slug"])} · {esc(PRODUCT_BRANDS[selected_brand(r)])}</small></td><td>{esc(INDUSTRIES[r["industry"]])}<small>{esc(PRESET_OPTIONS[r["industry"]][selected_preset(r)])}</small></td><td>{esc(r["host"])}</td><td>{tag(r["state"])}</td><td>{esc(r["database_ref"])}</td><td><a href="/business/{esc(r["slug"])}">Manage</a></td></tr>' for r in rows)
         if not table:table='<tr><td colspan="6">No matching businesses.</td></tr>'
         pagination=f'<p>Page {index+1} · {total} matching businesses '
         if index:pagination+=f'<a href="/?q={quote(q)}&amp;state={quote(state)}&amp;industry={quote(industry)}&amp;page={index-1}">Previous</a> '
@@ -145,7 +145,7 @@ class Console:
         return page('Businesses',body,True,csrf)
 
     def new(self,csrf):
-        body='<h1>Register new business</h1><p>Choose the business industry and initial modules. Each independent business needs its own database and backend worker. Registration creates a pending record only.</p><section><form class="stack" method="post" action="/register">'+hidden('csrf',csrf)+field('Registered business name','name',extra='required maxlength="150"')+field('Workspace slug','slug',extra='required pattern="[a-z0-9][a-z0-9-]{0,47}" maxlength="48"')+'<label>Industry'+select('industry',list(INDUSTRIES.items()))+'</label><label>Initial modules'+select('preset',[('', 'Full suite for selected industry'),('hotel_full','Hotel · full hospitality suite'),('combined_full','Combined · hotel and supermarket'),('retail_full','Retail · full suite'),('retail_checkout','Retail · checkout and returns'),('retail_catalogue','Retail · catalogue and devices'),('shared_only','Shared ERP only')])+'</label><p class="muted">Choose the default for full industry functionality, or a compatible reduced configuration.</p>'+field('Exact public hostname','host',extra='required maxlength="253"')+field('Unique infrastructure database reference','database_ref',extra='required maxlength="160"')+'<p class="muted">Enter an opaque reference, not a connection URL, password or database secret.</p><button>Register pending workspace</button></form></section>'
+        body='<h1>Register new business</h1><p>Choose the business industry and initial modules. Each independent business needs its own database and backend worker. Registration creates a pending record only.</p><section><form class="stack" method="post" action="/register">'+hidden('csrf',csrf)+field('Registered business name','name',extra='required maxlength="150"')+field('Workspace slug','slug',extra='required pattern="[a-z0-9][a-z0-9-]{0,47}" maxlength="48"')+'<label>Industry'+select('industry',list(INDUSTRIES.items()))+'</label><label>Product branding'+select('brand',list(PRODUCT_BRANDS.items()),'tafiti')+'</label><label>Initial modules'+select('preset',[('', 'Full suite for selected industry'),('hotel_full','Hotel · full hospitality suite'),('combined_full','Combined · hotel and supermarket'),('retail_full','Retail · full suite'),('retail_checkout','Retail · checkout and returns'),('retail_catalogue','Retail · catalogue and devices'),('shared_only','Shared ERP only')])+'</label><p class="muted">Choose the default for full industry functionality, or a compatible reduced configuration.</p>'+field('Exact public hostname','host',extra='required maxlength="253"')+field('Unique infrastructure database reference','database_ref',extra='required maxlength="160"')+'<p class="muted">Enter an opaque reference, not a connection URL, password or database secret.</p><button>Register pending workspace</button></form></section>'
         return page('Register business',body,True,csrf)
 
     def detail(self,db,row,csrf):
@@ -159,6 +159,7 @@ class Console:
         adoption=db.execute('SELECT * FROM hotel_adoption WHERE tenant_id=?',(row['id'],)).fetchone()
         if adoption:
             body+='<section><h2>Existing hotel migration</h2><p>State: '+esc(adoption['state'])+' · '+str(adoption['table_count'])+' reconciled tables · '+str(adoption['row_count'])+' rows</p><p>Manifest: '+esc(adoption['manifest_sha256'])+'</p><p>'+esc(adoption['evidence'])+'</p><p>Cutover review is an operator attestation. No production routing is changed here.</p></section>'
+        body+='<section><h2>Product branding</h2><p>'+esc(PRODUCT_BRANDS[selected_brand(row)])+'</p><p class="muted">Brand is set when a new workspace is registered; changing an existing edition requires a controlled release.</p></section>'
         body+='<section><h2>Industry modules</h2><p>Selected configuration: '+esc(PRESET_OPTIONS[row['industry']][selected_preset(row)])+'</p><p>Shared ERP remains available. Checkout includes returns to protect transaction reconciliation. Role permissions still apply.</p>'
         if row['state']=='pending' and not provisioning and not adoption:
             body+='<form class="stack" method="post" action="/business/'+esc(row['slug'])+'/modules">'+hidden('csrf',csrf)+hidden('updated_at',row['updated_at'])+'<label>Module configuration'+select('preset',list(PRESET_OPTIONS[row['industry']].items()),selected_preset(row))+'</label><button>Save initial configuration</button></form>'
@@ -223,7 +224,7 @@ class Console:
                     return self.response(start,'200 OK',self.overview(db,csrf,query))
                 if method=='GET' and path=='/new':return self.response(start,'200 OK',self.new(csrf))
                 if method=='POST' and path=='/register':
-                    register(db,form.get('slug',''),form.get('name',''),form.get('host',''),form.get('industry',''),form.get('database_ref',''),self.operator,preset=form.get('preset',''))
+                    register(db,form.get('slug',''),form.get('name',''),form.get('host',''),form.get('industry',''),form.get('database_ref',''),self.operator,preset=form.get('preset',''),brand=form.get('brand','tafiti'))
                     return self.redirect(start,'/business/'+form['slug'])
                 if method=='GET' and path=='/audit':
                     rows=db.execute('SELECT * FROM event ORDER BY id DESC LIMIT 200').fetchall()

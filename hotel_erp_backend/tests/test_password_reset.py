@@ -35,3 +35,15 @@ def test_unconfigured_recovery_does_not_expose_configuration(client):
         assert response.status_code == 503
         assert response.json()["detail"] == "Unable to process your request at the moment. Please try again later."
     assert not getattr(mail, "outbox", [])
+
+@pytest.mark.django_db
+@override_settings(AXIS_PRODUCT_BRAND="i3", PASSWORD_RESET_FRONTEND_URL="https://i3.example.com/login",
+                   CACHES={"default":{"BACKEND":"django.core.cache.backends.dummy.DummyCache"}})
+def test_i3_password_reset_uses_configured_brand_and_same_safe_link(client):
+    user = get_user_model().objects.create_user(username="i3-recovery", employee_code="I3-RESET-1", email="i3-staff@example.com", password="Old-Password-123")
+    response = client.post("/api/v1/auth/password-reset/request/", {"email":user.email}, content_type="application/json")
+    assert response.status_code == 200
+    assert mail.outbox[0].subject == "I3 Solutions password reset"
+    assert "I3 Solutions account" in mail.outbox[0].body
+    assert "Tafiti AXIS" not in mail.outbox[0].body
+    assert any(line.startswith("https://i3.example.com/login#") for line in mail.outbox[0].body.splitlines())

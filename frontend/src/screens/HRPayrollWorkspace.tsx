@@ -1,3 +1,4 @@
+import {browserProductBrand} from '../lib/productBrand'
 import { useEffect, useMemo, useState } from 'react'
 import ConfirmTransaction from '../components/ConfirmTransaction'
 import HRPayrollRegister from './HRPayrollRegister'
@@ -33,7 +34,7 @@ function PayrollPayslip({ entry, period, onClose }: { entry: HRRow; period: HRRo
     <section className="hr-payslip-modal" role="dialog" aria-modal="true" aria-label="Employee payslip">
       <div className="hr-payslip-actions"><strong>Posted payslip</strong><button type="button" onClick={() => window.print()}>Print / Save PDF</button><button type="button" onClick={onClose}>Close</button></div>
       <div className="hr-payslip-print">
-        <header><strong>HOTEL ERP · PAYSLIP</strong><span>Confidential employee copy</span></header>
+        <header><strong>{browserProductBrand().wordmark.toUpperCase()} · PAYSLIP</strong><span>Confidential employee copy</span></header>
         <h2>{text(entry.employee_name)}</h2>
         <p>Employee code: {text(entry.employee_code)} · Department: {text(entry.department_name)}</p>
         <p>Payroll period: {text(period.year)}-{text(period.month).padStart(2,'0')} · Property: {text(period.branch_name)}</p>

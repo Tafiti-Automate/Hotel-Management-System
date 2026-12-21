@@ -1,0 +1,28 @@
+/* White-label presentation only. Legal entity logos and document identifiers stay separate. */
+@media screen {
+  html[data-product-brand="i3"] .hotel-auth-page {
+    --hotel-canvas:#eaf1f7;--hotel-mist:#dce7f0;--hotel-ink:#102c44;--hotel-muted:#486278;
+    --hotel-nav:#102c44;--hotel-panel:#fff;--hotel-soft:#f4f8fb;--hotel-line:#d9e5ee;
+    --hotel-line-strong:#b9ccdc;--hotel-gold:#16466b;--hotel-gold-hover:#102c44;--hotel-gold-ink:#fff;
+    background:#eaf1f7;
+  }
+  html[data-product-brand="i3"] .hotel-auth-stage {background:linear-gradient(155deg,#fff,#d8e7f2)}
+  html[data-product-brand="i3"] .hotel-auth-brand {letter-spacing:.02em;align-items:center;gap:12px}
+  html[data-product-brand="i3"] .hotel-auth-brand b {display:block;font-weight:800;letter-spacing:.045em;font-size:21px;line-height:1.15;color:#fff}
+  html[data-product-brand="i3"] .hotel-auth-brand small {display:block;margin-top:4px;font-size:11px;letter-spacing:.055em;color:#c5e9fa;text-transform:uppercase;font-weight:600}
+  html[data-product-brand="i3"] .hotel-auth-card h1 {color:#102c44}
+  html[data-product-brand="i3"] .hotel-auth-credit {text-align:center;color:#254866;letter-spacing:.065em;font-size:12px;font-weight:650}
+  html[data-product-brand="i3"] .hotel-auth-credit small {display:block;margin-top:5px;font-weight:400;letter-spacing:0;font-size:11px;color:#486278}
+  html[data-product-brand="i3"] .hotel-auth-submit {background:#16466b;color:#fff}
+  html[data-product-brand="i3"] .hotel-auth-submit:hover:not(:disabled) {background:#102c44}
+  html[data-product-brand="i3"] .neo-sidebar .neo-brand-copy strong {letter-spacing:.015em;font-weight:800;color:#f3f9fd!important}
+  html[data-product-brand="i3"] .neo-sidebar .neo-brand-copy small {font-size:10px;line-height:1.3;white-space:normal}
+  html[data-product-brand="i3"] .neo-launchpad-brand strong {letter-spacing:.025em;font-weight:800}
+  html[data-product-brand="i3"] .neo-launchpad-brand small {color:var(--hotel-muted)}
+  html[data-product-brand="i3"] .adr-brand b {letter-spacing:.045em}
+  @media(max-width:600px) {
+    html[data-product-brand="i3"] .hotel-auth-brand b {font-size:17px}
+    html[data-product-brand="i3"] .hotel-auth-brand small {font-size:9px}
+    html[data-product-brand="i3"] .hotel-auth-brand {left:18px;gap:8px}
+  }
+}

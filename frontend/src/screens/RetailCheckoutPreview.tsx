@@ -1,9 +1,11 @@
+import {useProductBrand} from '../state/ProductBrandContext'
 import {useRef,useState} from 'react'
 import {Icon} from '../components/Icon'
 import {sampleProducts,addDemoProduct,changeDemoQuantity,demoTotals,type Basket,type Product} from '../features/shared/retailPreview'
 import './retail-preview.css'
 const ugx=(v:number)=>v.toLocaleString('en-UG')
 export default function RetailCheckoutPreview(){
+ const brand=useProductBrand()
  const [basket,setBasket]=useState<Basket>({}),[query,setQuery]=useState(''),[notice,setNotice]=useState(''),[tender,setTender]=useState('')
  const scanner=useRef<HTMLInputElement>(null)
  const totals=demoTotals(basket), matches=sampleProducts.filter(p=>[p.barcode,p.sku,p.name].some(v=>v.toLowerCase().includes(query.trim().toLowerCase())))
@@ -11,7 +13,7 @@ export default function RetailCheckoutPreview(){
  const reset=()=>{setBasket({});setQuery('');setTender('');setNotice('Demo basket cleared');scanner.current?.focus()}
  const cash=Number(tender)
  return <section className="retail-preview" aria-label="Retail checkout sandbox">
-  <header><div><small>TAFITI AXIS / Retail</small><h1>Supermarket checkout</h1><p>Training prototype · fictional catalogue only</p></div><strong className="rp-label">SANDBOX — NO LIVE SALES</strong></header>
+  <header><div><small>{brand.wordmark.toUpperCase()} / Retail</small><h1>Supermarket checkout</h1><p>Training prototype · fictional catalogue only</p></div><strong className="rp-label">SANDBOX — NO LIVE SALES</strong></header>
   <p className="rp-alert">This preview never creates receipts, stock movements, payment requests or accounting journals. Scan a sample code or click an item to try the checkout layout.</p>
   <div className="rp-grid">
    <section className="rp-panel"><form onSubmit={e=>{e.preventDefault();const match=sampleProducts.find(p=>p.barcode===query.trim()||p.sku===query.trim().toUpperCase());if(match)add(match);else if(matches.length===1&&query.trim())add(matches[0]);else setNotice('Select a matching sample item.')}}><label>Scan barcode or search product<input ref={scanner} value={query} onChange={e=>setQuery(e.target.value)} placeholder="Try 10000001" autoComplete="off" autoFocus/></label></form>

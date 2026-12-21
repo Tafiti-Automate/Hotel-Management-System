@@ -1,3 +1,4 @@
+import {browserProductBrand} from '../lib/productBrand'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useApp } from '../state/AppContext'
 import { workspaceStatus } from '../features/shared/workspaceIsolation'
@@ -85,7 +86,7 @@ export default function Header() {
       if(previous && document.visibilityState==='visible'){
         const incoming=next.filter(row=>!row.is_read&&!previous.has(row.id)&&(!quietRef.current||row.priority==='critical'))
         if(desktopRef.current && 'Notification' in window && Notification.permission==='granted' && incoming.length){
-          try{const alert=new Notification('Tafiti AXIS',{body:'New operational notifications. Open your notification centre to review.',tag:'hotel-erp-inbox'});alert.onclick=()=>{window.focus();setNotificationsOpen(true);alert.close()}}catch{/* browser may require a service worker */}
+          try{const alert=new Notification(browserProductBrand().name,{body:'New operational notifications. Open your notification centre to review.',tag:'hotel-erp-inbox'});alert.onclick=()=>{window.focus();setNotificationsOpen(true);alert.close()}}catch{/* browser may require a service worker */}
         }
         if(incoming.length)setBanners(rows=>[...rows,...incoming].filter((row,i,all)=>all.findIndex(r=>r.id===row.id)===i).slice(-3))
       }

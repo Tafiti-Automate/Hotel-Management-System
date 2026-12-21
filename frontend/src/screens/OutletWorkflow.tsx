@@ -1,3 +1,4 @@
+import {browserProductBrand} from '../lib/productBrand'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Icon } from '../components/Icon'
 import ConfirmTransaction from '../components/ConfirmTransaction'
@@ -250,7 +251,7 @@ function printIssueVoucher(issue: Row, lines: Row[], preparedFor: string): boole
     '</td><td>' + escapeHtml(line.base_quantity) + '</td><td>' + escapeHtml(line.unit_name) + '</td></tr>'
   ).join('')
   const html = '<!doctype html><html><head><meta charset="utf-8"><title>Stock Issue Voucher ' +
-    escapeHtml(issue.issue_no) + '</title><style>@page{size:A4 portrait;margin:15mm}body{font:12px Arial,sans-serif;color:#18352c}header{border-bottom:3px solid #166446;padding-bottom:12px}h1{font-size:21px}table{border-collapse:collapse;width:100%;margin:20px 0}td,th{border:1px solid #a7bcb1;padding:9px;text-align:left}th{background:#ecf3ee}.meta{line-height:1.9}.sig{display:grid;grid-template-columns:1fr 1fr;gap:45px;margin-top:65px}.sig div{padding-top:7px;border-top:1px solid #496a59}small{color:#577063}</style></head><body><header><h1>STOCK ISSUE / DEPARTMENT PICKUP VOUCHER</h1><small>Hotel ERP · Materials & Cost Control</small></header>' +
+    escapeHtml(issue.issue_no) + '</title><style>@page{size:A4 portrait;margin:15mm}body{font:12px Arial,sans-serif;color:#18352c}header{border-bottom:3px solid #166446;padding-bottom:12px}h1{font-size:21px}table{border-collapse:collapse;width:100%;margin:20px 0}td,th{border:1px solid #a7bcb1;padding:9px;text-align:left}th{background:#ecf3ee}.meta{line-height:1.9}.sig{display:grid;grid-template-columns:1fr 1fr;gap:45px;margin-top:65px}.sig div{padding-top:7px;border-top:1px solid #496a59}small{color:#577063}</style></head><body><header><h1>STOCK ISSUE / DEPARTMENT PICKUP VOUCHER</h1><small>' + escapeHtml(browserProductBrand().name) + ' · Materials & Cost Control</small></header>' +
     '<section class="meta"><b>Issue no.:</b> ' + escapeHtml(issue.issue_no) +
     '<br><b>Issue date:</b> ' + escapeHtml(issue.issue_date) +
     '<br><b>Issuing store:</b> ' + escapeHtml(issue.store_name) +

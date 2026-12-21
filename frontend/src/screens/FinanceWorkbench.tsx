@@ -1,3 +1,4 @@
+import {browserProductBrand} from '../lib/productBrand'
 import ValueAnalytics from '../components/ValueAnalytics'
 import { invoiceDueSignal, operationalStatus, signalStyle, invoiceAgeBuckets, invoiceAgeBucket, recordedNumber, calendarDateInKampala } from '../lib/operationalSignals'
 import SearchableSelect from '../components/SearchableSelect'
@@ -211,7 +212,7 @@ function printPaymentInstruction(payment: Row, invoices: Row[], supplierNames: M
     ['Bank release', payment.released_at || 'Not yet released'],
   ]
   const html = '<!doctype html><html><head><meta charset="utf-8"><title>Supplier Payment Instruction ' +
-    escapeHtml(payment.reference) + '</title><style>@page{size:A4;margin:17mm}body{font:12px Arial,sans-serif;color:#17372a}header{border-bottom:3px solid #176d46;padding-bottom:12px}h1{font-size:22px}.row{display:flex;border-bottom:1px solid #d5e1da;padding:11px 4px;gap:12px}.row b{width:175px}.warning{padding:13px;border:2px solid #a56027;margin:24px 0;font-weight:bold}.sign{display:grid;grid-template-columns:1fr 1fr;gap:35px;margin-top:70px}.sign div{border-top:1px solid #668274;padding-top:8px}small{color:#5b7768}</style></head><body><header><h1>SUPPLIER PAYMENT INSTRUCTION</h1><small>Hotel ERP · Accounts Payable / Finance · Controlled copy</small></header>' +
+    escapeHtml(payment.reference) + '</title><style>@page{size:A4;margin:17mm}body{font:12px Arial,sans-serif;color:#17372a}header{border-bottom:3px solid #176d46;padding-bottom:12px}h1{font-size:22px}.row{display:flex;border-bottom:1px solid #d5e1da;padding:11px 4px;gap:12px}.row b{width:175px}.warning{padding:13px;border:2px solid #a56027;margin:24px 0;font-weight:bold}.sign{display:grid;grid-template-columns:1fr 1fr;gap:35px;margin-top:70px}.sign div{border-top:1px solid #668274;padding-top:8px}small{color:#5b7768}</style></head><body><header><h1>SUPPLIER PAYMENT INSTRUCTION</h1><small>' + escapeHtml(browserProductBrand().name) + ' · Accounts Payable / Finance · Controlled copy</small></header>' +
     pairs.map(([label,value]) => '<div class="row"><b>' + escapeHtml(label) + '</b><span>' + escapeHtml(value || '—') + '</span></div>').join('') +
     '<div class="warning">NOT A PAYMENT CONFIRMATION OR REMITTANCE ADVICE. A released instruction does not prove a bank transfer or settle the supplier invoice.</div>' +
     '<section class="sign"><div>Finance authorized by<br>Signature: __________________ Date: _________</div><div>Bank release officer<br>Signature: __________________ Date: _________</div></section>' +

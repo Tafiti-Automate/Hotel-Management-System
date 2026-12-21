@@ -23,6 +23,7 @@ from rest_framework import mixins
 from rest_framework.decorators import action
 from apps.accounts.provisioning import provisioning_options
 from core.combined_workspace import effective_modules
+from core.product_brand import product_brand_name
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.viewsets import GenericViewSet, ModelViewSet, ReadOnlyModelViewSet
 
@@ -210,7 +211,7 @@ class PasswordResetRequestView(APIView):
             user = candidates[0]
             link = url + "#" + urlencode({"uid": urlsafe_base64_encode(force_bytes(user.pk)), "token": default_token_generator.make_token(user)})
             try:
-                send_mail("Tafiti AXIS password reset", "A password reset was requested for your Tafiti AXIS account.\n\nOpen this link to choose a new password:\n" + link + "\n\nIf you did not request this, ignore this email.", settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False)
+                send_mail(product_brand_name(settings.AXIS_PRODUCT_BRAND) + " password reset", "A password reset was requested for your " + product_brand_name(settings.AXIS_PRODUCT_BRAND) + " account.\n\nOpen this link to choose a new password:\n" + link + "\n\nIf you did not request this, ignore this email.", settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False)
             except Exception:
                 logging.getLogger(__name__).warning("Password reset email delivery failed")
         return Response({"detail": "If an eligible account matches, reset instructions will be sent."})

@@ -1,13 +1,18 @@
+import os
+from core.product_brand import configured_product_brand, product_brand_name
+
+PRODUCT_BRAND = product_brand_name(configured_product_brand(os.environ))
+
 JAZZMIN_SETTINGS = {
-    "site_title": "Tafiti AXIS Admin",
-    "site_header": "Tafiti AXIS",
-    "site_brand": "Tafiti AXIS",
+    "site_title": PRODUCT_BRAND + " Admin",
+    "site_header": PRODUCT_BRAND,
+    "site_brand": PRODUCT_BRAND,
     "site_logo": None,
     "login_logo": None,
     "login_logo_dark": None,
     "site_icon": None,
-    "welcome_sign": "Welcome to Tafiti AXIS",
-    "copyright": "Tafiti AXIS",
+    "welcome_sign": "Welcome to " + PRODUCT_BRAND,
+    "copyright": PRODUCT_BRAND,
     "search_model": "inventory.Item",
     "user_avatar": None,
     "topmenu_links": [

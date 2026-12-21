@@ -101,3 +101,15 @@ class ConsoleTests(unittest.TestCase):
         with closing(connect(self.app.registry)) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM tenant").fetchone()[0],2)
             self.assertFalse(db.execute("SELECT name FROM sqlite_master WHERE name='subscription_term'").fetchone())
+
+    def test_product_brand_registration(self):
+        csrf=self.login()
+        status,_,body=self.call('/new')
+        self.assertEqual(status,200)
+        self.assertIn('I3 Solutions',body)
+        self.assertIn('name="brand"',body)
+        result=self.call('/register','POST',dict(csrf=csrf,name='I3 Client',slug='i3-client',host='i3-client.example.test',industry='combined',database_ref='pg-i3-client',brand='i3'))
+        self.assertEqual(result[0],303)
+        self.assertIn('I3 Solutions',self.call('/business/i3-client')[2])
+        with closing(connect(self.root/'registry.sqlite3')) as db:
+            self.assertEqual(db.execute("SELECT product_brand FROM tenant WHERE slug='i3-client'").fetchone()[0],'i3')

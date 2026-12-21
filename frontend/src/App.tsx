@@ -1,3 +1,4 @@
+import { useProductBrand } from './state/ProductBrandContext'
 import { useApp } from './state/AppContext'
 import { themeVars } from './lib/theme'
 import { retailWorkspaceTheme } from './lib/industryModules'
@@ -15,6 +16,7 @@ import type { CSSProperties } from 'react'
 
 export default function App() {
   const app = useApp()
+  const product = useProductBrand()
   const [brand, setBrand] = useState<BrandPalette | null>(() => {
     try {
       const cached = JSON.parse(localStorage.getItem('hms_hotel_brand_theme') || 'null')
@@ -40,7 +42,7 @@ export default function App() {
   // chrome keeps the selected high-contrast corporate appearance.
   const vars = { ...brandThemeVars(brand, app.mode), ...themeVars({ mode: app.mode, accentName: app.accentName, density: app.density }) }
 
-  const retailTheme = app.screen !== 'login' && retailWorkspaceTheme(app.user, app.route)
+  const retailTheme = app.screen !== 'login' && (retailWorkspaceTheme(app.user, app.route)||product.id==='i3')
   const rootStyle: CSSProperties = {
     ...(vars as CSSProperties),
     minHeight: '100vh',
@@ -52,7 +54,7 @@ export default function App() {
 
   return (
     <div
-      className={`application-root screen-${app.screen} mode-${app.mode}${retailTheme ? ' axis-retail-shell' : ''}`}
+      className={`application-root screen-${app.screen} mode-${app.mode} brand-${product.id}${retailTheme ? ' axis-retail-shell' : ''}`}
       data-ui-version="hotel-inventory-control-v1"
       style={rootStyle}
     >

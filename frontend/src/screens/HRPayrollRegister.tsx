@@ -1,3 +1,4 @@
+import {browserProductBrand} from '../lib/productBrand'
 import { useEffect, useMemo, useState } from 'react'
 import { getToken,getSessionGeneration } from '../lib/api'
 import {useApp} from '../state/AppContext'
@@ -178,7 +179,7 @@ function ScopedPayrollRegister({periodId,periodStatus,onPayslip}:PayrollRegister
       </details>
       <div className="hr-register-print" aria-hidden="true">
         {printPages.map((page, index) => <section className="hr-register-print-page" key={page.title}>
-          <h1>HOTEL ERP · PAYROLL REGISTER</h1>
+          <h1>{browserProductBrand().wordmark.toUpperCase()} · PAYROLL REGISTER</h1>
           <p>{layout.property} · {layout.period_label} · {page.title} (page {index + 1} of {printPages.length})</p>
           <table><thead><tr>{[...headings.slice(0, 2), ...page.columns].map(c => <th key={c.key}>{c.label}</th>)}</tr></thead>
             <tbody>{layout.rows.map(row => <tr key={text(row.serial)}>{[...headings.slice(0, 2), ...page.columns].map(c =>

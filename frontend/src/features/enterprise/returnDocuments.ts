@@ -1,3 +1,4 @@
+import {browserProductBrand} from '../../lib/productBrand'
 /** Read-only printed transaction evidence; never changes stock or approval state. */
 type DocumentRow = Record<string, unknown>
 const value = (v: unknown) => v === null || v === undefined ? '' : String(v)
@@ -34,7 +35,7 @@ export function printReturnNote(kind: ReturnKind, record: DocumentRow, lines: Do
   ]
   const page = '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(title + ' ' + value(record.return_no)) +
     '</title><style>@page{size:A4 portrait;margin:16mm}body{font:12px Arial,sans-serif;color:#162c23}h1{font-size:20px;margin-bottom:5px}h2{font-size:12px;color:#395548}header{padding-bottom:12px;border-bottom:3px solid #196f4a}small{color:#52665c}table{width:100%;border-collapse:collapse;margin-top:18px}th,td{border:1px solid #b5c6bc;padding:9px;text-align:left;vertical-align:top}th{background:#eaf2ed}.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:18px 0}.meta div{border-bottom:1px solid #d2ddd6;padding:5px}.meta strong{display:block;font-size:10px;color:#597165;text-transform:uppercase;margin-bottom:4px}.signatures{display:grid;grid-template-columns:1fr 1fr;gap:36px;margin-top:65px}.signatures div{border-top:1px solid #566b60;padding-top:7px}.note{margin-top:20px;border:1px solid #b5c6bc;padding:10px}.draft{font-weight:bold;color:#a04f15}@media print{button{display:none}}</style></head><body><header><h1>' +
-    esc(title) + '</h1><small>Hotel ERP · Materials & Cost Control · Transaction evidence</small></header><section class="meta">' +
+    esc(title) + '</h1><small>' + esc(browserProductBrand().name) + ' · Materials & Cost Control · Transaction evidence</small></header><section class="meta">' +
     pairs.map(([label, val]) => '<div><strong>' + esc(label) + '</strong>' + esc(val || '—') + '</div>').join('') +
     '</section><h2>ARTICLES RETURNED</h2><table><thead><tr><th>#</th><th>Article</th><th>Quantity (base units)</th><th>Condition / reason</th></tr></thead><tbody>' +
     rows + '</tbody></table><div class="note">' + (posted ? 'Stock posting is recorded in the ERP ledger.' :

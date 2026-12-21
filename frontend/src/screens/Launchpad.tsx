@@ -1,11 +1,12 @@
 import { useApp } from '../state/AppContext'
-import { PRODUCT_NAME } from '../lib/productBrand'
+import {useProductBrand} from '../state/ProductBrandContext'
 import { Icon } from '../components/Icon'
 import { Avatar } from '../components/Avatar'
 import { canAccessModule } from '../lib/access'
 import { retailWorkspaceTheme } from '../lib/industryModules'
 
 export default function Launchpad() {
+  const brand=useProductBrand()
   const app = useApp()
   const retail = retailWorkspaceTheme(app.user,app.route)
   const modules = [
@@ -28,11 +29,11 @@ export default function Launchpad() {
   ].filter((module) => canAccessModule(app.user, module.module))
 
   const firstName = app.user.name.split(/\s+/).filter(Boolean)[0] || 'there'
-  const context = app.user.departmentName || app.currentBranch || app.user.branchName || PRODUCT_NAME
+  const context = app.user.departmentName || app.currentBranch || app.user.branchName || brand.name
 
   return <div className="neo-launchpad">
     <header className="neo-launchpad-header">
-      <div className="neo-launchpad-brand"><span><Icon name="business_center" size={21} color="#fff" fill /></span><div><strong>{PRODUCT_NAME}</strong><small>Business workspace</small></div></div>
+      <div className="neo-launchpad-brand"><span><Icon name={brand.id==='i3'?'account_balance':'business_center'} size={21} color="#fff" fill /></span><div><strong>{brand.wordmark}</strong><small>{brand.id==='i3'?brand.description:'Business workspace'}</small></div></div>
       <div className="neo-launchpad-account">
         <span className="neo-launchpad-context"><Icon name="business" size={15} />{context}</span>
         <Avatar src={app.user.photoUrl} name={app.user.name} size={36} radius={10} />
@@ -44,7 +45,7 @@ export default function Launchpad() {
     <main className="neo-launchpad-main">
       <section className="neo-launchpad-hero">
         <div>
-          <span className="neo-launchpad-eyebrow">{PRODUCT_NAME}</span>
+          <span className="neo-launchpad-eyebrow">{brand.name}</span>
           <h1>Welcome, {firstName}</h1>
           <p>Select a business area.</p>
         </div>
@@ -67,6 +68,6 @@ export default function Launchpad() {
 
       <section className="neo-launchpad-footnote"><Icon name="info" size={16} /><span>Available modules depend on your assigned role.</span></section>
     </main>
-    <footer className="hotel-system-footer">Powered by Tafiti Automate</footer>
+    <footer className="hotel-system-footer">{brand.footer}</footer>
   </div>
 }
