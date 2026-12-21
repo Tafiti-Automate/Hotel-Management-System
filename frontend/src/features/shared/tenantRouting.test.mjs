@@ -25,3 +25,17 @@ test('combined host identity cannot be confused with either single-industry prof
  assert.equal(matchesTenant({id:'1',tenant_id:a.tenantId,deployment_profile:'hospitality'},route),false)
  assert.equal(matchesTenant({id:'1',tenant_id:a.tenantId,deployment_profile:'retail_preview'},route),false)
 })
+
+test('existing Northflank service is accepted only for one explicit combined tenant',()=>{
+ const host='i3.example.test',origin='https://'+host
+ const reuse={...a,profile:'combined',backend:'http://hotel-backend:8000',reuseExistingServices:true,brand:'i3'}
+ const parse=(route)=>tenantRoute(JSON.stringify({[host]:route}),host,origin)
+ assert.deepEqual(parse(reuse),reuse)
+ assert.equal(parse({...reuse,reuseExistingServices:undefined}),null)
+ assert.equal(parse({...reuse,profile:'hospitality'}),null)
+ assert.equal(parse({...reuse,profile:'retail_preview'}),null)
+ assert.equal(parse({...reuse,backend:'http://hotel-backend.evil.test:8000'}),null)
+ assert.equal(parse({...reuse,backend:'http://169.254.169.254:8000'}),null)
+ assert.equal(tenantRoute(JSON.stringify({[host]:reuse,'b.example.test':b}),host,origin),null)
+ assert.equal(matchesTenant({id:'1',tenant_id:b.tenantId,deployment_profile:'combined'},reuse),false)
+})

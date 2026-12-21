@@ -3,7 +3,7 @@
     auto_https off
 }
 
-http://{$AXIS_TENANT_HOST}:8080 {
+http://{$AXIS_TENANT_HOST}:{$AXIS_GATEWAY_PORT:8080} {
     encode gzip
     # Evaluate training redirects before the terminal catch-all proxy.
     @training path /retail-demo /retail-demo/*
@@ -16,7 +16,7 @@ http://{$AXIS_TENANT_HOST}:8080 {
         }
     }
     handle /api/session {
-        reverse_proxy 127.0.0.1:3000 {
+        reverse_proxy 127.0.0.1:{$AXIS_NEXT_PORT:3000} {
             header_up Host {$AXIS_TENANT_HOST}
             header_up X-Forwarded-Host {$AXIS_TENANT_HOST}
             header_up X-Forwarded-Proto https
@@ -30,7 +30,7 @@ http://{$AXIS_TENANT_HOST}:8080 {
         respond 404
     }
     handle {
-        reverse_proxy 127.0.0.1:3000 {
+        reverse_proxy 127.0.0.1:{$AXIS_NEXT_PORT:3000} {
             header_up Host {$AXIS_TENANT_HOST}
             header_up X-Forwarded-Host {$AXIS_TENANT_HOST}
             header_up X-Forwarded-Proto https
@@ -38,6 +38,6 @@ http://{$AXIS_TENANT_HOST}:8080 {
     }
 }
 
-:8080 {
+:{$AXIS_GATEWAY_PORT:8080} {
     respond 404
 }

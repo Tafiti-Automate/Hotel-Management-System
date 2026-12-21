@@ -2,14 +2,14 @@
 // authority. The private Django worker deliberately requires the public
 // workspace hostname, so transmit that exact Host using node:http.
 import { request } from 'node:http'
-import type {TenantRoute} from './tenantRouting'
+import {validWorkerBackend,type TenantRoute} from './tenantRouting'
 
 export type WorkerIdentity={id?:string;tenant_id?:string;deployment_profile?:string}
 
 export function verifyWorkerSession(route:TenantRoute,host:string,token:string):Promise<{status:number;identity:WorkerIdentity|null}> {
  return new Promise((resolve,reject)=>{
   // Revalidate even though caller has already resolved a trusted route.
-  if(!/^http:\/\/axis-tenant-[a-z0-9][a-z0-9-]{0,47}:8000$/.test(route.backend)||!/^[a-z0-9.-]+$/.test(host)||!/^[a-zA-Z0-9]{32,128}$/.test(token)){
+  if(!validWorkerBackend(route)||!/^[a-z0-9.-]+$/.test(host)||!/^[a-zA-Z0-9]{32,128}$/.test(token)){
    reject(new Error('Invalid private worker request'));return
   }
   const req=request(route.backend+'/api/v1/auth/me/',{

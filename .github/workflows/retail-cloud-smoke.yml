@@ -45,3 +45,4 @@ jobs:
           export AXIS_CI_CLOUD_BACKEND="axis-retail-cloud-backend:$GITHUB_SHA"
           export AXIS_CI_CLOUD_FRONTEND="axis-retail-cloud-front:$GITHUB_SHA"
           python deploy/retail-cloud/smoke.py
+          AXIS_CI_REUSE_EXISTING=1 python deploy/retail-cloud/smoke.py

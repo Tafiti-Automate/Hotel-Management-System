@@ -31,3 +31,18 @@ python manage.py manager_workspace_link --hotel <existing-hotel-manager-username
 ```
 
 Every switch replaces the current token with one belonging to the approved destination account and maintains the original absolute session deadline. Previous credentials for both linked accounts are invalidated (including other devices). Grant revocation, account lifecycle changes, and a fresh password login invalidate switched sessions. The switch is audited with both account and branch IDs. The frontend reloads its authorized workspace to discard stale branch data and does not switch while an open form or guarded document is being edited. Existing sector, role, branch, outlet and financial permissions still govern APIs; the switch does not enable a transaction pilot or EFRIS. Reconcile and test against an isolated combined installation before using real transactions.
+
+## Reuse an existing demonstration installation on Northflank
+
+This option is only for an explicitly retired demonstration/test installation, not live client data or separate companies. The existing Northflank resources `hotel-backend` and `hotel-frontend` can be kept, including the public frontend's existing named HTTP port 3000. Back up the source database, record the current deployment, runtime variables and build settings securely for rollback, and use a **new empty logical PostgreSQL database with its own unique application role** inside the existing add-on only if it permits this and has verified managed TLS. Do not share a logical database or application credentials with the previous installation; never overwrite or drop it. If a dedicated database cannot be created or TLS verification fails, stop and review the infrastructure.
+
+Register the combined tenant against the existing public hostname. Pause access during the cutover and use the dedicated backend Dockerfile `deploy/retail-cloud/Dockerfile.backend` in service `hotel-backend`, internal HTTP port 8000 only. Set its verified cloud configuration to the new dedicated role/database, combined profile, I3 brand if required, and keep all transaction pilots disabled. Perform the normal private bootstrap, migration, cache and binding checks before enabling the normal worker command. Preserve recovery settings privately.
+
+Use `deploy/retail-cloud/Dockerfile.frontend` for `hotel-frontend`, repository-root context, and keep the existing port name and public HTTP port 3000. In addition to the usual frontend tenant ID, exact public hostname, business slug, combined profile and I3 branding, set:
+
+```text
+AXIS_REUSE_EXISTING_SERVICES=1
+AXIS_GATEWAY_PORT=3000
+```
+
+This opt-in is accepted only for a single combined tenant. The gateway binds the public port and uses a separate loopback-only Next.js port 3001; its only permitted private backend in this configuration is `http://hotel-backend:8000`. All default dedicated deployments keep their existing port 8080 and generated worker names. Remove stale public backend URLs/build overrides and check that the existing public hostname did not change. If it changes, stop; the registered host must match the immutable database binding. Run operator acceptance for the new installation before trading. Retain the old database as a rollback point and do not migrate test records unless needed.

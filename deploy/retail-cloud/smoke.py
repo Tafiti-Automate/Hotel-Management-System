@@ -12,7 +12,10 @@ import uuid
 HOST='retail-cloud.example.test'
 PORT=18444
 SLUG='cloud-test'
-WORKER='axis-tenant-'+SLUG
+REUSE_EXISTING=os.environ.get('AXIS_CI_REUSE_EXISTING')=='1'
+PROFILE='combined' if REUSE_EXISTING else 'retail_preview'
+WORKER='hotel-backend' if REUSE_EXISTING else 'axis-tenant-'+SLUG
+GATEWAY_PORT=3000 if REUSE_EXISTING else 8080
 DBHOST='retail-db'
 PROJECT='axis-retail-cloud-ci'
 
@@ -40,19 +43,23 @@ def spec(root,backend,frontend,tenant):
     password=secrets.token_hex(32)
     backend_env=dict(
         AXIS_TENANT_ID=tenant,AXIS_TENANT_HOST=HOST,DJANGO_ALLOWED_HOSTS=HOST,
-        AXIS_DEPLOYMENT_PROFILE='retail_preview',AXIS_RETAIL_ISOLATED_INSTALLATION='1',
+        AXIS_DEPLOYMENT_PROFILE=PROFILE,AXIS_RETAIL_ISOLATED_INSTALLATION='1',
         AXIS_CLOUD_DB_HOST=DBHOST,AXIS_DB_SSLROOTCERT='/cert/ca.crt',
         DATABASE_URL=f'postgresql://{dbname}:{password}@{DBHOST}:5432/{dbname}',
         DJANGO_SECRET_KEY=secrets.token_hex(48),AUDIT_LOG_HMAC_KEY=secrets.token_hex(48),
         AXIS_RETAIL_FISCAL_POLICY='internal_test',AXIS_RETAIL_CASH_PILOT='0',
     )
+    gateway_env=dict(AXIS_TENANT_ID=tenant,AXIS_TENANT_HOST=HOST,AXIS_BUSINESS_SLUG=SLUG,AXIS_DEPLOYMENT_PROFILE=PROFILE)
+    if REUSE_EXISTING:
+        gateway_env.update(AXIS_REUSE_EXISTING_SERVICES='1',AXIS_GATEWAY_PORT=str(GATEWAY_PORT),AXIS_PRODUCT_BRAND='i3')
+        backend_env.update(AXIS_COMBINED_BRANCH_SECTORS='{}',AXIS_PRODUCT_BRAND='i3')
     db_cmd='mkdir -p /tmp/axis-tls; cp /cert/server.crt /cert/server.key /tmp/axis-tls/; chown -R postgres:postgres /tmp/axis-tls; chmod 600 /tmp/axis-tls/server.key; exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/axis-tls/server.crt -c ssl_key_file=/tmp/axis-tls/server.key'
     return dict(name=PROJECT,services={
         DBHOST:dict(image='postgres:16-alpine',environment=dict(POSTGRES_USER=dbname,POSTGRES_DB=dbname,POSTGRES_PASSWORD=password),networks=['data'],volumes=[str(tls/'server.crt')+':/cert/server.crt:ro',str(tls/'server.key')+':/cert/server.key:ro','db_data:/var/lib/postgresql/data'],command=['sh','-ec',db_cmd],
             healthcheck=dict(test=['CMD-SHELL','pg_isready -U '+dbname+' -d '+dbname],interval='3s',timeout='4s',retries=40)),
         WORKER:dict(image=backend,pull_policy='never',environment=backend_env,networks=['data','application'],volumes=[str(tls/'ca.crt')+':/cert/ca.crt:ro'],
             healthcheck=dict(test=['CMD','python','-c',"import urllib.request; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8000/api/v1/ready/',headers={'Host':'"+HOST+"','X-Forwarded-Proto':'https'}),timeout=3).close()"],interval='5s',timeout='5s',retries=30)),
-        'gateway':dict(image=frontend,pull_policy='never',environment=dict(AXIS_TENANT_ID=tenant,AXIS_TENANT_HOST=HOST,AXIS_BUSINESS_SLUG=SLUG),networks=['application','edge'],ports=['127.0.0.1:'+str(PORT)+':8080']),
+        'gateway':dict(image=frontend,pull_policy='never',environment=gateway_env,networks=['application','edge'],ports=['127.0.0.1:'+str(PORT)+':'+str(GATEWAY_PORT)]),
     },networks={'data':{'internal':True},'application':{'internal':True},'edge':{}},volumes={'db_data':{}})
 
 def request(path,method='GET',body=None,token=None,host=HOST,origin=None,extra=None):
@@ -115,12 +122,14 @@ def main():
                 expect(demo,302,'training redirect '+training_path)
                 assert demo[2].get('location')=='/login'
             expect(request('/api/business-entry'),404,'private portal route')
+            if REUSE_EXISTING:
+                assert expect(request('/product-brand'),200,'combined existing service brand')['brand']=='i3'
             origin='https://'+HOST;path='/api/v1/auth/login/'
             payload={'username':'retail-admin','password':temp_password}
             assert expect(request(path,'POST',payload,origin=origin),409,'first login')['code']=='password_setup_required'
             expect(request(path,'POST',dict(payload,new_password=personal_password,confirmation=personal_password),origin=origin),200,'password setup')
             data=expect(request(path,'POST',{'username':'retail-admin','password':personal_password},origin=origin),200,'retail login')
-            token=data['token'];assert data['user']['tenant_id']==tenant and data['user']['deployment_profile']=='retail_preview'
+            token=data['token'];assert data['user']['tenant_id']==tenant and data['user']['deployment_profile']==PROFILE
             session=request('/api/session','POST',{'token':token,'remember':False},origin=origin)
             expect(session,200,'real frontend session')
             cookie=session[2].get('set-cookie','').lower()
@@ -136,8 +145,9 @@ def main():
             compose(['restart',WORKER,'gateway'])
             ready()
             assert expect(request('/api/v1/auth/me/',token=token),200,'persistent login identity')['tenant_id']==tenant
-            print('Hosted retail: PostgreSQL verified TLS, bootstrap, real login, session cookie, host isolation, module boundary and persistence verified.')
+            print('Hosted '+PROFILE+': PostgreSQL verified TLS, bootstrap, real login, session cookie, host isolation, module boundary and persistence verified.')
         finally:
             subprocess.run(prefix+['down','--volumes','--remove-orphans'],check=False,timeout=120)
 
 if __name__=='__main__':main()
+

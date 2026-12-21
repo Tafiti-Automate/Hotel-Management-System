@@ -26,3 +26,20 @@ test('I3 branding is an explicit route property, not a global default',()=>{
  assert.equal(JSON.parse(plain.AXIS_TENANT_ROUTES)[good.AXIS_TENANT_HOST].brand,undefined)
  assert.throws(()=>routeEnvironment({...good,AXIS_PRODUCT_BRAND:'arbitrary'}))
 })
+
+test('reuse mode safely supports the existing Northflank names and frontend port',()=>{
+ const env=routeEnvironment({...good,AXIS_DEPLOYMENT_PROFILE:'combined',AXIS_REUSE_EXISTING_SERVICES:'1',AXIS_GATEWAY_PORT:'3000',AXIS_PRODUCT_BRAND:'i3',AXIS_PRIVATE_WORKER:'untrusted'})
+ assert.equal(env.AXIS_PRIVATE_WORKER,'hotel-backend')
+ assert.equal(env.AXIS_GATEWAY_PORT,'3000')
+ assert.equal(env.AXIS_NEXT_PORT,'3001')
+ assert.equal(env.PORT,'3001')
+ assert.deepEqual(JSON.parse(env.AXIS_TENANT_ROUTES)[good.AXIS_TENANT_HOST],{
+  tenantId:good.AXIS_TENANT_ID,backend:'http://hotel-backend:8000',profile:'combined',reuseExistingServices:true,brand:'i3'
+ })
+ assert.throws(()=>routeEnvironment({...good,AXIS_REUSE_EXISTING_SERVICES:'1'}))
+ assert.throws(()=>routeEnvironment({...good,AXIS_GATEWAY_PORT:'3000'}))
+ for(const gatewayPort of ['80','65536','3000\n','3000:8080','127.0.0.1','0000'])
+  assert.throws(()=>routeEnvironment({...good,AXIS_DEPLOYMENT_PROFILE:'combined',AXIS_REUSE_EXISTING_SERVICES:'1',AXIS_GATEWAY_PORT:gatewayPort}))
+ assert.equal(routeEnvironment(good).AXIS_NEXT_PORT,'3000')
+ assert.equal(routeEnvironment(good).AXIS_GATEWAY_PORT,'8080')
+})
