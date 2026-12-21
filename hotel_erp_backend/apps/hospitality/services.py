@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from core.combined_workspace import require_branch_sector
 from apps.departments.models import Branch
 from apps.employees.models import Employee
 from apps.hospitality.models import Reservation, Room
@@ -20,12 +21,14 @@ def assigned_employee(user):
 
 def require_property(user, branch_id):
     employee = assigned_employee(user)
+    require_branch_sector(employee.branch_id, 'hospitality')
     if str(employee.branch_id) != str(branch_id):
         raise PermissionDenied("Record belongs to another property.")
     return employee
 
 
 def require_outlet(employee, outlet):
+    require_branch_sector(employee.branch_id, 'hospitality')
     if outlet.branch_id != employee.branch_id or not outlet.is_active:
         raise PermissionDenied("The POS outlet is unavailable for this property.")
     if not OutletAssignment.objects.filter(

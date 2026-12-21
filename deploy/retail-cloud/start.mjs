@@ -9,8 +9,10 @@ const slugPattern=/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/
 export function routeEnvironment(env) {
  const tenant=env.AXIS_TENANT_ID,host=env.AXIS_TENANT_HOST,slug=env.AXIS_BUSINESS_SLUG
  if(!tenant||!uuid.test(tenant)||/[\r\n]/.test(tenant)||!host||host.length>253||!dns.test(host)||/[\r\n]/.test(host)||!slug||!slugPattern.test(slug)||/[\r\n]/.test(slug))throw Error('Set a canonical tenant UUID, exact public hostname and safe business slug (1–32 characters).')
+ const profile=env.AXIS_DEPLOYMENT_PROFILE||'retail_preview'
+ if(!['retail_preview','combined'].includes(profile))throw Error('Cloud gateway requires retail_preview or combined profile.')
  const worker='axis-tenant-'+slug
- return {...env,AXIS_SHARED_FRONTEND:'1',AXIS_PRIVATE_WORKER:worker,AXIS_TENANT_ROUTES:JSON.stringify({[host]:{tenantId:tenant,backend:'http://'+worker+':8000',profile:'retail_preview'}}),PORT:'3000'}
+ return {...env,AXIS_SHARED_FRONTEND:'1',AXIS_PRIVATE_WORKER:worker,AXIS_TENANT_ROUTES:JSON.stringify({[host]:{tenantId:tenant,backend:'http://'+worker+':8000',profile}}),PORT:'3000'}
 }
 
 export function serve() {

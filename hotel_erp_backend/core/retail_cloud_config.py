@@ -9,7 +9,7 @@ def validate_cloud_database(env, tenant):
     """Only accept an explicitly named tenant database and matching unique role."""
     if not tenant or not re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',tenant):
         raise ValueError('A canonical tenant UUID is required.')
-    if env.get('AXIS_DEPLOYMENT_PROFILE') != 'retail_preview' or env.get('AXIS_RETAIL_ISOLATED_INSTALLATION') != '1':
+    if env.get('AXIS_DEPLOYMENT_PROFILE') not in ('retail_preview','combined') or env.get('AXIS_RETAIL_ISOLATED_INSTALLATION') != '1':
         raise ValueError('Dedicated retail installation required.')
     if env.get('AXIS_RETAIL_FICTIONAL_DEMO') == '1':
         raise ValueError('The operational cloud profile does not enable fictional demo mode.')

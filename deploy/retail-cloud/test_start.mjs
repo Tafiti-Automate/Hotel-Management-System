@@ -12,3 +12,9 @@ test('gateway generates exactly one private route from fixed business identity',
 test('gateway rejects noncanonical and injectable configuration',()=>{
  for(const patch of [{AXIS_TENANT_ID:'invalid'},{AXIS_TENANT_ID:good.AXIS_TENANT_ID+'\n'},{AXIS_TENANT_HOST:'https://retail.example.test'},{AXIS_TENANT_HOST:'market.test\n'},{AXIS_TENANT_HOST:'market.test:8080'},{AXIS_BUSINESS_SLUG:'foo/bar'},{AXIS_BUSINESS_SLUG:'market-'},{AXIS_BUSINESS_SLUG:'market\n'}])assert.throws(()=>routeEnvironment({...good,...patch}))
 })
+
+test('combined cloud gateway preserves the exact tenant profile',()=>{
+ const env=routeEnvironment({...good,AXIS_DEPLOYMENT_PROFILE:'combined'})
+ assert.equal(JSON.parse(env.AXIS_TENANT_ROUTES)['retail.example.test'].profile,'combined')
+ assert.throws(()=>routeEnvironment({...good,AXIS_DEPLOYMENT_PROFILE:'hospitality'}))
+})

@@ -36,3 +36,8 @@ class CloudConfigTests(unittest.TestCase):
     def test_no_configuration_fallback(self):
         with self.assertRaises(ValueError):validate_cloud_database({},TENANT)
         with self.assertRaises(ValueError):validate_cloud_database(self.env,'')
+
+    def test_combined_still_requires_same_dedicated_database(self):
+        self.assertEqual(validate_cloud_database(dict(self.env,AXIS_DEPLOYMENT_PROFILE='combined'),TENANT),(NAME,self.env['AXIS_DB_SSLROOTCERT']))
+        with self.assertRaises(ValueError):
+            validate_cloud_database(dict(self.env,AXIS_DEPLOYMENT_PROFILE='combined',DATABASE_URL='postgresql://hotel:secret@retail-db.internal/hotel'),TENANT)

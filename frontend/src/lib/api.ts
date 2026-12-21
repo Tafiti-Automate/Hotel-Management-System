@@ -74,7 +74,7 @@ import type {IndustryModule} from './industryModules'
 export interface AuthUser {
   tenant_id?: string
   industry_modules?: IndustryModule[]|null
-  deployment_profile?: 'hospitality' | 'retail_preview'
+  deployment_profile?: 'hospitality' | 'retail_preview' | 'combined'
   id: string
   user_id?: string
   employee_id?: string

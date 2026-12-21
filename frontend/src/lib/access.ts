@@ -1,8 +1,8 @@
-import {industryRouteAllowed,type IndustryModule} from './industryModules'
+import {industryRouteAllowed,isRetailWorkspace,type IndustryModule} from './industryModules'
 
 export interface AccessUser {
   industryModules?: IndustryModule[]|null
-  deploymentProfile?: 'hospitality' | 'retail_preview'
+  deploymentProfile?: 'hospitality' | 'retail_preview' | 'combined'
   role: string
   isSuperuser: boolean
   permissions: string[]
@@ -235,16 +235,16 @@ const retailPreviewRoles = new Set(['cashier','general manager','financial manag
 const hospitalityOnly = new Set(['bar-pos','front-desk-reservations','front-desk-rooms','pos-menu-management','recipes-production','recipes-detail','menu-engineering','pos-control','pos-reconciliation','pos-report-centre','hotel-night-audit','accommodation-billing','housekeeping-centre','maintenance-centre','laundry-centre','minibar-centre','events-centre','recreation-centre','lost-property-centre','membership-centre','delivery-centre'])
 
 export function canAccessRoute(user: AccessUser, route: string): boolean {
-  if(user.industryModules!=null&&!industryRouteAllowed(user,route))return false
+  if((user.industryModules!=null||user.deploymentProfile==='combined')&&!industryRouteAllowed(user,route))return false
   const role = roleKey(user)
-  if (route === 'retail-devices') return user.deploymentProfile === 'retail_preview' && (user.isSuperuser || retailPreviewRoles.has(role))
-  if (route === 'retail-performance') return user.deploymentProfile === 'retail_preview' && !user.isSuperuser && ['general manager','financial manager','cost controller'].includes(role)
-  if (route === 'retail-returns') return user.deploymentProfile === 'retail_preview' && !user.isSuperuser && ['cashier','general manager','cost controller'].includes(role)
-  if (route === 'retail-checkout') return user.deploymentProfile === 'retail_preview' && !user.isSuperuser && role === 'cashier'
-  if (route === 'retail-catalogue') return user.deploymentProfile === 'retail_preview' && !user.isSuperuser && ['cashier','cost controller','financial manager','general manager'].includes(role)
-  if (route === 'retail-checkout-preview') return user.deploymentProfile === 'retail_preview' && (user.isSuperuser || retailPreviewRoles.has(role))
-  if (user.deploymentProfile === 'retail_preview' && (hospitalityOnly.has(route) || route.startsWith('front-office-'))) return false
-  if (user.deploymentProfile === 'retail_preview' && role === 'cashier') return false
+  if (route === 'retail-devices') return isRetailWorkspace(user) && (user.isSuperuser || retailPreviewRoles.has(role))
+  if (route === 'retail-performance') return isRetailWorkspace(user) && !user.isSuperuser && ['general manager','financial manager','cost controller'].includes(role)
+  if (route === 'retail-returns') return isRetailWorkspace(user) && !user.isSuperuser && ['cashier','general manager','cost controller'].includes(role)
+  if (route === 'retail-checkout') return isRetailWorkspace(user) && !user.isSuperuser && role === 'cashier'
+  if (route === 'retail-catalogue') return isRetailWorkspace(user) && !user.isSuperuser && ['cashier','cost controller','financial manager','general manager'].includes(role)
+  if (route === 'retail-checkout-preview') return isRetailWorkspace(user) && (user.isSuperuser || retailPreviewRoles.has(role))
+  if (isRetailWorkspace(user) && (hospitalityOnly.has(route) || route.startsWith('front-office-'))) return false
+  if (isRetailWorkspace(user) && role === 'cashier') return false
   const departmentRoutes: Record<string,string> = {'engineering supervisor':'maintenance-centre','laundry supervisor':'laundry-centre','minibar supervisor':'minibar-centre','banquet & events supervisor':'events-centre','recreation supervisor':'recreation-centre'}
   if (departmentRoutes[role]) return !user.isSuperuser && route === departmentRoutes[role]
   if (route === 'security-centre') return Boolean(user.isSuperuser || role === 'system administrator')
@@ -345,10 +345,10 @@ export function operationsLandingFor(user: AccessUser): { route: string; crumb: 
     cashier: { route: 'bar-pos', crumb: 'Cashier POS register' },
     'bar supervisor': { route: 'bar-pos', crumb: 'Bar supervisor' },
   }
-  if (user.deploymentProfile === 'retail_preview' && role === 'cashier') {
+  if (isRetailWorkspace(user) && role === 'cashier') {
     for(const [route,crumb] of [['retail-checkout','Retail checkout'],['retail-catalogue','Retail catalogue'],['retail-devices','POS diagnostics']])if(canAccessRoute(user,route))return {route,crumb}
   }
-  if (user.deploymentProfile === 'retail_preview' && ['general manager','financial manager','cost controller'].includes(role) && canAccessRoute(user,'retail-performance')) return {route:'retail-performance',crumb:'Sales dashboard'}
+  if (isRetailWorkspace(user) && ['general manager','financial manager','cost controller'].includes(role) && canAccessRoute(user,'retail-performance')) return {route:'retail-performance',crumb:'Sales dashboard'}
   const preferred = roleLanding[role]
   if (preferred && canAccessRoute(user, preferred.route)) return preferred
   const candidates = [

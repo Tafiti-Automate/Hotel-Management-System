@@ -13,6 +13,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from apps.departments.models import Branch
 from apps.hospitality.services import assigned_employee
+from core.combined_workspace import require_branch_sector, effective_modules
 from apps.materials_control.models import OutletAssignment
 from apps.audit_logs.services import record_audit
 from .models import Item, UnitOfMeasure, StoreLocation, InventoryBalance, InventoryBatch, RetailOffer, RetailBarcode, RetailPrice
@@ -22,11 +23,14 @@ MANAGERS=('Cost Controller','Financial Manager','General Manager')
 
 
 def context(request,write=False):
-    if getattr(settings,'AXIS_DEPLOYMENT_PROFILE','hospitality')!='retail_preview':
+    if getattr(settings,'AXIS_DEPLOYMENT_PROFILE','hospitality') not in ('retail_preview','combined'):
         raise NotFound('Retail catalogue is not enabled.')
     user=request.user
     if user.is_superuser:raise PermissionDenied('Use an assigned operating account.')
     employee=assigned_employee(user)
+    require_branch_sector(employee.branch_id, 'retail')
+    if getattr(settings,'AXIS_DEPLOYMENT_PROFILE','')=='combined' and 'retail_catalogue' not in effective_modules(user):
+        raise NotFound('Retail catalogue is not enabled for your operating branch.')
     manager=user.groups.filter(name__in=MANAGERS).exists()
     editor=user.groups.filter(name='Cost Controller').exists()
     if write and not editor:raise PermissionDenied('Cost Controller required for retail price configuration.')

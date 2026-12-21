@@ -216,7 +216,7 @@ function ScopedFinancialReports() {
   const rows = data[section] || []
   const tableWindow=registerPage(rows,tablePage,50)
   const activeGroup=reportGroups.find(([,keys])=>(keys as readonly string[]).includes(section))?.[0]
-  const industryReportAllowed=(key:string)=>app.user.industryModules==null||!hotelFinanceSections.has(key)||hasIndustryModule(app.user,'hospitality')
+  const industryReportAllowed=(key:string)=>(app.user.industryModules==null&&app.user.deploymentProfile!=='combined')||!hotelFinanceSections.has(key)||hasIndustryModule(app.user,'hospitality')
   const availableReports=(keys:readonly string[])=>sections.filter(([key])=>industryReportAllowed(key)&&keys.includes(key)&&(!['customer_receivables','customer_credit_receipts','supplier_balances','bank_statements','asset_disposals','payroll_accruals','department_performance','period_close','event_finance'].includes(key)||['financial manager','general manager'].includes(role)))
   const periods=['mtd_actual','mtd_budget','mtd_ly_actual','ytd_actual','ytd_budget','ytd_ly_actual']
   const pair=(key:string)=>[key,key+'_pct']

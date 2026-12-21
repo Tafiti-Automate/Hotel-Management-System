@@ -35,7 +35,7 @@ export type Screen = 'login' | 'launchpad' | 'app'
 export type Tab = 'overview' | 'procurement' | 'inventory'
 export type ActiveModule = 'operations' | 'hr'
 
-export interface User { tenantId?: string; industryModules?: AuthUser['industry_modules']; deploymentProfile?: 'hospitality' | 'retail_preview'; name: string; role: string; designation: string; photoUrl: string; id: string; employeeId: string; employeeCode: string; branchId: string; branchName: string; departmentId: string; departmentName: string; isStaff: boolean; isSuperuser: boolean; permissions: string[] }
+export interface User { tenantId?: string; industryModules?: AuthUser['industry_modules']; deploymentProfile?: 'hospitality' | 'retail_preview' | 'combined'; name: string; role: string; designation: string; photoUrl: string; id: string; employeeId: string; employeeCode: string; branchId: string; branchName: string; departmentId: string; departmentName: string; isStaff: boolean; isSuperuser: boolean; permissions: string[] }
 
 export type FormPreset = 'majorGroup' | 'itemGroup' | 'item'
 interface FormTarget { entity: EntityKey; id: string | null; preset?: FormPreset; initialValues?: Row }
@@ -143,7 +143,7 @@ const APPEARANCE_KEY = 'hms_appearance'
 
 function toUser(user: AuthUser | null): User {
   return user
-    ? { tenantId: user.tenant_id || '', industryModules: user.industry_modules, deploymentProfile: user.deployment_profile === 'retail_preview' ? 'retail_preview' : 'hospitality', name: user.name, role: user.role, designation: user.designation || '', photoUrl: user.photo_url || '', id: user.user_id || user.id, employeeId: user.employee_id || '', employeeCode: user.employee_code || '', branchId: user.branch_id || '', branchName: user.branch_name || '', departmentId: user.department_id || '', departmentName: user.department_name || '', isStaff: Boolean(user.is_staff), isSuperuser: Boolean(user.is_superuser), permissions: user.permissions || [] }
+    ? { tenantId: user.tenant_id || '', industryModules: user.industry_modules, deploymentProfile: user.deployment_profile === 'combined' ? 'combined' : user.deployment_profile === 'retail_preview' ? 'retail_preview' : 'hospitality', name: user.name, role: user.role, designation: user.designation || '', photoUrl: user.photo_url || '', id: user.user_id || user.id, employeeId: user.employee_id || '', employeeCode: user.employee_code || '', branchId: user.branch_id || '', branchName: user.branch_name || '', departmentId: user.department_id || '', departmentName: user.department_name || '', isStaff: Boolean(user.is_staff), isSuperuser: Boolean(user.is_superuser), permissions: user.permissions || [] }
     : GUEST
 }
 

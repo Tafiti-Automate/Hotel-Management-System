@@ -22,6 +22,7 @@ from rest_framework.views import APIView
 from rest_framework import mixins
 from rest_framework.decorators import action
 from apps.accounts.provisioning import provisioning_options
+from core.combined_workspace import effective_modules
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.viewsets import GenericViewSet, ModelViewSet, ReadOnlyModelViewSet
 
@@ -73,7 +74,7 @@ def _user_payload(user, request=None) -> dict:
         "permissions": sorted(user.get_all_permissions()),
         "deployment_profile": getattr(settings, "AXIS_DEPLOYMENT_PROFILE", "hospitality"),
         "tenant_id": getattr(settings, "AXIS_TENANT_ID", ""),
-        "industry_modules": getattr(settings, "AXIS_INDUSTRY_MODULES", None),
+        "industry_modules": effective_modules(user),
     }
 
 

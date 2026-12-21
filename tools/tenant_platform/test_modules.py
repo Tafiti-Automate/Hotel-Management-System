@@ -27,3 +27,16 @@ class ModuleTests(unittest.TestCase):
     def test_active_workspace_cannot_change_initial_preset(self):
         change_state(self.db,'retail','active','operator','Synthetic readiness evidence confirmed')
         with self.assertRaises(ValueError):configure_modules(self.db,'retail','shared_only','operator',self.row()['updated_at'])
+
+    def test_combined_registry_starts_with_safe_unclassified_branches(self):
+        register(self.db,'combined','Combined Business','combined.example.test','combined','combined-db','operator')
+        row=self.db.execute("SELECT * FROM tenant WHERE slug='combined'").fetchone()
+        self.assertEqual(selected_preset(row),'combined_full')
+        env=tenant_env(row)
+        self.assertEqual(env['AXIS_DEPLOYMENT_PROFILE'],'combined')
+        self.assertEqual(env['AXIS_RETAIL_ISOLATED_INSTALLATION'],'1')
+        self.assertEqual(env['AXIS_COMBINED_BRANCH_SECTORS'],'{}')
+        self.assertEqual(env['AXIS_RETAIL_CASH_PILOT'],'0')
+        dest=prepare(self.db,row,self.root,'axis-backend:'+'a'*40,'operator')
+        import json
+        self.assertEqual(json.loads((dest/'compose.json').read_text())['services']['backend']['environment']['AXIS_DEPLOYMENT_PROFILE'],'combined')

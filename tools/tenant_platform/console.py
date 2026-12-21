@@ -23,7 +23,7 @@ IDLE=900
 ABSOLUTE=28800
 MAX_BODY=16384
 STATES=('pending','active','suspended')
-INDUSTRIES={'hotel':'Hotel','supermarket':'Supermarket','retail_shop':'Retail shop'}
+INDUSTRIES={'hotel':'Hotel','supermarket':'Supermarket','retail_shop':'Retail shop','combined':'Hotel + supermarket'}
 
 def esc(value):return html.escape(str(value),quote=True)
 
@@ -145,7 +145,7 @@ class Console:
         return page('Businesses',body,True,csrf)
 
     def new(self,csrf):
-        body='<h1>Register new business</h1><p>Choose the business industry and initial modules. Each independent business needs its own database and backend worker. Registration creates a pending record only.</p><section><form class="stack" method="post" action="/register">'+hidden('csrf',csrf)+field('Registered business name','name',extra='required maxlength="150"')+field('Workspace slug','slug',extra='required pattern="[a-z0-9][a-z0-9-]{0,47}" maxlength="48"')+'<label>Industry'+select('industry',list(INDUSTRIES.items()))+'</label><label>Initial modules'+select('preset',[('', 'Full suite for selected industry'),('hotel_full','Hotel · full hospitality suite'),('retail_full','Retail · full suite'),('retail_checkout','Retail · checkout and returns'),('retail_catalogue','Retail · catalogue and devices'),('shared_only','Shared ERP only')])+'</label><p class="muted">Choose the default for full industry functionality, or a compatible reduced configuration.</p>'+field('Exact public hostname','host',extra='required maxlength="253"')+field('Unique infrastructure database reference','database_ref',extra='required maxlength="160"')+'<p class="muted">Enter an opaque reference, not a connection URL, password or database secret.</p><button>Register pending workspace</button></form></section>'
+        body='<h1>Register new business</h1><p>Choose the business industry and initial modules. Each independent business needs its own database and backend worker. Registration creates a pending record only.</p><section><form class="stack" method="post" action="/register">'+hidden('csrf',csrf)+field('Registered business name','name',extra='required maxlength="150"')+field('Workspace slug','slug',extra='required pattern="[a-z0-9][a-z0-9-]{0,47}" maxlength="48"')+'<label>Industry'+select('industry',list(INDUSTRIES.items()))+'</label><label>Initial modules'+select('preset',[('', 'Full suite for selected industry'),('hotel_full','Hotel · full hospitality suite'),('combined_full','Combined · hotel and supermarket'),('retail_full','Retail · full suite'),('retail_checkout','Retail · checkout and returns'),('retail_catalogue','Retail · catalogue and devices'),('shared_only','Shared ERP only')])+'</label><p class="muted">Choose the default for full industry functionality, or a compatible reduced configuration.</p>'+field('Exact public hostname','host',extra='required maxlength="253"')+field('Unique infrastructure database reference','database_ref',extra='required maxlength="160"')+'<p class="muted">Enter an opaque reference, not a connection URL, password or database secret.</p><button>Register pending workspace</button></form></section>'
         return page('Register business',body,True,csrf)
 
     def detail(self,db,row,csrf):

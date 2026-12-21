@@ -21,3 +21,16 @@ test('tenant identity and module change invalidate cached authority',()=>{
  assert.equal(sameAuthority(a,{...a,tenantId:'tenant-b'}),false)
  assert.equal(sameAuthority(a,{...a,industryModules:['core']}),false)
 })
+
+test('combined installation opens the correct authenticated operating workspace',()=>{
+ const cashier={...base,deploymentProfile:'combined',industryModules:['core','retail_catalogue','retail_checkout','retail_returns','retail_analytics','retail_devices']}
+ assert.equal(canAccessRoute(cashier,'retail-checkout'),true)
+ assert.equal(operationsLandingFor(cashier).route,'retail-checkout')
+ assert.equal(canAccessRoute(cashier,'bar-pos'),false)
+ const hotel={...cashier,role:'Receptionist',permissions:['hospitality.view_reservation'],industryModules:['core','hospitality']}
+ assert.equal(canAccessRoute(hotel,'front-desk-reservations'),true)
+ assert.equal(canAccessRoute(hotel,'retail-checkout'),false)
+ assert.equal(canAccessRoute({...cashier,industryModules:undefined},'retail-checkout'),false)
+ assert.equal(canAccessRoute({...hotel,industryModules:['core']},'front-desk-reservations'),false)
+ assert.equal(sameAuthority(cashier,{...cashier,industryModules:hotel.industryModules}),false)
+})

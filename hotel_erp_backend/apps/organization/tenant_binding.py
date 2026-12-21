@@ -9,7 +9,7 @@ def expected():
     tenant=getattr(settings,'AXIS_TENANT_ID','')
     host=getattr(settings,'AXIS_TENANT_HOST','')
     profile=getattr(settings,'AXIS_DEPLOYMENT_PROFILE','')
-    if not tenant or not host or profile not in ('hospitality','retail_preview'):
+    if not tenant or not host or profile not in ('hospitality','retail_preview','combined'):
         raise CommandError('Explicit tenant worker identity is required.')
     if connection.vendor!='postgresql' or connection.settings_dict['NAME']!='axis_'+tenant.replace('-',''):
         raise CommandError('Provisioning requires the dedicated tenant PostgreSQL database name.')

@@ -7,6 +7,7 @@ from django.core.cache.backends.dummy import DummyCache
 from django.utils import timezone
 from rest_framework.authentication import TokenAuthentication, SessionAuthentication
 from apps.accounts.lifecycle import employment_allows_access
+from core.combined_workspace import require_user_module
 from rest_framework.exceptions import AuthenticationFailed
 
 
@@ -18,6 +19,12 @@ class ExpiringTokenAuthentication(TokenAuthentication):
     after a configurable period without authenticated API activity when a
     shared cache is configured.
     """
+
+    def authenticate(self, request):
+        result = super().authenticate(request)
+        if result:
+            require_user_module(result[0], request.path_info)
+        return result
 
     def _activity_key(self, token_key: str) -> str:
         digest = hashlib.sha256(token_key.encode("utf-8")).hexdigest()
@@ -70,4 +77,6 @@ class EmploymentSessionAuthentication(SessionAuthentication):
         result=super().authenticate(request)
         if result and (result[0].must_change_password or not employment_allows_access(result[0])):
             raise AuthenticationFailed("Access is inactive or password setup is required.")
+        if result:
+            require_user_module(result[0], request.path_info)
         return result

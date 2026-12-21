@@ -18,14 +18,15 @@ from uuid import uuid4
 SLUG=re.compile(r'[a-z0-9][a-z0-9-]{0,47}\Z')
 HOST=re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+\Z')
 DB=re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_.:-]{2,159}\Z')
-PROFILES={'hotel':'hospitality','supermarket':'retail_preview','retail_shop':'retail_preview'}
+PROFILES={'hotel':'hospitality','supermarket':'retail_preview','retail_shop':'retail_preview','combined':'combined'}
 
 PRESET_OPTIONS={
+    'combined':{'combined_full':'Hotel and supermarket suite','shared_only':'Shared ERP only'},
     'hotel':{'hotel_full':'Full hospitality suite','shared_only':'Shared ERP only'},
     'supermarket':{'retail_full':'Full retail suite','retail_checkout':'Retail checkout and returns','retail_catalogue':'Retail catalogue and devices','shared_only':'Shared ERP only'},
     'retail_shop':{'retail_full':'Full retail suite','retail_checkout':'Retail checkout and returns','retail_catalogue':'Retail catalogue and devices','shared_only':'Shared ERP only'},
 }
-DEFAULT_PRESET={'hotel':'hotel_full','supermarket':'retail_full','retail_shop':'retail_full'}
+DEFAULT_PRESET={'hotel':'hotel_full','supermarket':'retail_full','retail_shop':'retail_full','combined':'combined_full'}
 
 def selected_preset(row):
     value=row['module_preset'] if 'module_preset' in row.keys() else ''
@@ -118,13 +119,14 @@ def worker(row):return 'axis-tenant-'+row['slug']+':8000'
 def tenant_env(row):
     profile=PROFILES[row['industry']]
     result={'AXIS_TENANT_ID':row['id'],'AXIS_TENANT_HOST':row['host'],'AXIS_DEPLOYMENT_PROFILE':profile,
-            'AXIS_RETAIL_ISOLATED_INSTALLATION':'1' if profile=='retail_preview' else '0',
+            'AXIS_RETAIL_ISOLATED_INSTALLATION':'1' if profile in ('retail_preview','combined') else '0',
             'AXIS_RETAIL_CASH_PILOT':'0','AXIS_RETAIL_FEFO_PILOT':'0','AXIS_RETAIL_REFUND_PILOT':'0','AXIS_RETAIL_STOCK_RECOVERY':'0',
             'AXIS_RETAIL_FISCAL_POLICY':'internal_test','DJANGO_ALLOWED_HOSTS':row['host'],
             'DJANGO_CSRF_TRUSTED_ORIGINS':'https://'+row['host'],'CORS_ALLOWED_ORIGINS':'https://'+row['host'],
             'PASSWORD_RESET_FRONTEND_URL':'https://'+row['host']+'/login'}
     # Old default bundles retain their exact configuration. Explicit selections
     # are immutable once provisioning begins.
+    if profile=='combined':result['AXIS_COMBINED_BRANCH_SECTORS']='{}'
     if selected_preset(row)!=DEFAULT_PRESET[row['industry']]:result['AXIS_MODULE_PRESET']=selected_preset(row)
     return result
 

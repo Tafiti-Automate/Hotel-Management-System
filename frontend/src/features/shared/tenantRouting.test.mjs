@@ -16,3 +16,12 @@ test('identity returned by another tenant or industry cannot register a server c
  assert.equal(matchesTenant({id:'1',tenant_id:b.tenantId,deployment_profile:'retail_preview'},a),false)
  assert.equal(matchesTenant({id:'1',tenant_id:a.tenantId,deployment_profile:'retail_preview'},a),false)
 })
+
+test('combined host identity cannot be confused with either single-industry profile',()=>{
+ const combined={...a,profile:'combined'}
+ const route=tenantRoute(JSON.stringify({'a.example.test':combined}),'a.example.test','https://a.example.test')
+ assert.deepEqual(route,combined)
+ assert.equal(matchesTenant({id:'1',tenant_id:a.tenantId,deployment_profile:'combined'},route),true)
+ assert.equal(matchesTenant({id:'1',tenant_id:a.tenantId,deployment_profile:'hospitality'},route),false)
+ assert.equal(matchesTenant({id:'1',tenant_id:a.tenantId,deployment_profile:'retail_preview'},route),false)
+})
