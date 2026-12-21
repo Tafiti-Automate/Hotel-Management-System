@@ -1,6 +1,6 @@
 # I3 Solutions white-label edition
 
-Tafiti AXIS is the default product. **I3 Solutions — Business Management System** is an approved alternative identity: navy `#102C44`, cyan `#70C4E7`, the I3 wordmark with a landmark icon, and the slogan **Integrity • Insights • Impact**. This is a presentation setting, not a business entitlement, ownership transfer, or tenant migration.
+Tafiti AXIS is the default product. **I3 Solutions — Business Management System** is an approved alternative identity using the existing Tafiti AXIS workspace palettes, the I3 wordmark with a landmark icon, and the slogan **Integrity • Insights • Impact**. This is a presentation setting, not a business entitlement, ownership transfer, or tenant migration.
 
 ## New tenant in the provider registry
 
@@ -18,7 +18,7 @@ A no-store same-origin endpoint supplies the presentation identity at runtime be
 
 ## What is branded
 
-Login and recovery screens, browser title (set from the runtime brand endpoint), loading state, launchpad, sidebar and application footer, desktop notifications, security centre, training screens, thermal internal receipt/diagnostic headers, payroll print views, stock issue/return notes, supplier-payment print view and password-reset email subject/body. I3 has a dark-blue/cyan application shell. Django admin labels also use the configured identity where that administrative interface is permitted.
+Login and recovery screens, browser title (set from the runtime brand endpoint), loading state, launchpad, sidebar and application footer, desktop notifications, security centre, training screens, thermal internal receipt/diagnostic headers, payroll print views, stock issue/return notes, supplier-payment print view and password-reset email subject/body. I3 changes the product identity only; it inherits the existing login, hospitality and retail workspace colors without a brand-specific palette. The original industry-specific appearance and light/dark preferences remain unchanged. Django admin labels also use the configured identity where that administrative interface is permitted.
 
 Business/legal identity remains in existing organization records, client logos, fiscal identifiers and company-specific documents; those are intentionally NOT renamed to I3. Receipt fiscal notices, stock quantities, user permissions, transaction data and ledger behavior are unchanged. No payment integration or live client deployment is performed by this code change.
 

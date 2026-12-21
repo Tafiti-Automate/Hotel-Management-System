@@ -54,3 +54,14 @@ test('runtime endpoint serves only the approved brand and disallows cached cross
   assert.deepEqual(await hotel.json(),{brand:'tafiti'})
  }finally{for(const [key,value] of Object.entries(previous)){if(value===undefined)delete process.env[key];else process.env[key]=value}}
 })
+
+test('I3 is a text identity, not an independent color theme',()=>{
+ assert.equal('primary' in productBrand('i3'),false)
+ assert.equal('accent' in productBrand('i3'),false)
+ assert.match(src('../../App.tsx'),/retailTheme = app\.screen !== 'login' && retailWorkspaceTheme\(app\.user, app\.route\)/)
+ assert.doesNotMatch(src('../../App.tsx'),/retailWorkspaceTheme\(app\.user, app\.route\)\s*\|\|/)
+ assert.doesNotMatch(src('../../i3-brand.css'),/(?:\bcolor\s*:|\bbackground(?:-color)?\s*:|--hotel-[\w-]+\s*:|#[a-f0-9]{3,8}\b)/i)
+ assert.match(src('../../screens/Login.tsx'),/stopColor="#36514B"/)
+ assert.match(src('../../screens/Login.tsx'),/stroke="#D4A62A"/)
+ assert.doesNotMatch(src('../../screens/Login.tsx'),/brand\.accent|#102C44|#25516E|#B9D9EB/i)
+})

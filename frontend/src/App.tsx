@@ -42,7 +42,7 @@ export default function App() {
   // chrome keeps the selected high-contrast corporate appearance.
   const vars = { ...brandThemeVars(brand, app.mode), ...themeVars({ mode: app.mode, accentName: app.accentName, density: app.density }) }
 
-  const retailTheme = app.screen !== 'login' && (retailWorkspaceTheme(app.user, app.route)||product.id==='i3')
+  const retailTheme = app.screen !== 'login' && retailWorkspaceTheme(app.user, app.route)
   const rootStyle: CSSProperties = {
     ...(vars as CSSProperties),
     minHeight: '100vh',

@@ -2,7 +2,9 @@
 import {chromium} from 'playwright'
 import assert from 'node:assert/strict'
 import {mkdir} from 'node:fs/promises'
-const base='http://127.0.0.1:3100',out='visual-artifacts'
+const base='http://127.0.0.1:3100',original='http://127.0.0.1:3000',out='visual-artifacts'
+async function loginColors(page){return page.evaluate(()=>Object.fromEntries(['.hotel-auth-page','.hotel-auth-stage','.hotel-auth-card','.hotel-auth-submit'].map(selector=>{const style=getComputedStyle(document.querySelector(selector));return [selector,[style.color,style.backgroundColor,style.backgroundImage,style.borderColor]]})))}
+async function workspaceColors(page){return page.evaluate(()=>{const root=getComputedStyle(document.querySelector('.application-root')),sidebar=getComputedStyle(document.querySelector('.neo-sidebar'));return [root.getPropertyValue('--hotel-nav').trim(),root.getPropertyValue('--hotel-gold').trim(),sidebar.backgroundColor,sidebar.color]})}
 await mkdir(out,{recursive:true})
 const browser=await chromium.launch({headless:true})
 try {
@@ -11,9 +13,13 @@ try {
   try {
    const page=await context.newPage()
    await page.route('**/api/**',route=>route.fulfill({status:200,contentType:'application/json',body:'{"enabled":false}'}))
+   await page.goto(original+'/login')
+   await page.locator('.hotel-auth-page').waitFor()
+   const originalLoginColors=await loginColors(page)
    await page.goto(base+'/login')
    await page.locator('.hotel-auth-brand').getByText('I3 SOLUTIONS',{exact:true}).waitFor()
    assert.equal(await page.title(),'I3 Solutions')
+   assert.deepEqual(await loginColors(page),originalLoginColors,'I3 login inherits the existing system palette')
    assert.equal(await page.locator('html').getAttribute('data-product-brand'),'i3')
    assert.ok((await page.locator('.hotel-auth-brand').textContent()).includes('Business Management System'))
    assert.ok((await page.locator('.hotel-auth-credit').innerText()).includes('Integrity • Insights • Impact'))
@@ -50,10 +56,35 @@ try {
   await page.locator('.neo-sidebar .neo-brand-copy strong').waitFor()
   assert.equal(await page.locator('.neo-sidebar .neo-brand-copy strong').textContent(),'I3 SOLUTIONS')
   await page.locator('.neo-workspace[data-route="retail-checkout"]').waitFor()
-  assert.equal(await page.locator('.neo-sidebar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(20, 40, 63)')
+  assert.equal(await page.locator('.neo-sidebar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(20, 40, 63)','Original retail palette remains unchanged')
   assert.equal(await page.locator('.neo-nav-item[data-route="bar-pos"]').count(),0)
   assert.equal(await page.getByText('Powered by Tafiti Automate',{exact:true}).count(),0)
   await page.screenshot({path:out+'/i3-retail-workspace.png',fullPage:true,animations:'disabled'})
  }finally{await context.close()}
- console.log('I3 brand desktop/mobile login, training and authenticated workspace verified.')
+ const hotelIdentity={...identity,id:'i3-hotel-qa',role:'Cost Controller',branch_name:'QA Hotel',deployment_profile:'hospitality',industry_modules:['core','hospitality'],permissions:['inventory.view_supplieritemprice','inventory.view_item','inventory.view_category']}
+ const hotelContext=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce'})
+ try{
+  await hotelContext.addInitScript(identity=>{
+   localStorage.setItem('hms_user',JSON.stringify(identity))
+   localStorage.setItem('hms_token','q'.repeat(40))
+   localStorage.setItem('hms_last_activity',String(Date.now()))
+   localStorage.setItem('hms_appearance',JSON.stringify({mode:'light',accentName:'Emerald',density:'Airy'}))
+  },hotelIdentity)
+  const page=await hotelContext.newPage()
+  await page.route('**/api/**',async route=>{
+   const path=new URL(route.request().url()).pathname.replace(/\/$/,'')
+   const result=path.endsWith('/auth/me')?hotelIdentity:path.endsWith('/api/session')?{authenticated:true}:path.endsWith('/branches')?[{id:'qa-property',name:'QA Hotel'}]:[]
+   await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(result)})
+  })
+  await page.goto(original)
+  await page.locator('.neo-app-shell[data-ui-design="hospitality-evergreen"]').waitFor()
+  const originalColors=await workspaceColors(page)
+  await page.goto(base)
+  await page.locator('.neo-app-shell[data-ui-design="hospitality-evergreen"]').waitFor()
+  assert.equal(await page.locator('.neo-sidebar .neo-brand-copy strong').textContent(),'I3 SOLUTIONS')
+  assert.equal(await page.locator('.application-root.axis-retail-shell').count(),0,'I3 must not force the retail theme onto a hotel')
+  assert.deepEqual(await workspaceColors(page),originalColors,'I3 hotel inherits the existing system palette')
+  await page.screenshot({path:out+'/i3-hotel-workspace.png',fullPage:true,animations:'disabled'})
+ }finally{await hotelContext.close()}
+ console.log('I3 brand desktop/mobile login and original hospitality/retail palettes verified.')
 }finally{await browser.close()}

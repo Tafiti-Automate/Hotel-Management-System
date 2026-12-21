@@ -279,7 +279,7 @@ export default function Sidebar() {
 
     <aside className={`neo-sidebar ${collapsed ? 'is-collapsed' : ''} ${mobileOpen ? 'is-mobile-open' : ''}`}>
       <div className="neo-sidebar-brand">
-        <span className="neo-brand-mark"><Icon name={brand.id==='i3'?'account_balance':'business_center'} size={21} color={brand.id==='i3'?brand.accent:retailTheme ? '#B9D8FF' : '#D8B46C'} /></span>
+        <span className="neo-brand-mark"><Icon name={brand.id==='i3'?'account_balance':'business_center'} size={21} color={retailTheme ? '#B9D8FF' : '#D8B46C'} /></span>
         {!collapsed && <span className="neo-brand-copy"><strong>{brand.wordmark}</strong><small>{brand.id==='i3'?brand.description:retailTheme ? 'Retail management' : 'Business Management'}</small></span>}
         <button className="neo-icon-button neo-sidebar-collapse" onClick={() => setCollapsed((value) => !value)} aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'} title={collapsed ? 'Expand navigation' : 'Collapse navigation'}>
           <Icon name={collapsed ? 'right_panel_open' : 'left_panel_close'} size={18} />
