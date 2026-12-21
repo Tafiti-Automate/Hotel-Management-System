@@ -38,6 +38,7 @@ jobs:
             if curl -fsS http://127.0.0.1:3000/ >/dev/null; then break; fi
             sleep 1
           done
+          curl -fsS http://127.0.0.1:3000/ >/dev/null || { cat /tmp/hotel-next.log; exit 1; }
           node scripts/visual-smoke.mjs
           node scripts/public-retail-demo-smoke.mjs
           node scripts/retail-visual-smoke.mjs
@@ -48,7 +49,13 @@ jobs:
             if curl -fsS http://127.0.0.1:3100/login >/dev/null; then break; fi
             sleep 1
           done
+          curl -fsS http://127.0.0.1:3100/login >/dev/null || { cat /tmp/i3-next.log; exit 1; }
+          curl -fsS http://127.0.0.1:3100/product-brand | grep -q '"brand":"i3"' || { cat /tmp/i3-next.log; exit 1; }
           node scripts/i3-brand-smoke.mjs
+      - name: Print application logs on failure
+        if: failure()
+        run: |
+          cat /tmp/hotel-next.log /tmp/i3-next.log 2>/dev/null || true
       - name: Upload screenshots and UX evidence
         if: always()
         uses: actions/upload-artifact@v4

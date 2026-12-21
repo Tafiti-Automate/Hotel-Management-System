@@ -14,11 +14,11 @@ The equivalent initial CLI registration option is `--brand i3`. Do not edit an a
 
 For a single-business deployment using the dedicated retail-cloud gateway, configure `AXIS_PRODUCT_BRAND=i3` on both the private worker and the frontend gateway. The gateway adds the brand only to its verified host route. For a standalone non-shared frontend, configure the same runtime environment variable on the frontend and backend, restart them, and use a separate host. Leave it unset on an existing default installation. Do not use a build-time public variable or a query parameter to select a client's brand.
 
-The shared frontend selects brand solely from the exact, operator-managed hostname registry; arbitrary hostnames, invalid routes and missing configuration default to the original identity. Brand selection does not grant access or modify company/branch data.
+A no-store same-origin endpoint supplies the presentation identity at runtime before the application is shown. The initial static HTML metadata remains neutral; the browser title updates when the approved identity is loaded. The shared frontend selects brand solely from the exact, operator-managed hostname registry; arbitrary hostnames, invalid routes and missing configuration default to the original identity. Brand selection does not grant access or modify company/branch data.
 
 ## What is branded
 
-Login and recovery screens, browser title/metadata, loading state, launchpad, sidebar and application footer, desktop notifications, security centre, training screens, thermal internal receipt/diagnostic headers, payroll print views, stock issue/return notes, supplier-payment print view and password-reset email subject/body. I3 has a dark-blue/cyan application shell. Django admin labels also use the configured identity where that administrative interface is permitted.
+Login and recovery screens, browser title (set from the runtime brand endpoint), loading state, launchpad, sidebar and application footer, desktop notifications, security centre, training screens, thermal internal receipt/diagnostic headers, payroll print views, stock issue/return notes, supplier-payment print view and password-reset email subject/body. I3 has a dark-blue/cyan application shell. Django admin labels also use the configured identity where that administrative interface is permitted.
 
 Business/legal identity remains in existing organization records, client logos, fiscal identifiers and company-specific documents; those are intentionally NOT renamed to I3. Receipt fiscal notices, stock quantities, user permissions, transaction data and ledger behavior are unchanged. No payment integration or live client deployment is performed by this code change.
 

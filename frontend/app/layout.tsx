@@ -1,5 +1,4 @@
 import type { Metadata } from 'next'
-import { requestProductBrand } from '../src/lib/serverProductBrand'
 import { ProductBrandProvider } from '../src/state/ProductBrandContext'
 import type { ReactNode } from 'react'
 import '@fontsource/inter/400.css'
@@ -65,14 +64,15 @@ import '../src/fluid-enterprise.css'
 import '../src/retail-midnight.css'
 import '../src/i3-brand.css'
 
-export async function generateMetadata(): Promise<Metadata> {
-  const brand = await requestProductBrand()
-  return { title: brand.name, description: `${brand.description} — procurement, inventory, finance, sales, hospitality and administration.` }
+// Keep the static shell deployment-neutral; the same-origin brand endpoint assigns
+// the exact product identity before the client application becomes visible.
+export const metadata: Metadata = {
+  title: 'Business Management System',
+  description: 'Procurement, inventory, finance, sales, hospitality and administration.',
 }
 
-export default async function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
-  const brand = await requestProductBrand()
-  return <html lang="en" data-product-brand={brand.id}>
-    <body><ProductBrandProvider brandId={brand.id}>{children}</ProductBrandProvider></body>
+export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
+  return <html lang="en" data-product-brand="tafiti">
+    <body><ProductBrandProvider>{children}</ProductBrandProvider></body>
   </html>
 }

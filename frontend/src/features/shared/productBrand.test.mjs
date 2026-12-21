@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs'
 import {PRODUCT_NAME,PRODUCT_DESCRIPTION,productBrand,browserProductBrand} from '../../lib/productBrand.ts'
 import {resolveProductBrand} from '../../lib/productBrandRouting.ts'
 import {tenantRoute} from '../../lib/tenantRouting.ts'
+import {GET as requestBrand} from '../../../app/product-brand/route.ts'
 const src=(path)=>readFileSync(new URL(path,import.meta.url),'utf8')
 const base={tenantId:'12345678-1234-1234-1234-123456789abc',backend:'http://axis-tenant-hotel:8000',profile:'hospitality'}
 const raw=JSON.stringify({'hotel.example.test':base,'i3.example.test':{...base,tenantId:'12345678-1234-1234-1234-123456789abd',backend:'http://axis-tenant-i3:8000',profile:'combined',brand:'i3'}})
@@ -33,10 +34,23 @@ test('brand configuration drives public and authenticated UI, documents and meta
  assert.match(src('../../components/Sidebar.tsx'),/brand\.wordmark/)
  assert.match(src('../../screens/Launchpad.tsx'),/brand\.wordmark/)
  assert.match(src('../../screens/AppShell.tsx'),/brand\.footer/)
- assert.match(src('../../../app/layout.tsx'),/title: brand\.name/)
- assert.match(src('../../../app/layout.tsx'),/data-product-brand=\{brand\.id\}/)
+ assert.match(src('../../state/ProductBrandContext.tsx'),/document\.title=.*brand\.name/)
+ assert.match(src('../../state/ProductBrandContext.tsx'),/document\.documentElement\.dataset\.productBrand=brand\.id/)
+ assert.match(src('../../../app/product-brand/route.ts'),/Cache-Control':'no-store'/)
  assert.match(src('../../components/Header.tsx'),/new Notification\(browserProductBrand\(\)\.name/)
  assert.match(src('./retailDevices.ts'),/browserProductBrand\(\)\.wordmark/)
  assert.match(src('../../screens/HRPayrollWorkspace.tsx'),/browserProductBrand\(\)\.wordmark/)
  assert.match(src('../../features/enterprise/returnDocuments.ts'),/browserProductBrand\(\)\.name/)
+})
+
+test('runtime endpoint serves only the approved brand and disallows cached cross-host responses',async()=>{
+ const previous={AXIS_SHARED_FRONTEND:process.env.AXIS_SHARED_FRONTEND,AXIS_TENANT_ROUTES:process.env.AXIS_TENANT_ROUTES,AXIS_PRODUCT_BRAND:process.env.AXIS_PRODUCT_BRAND}
+ try{
+  process.env.AXIS_SHARED_FRONTEND='1';process.env.AXIS_TENANT_ROUTES=raw;process.env.AXIS_PRODUCT_BRAND='i3'
+  const i3=requestBrand(new Request('https://i3.example.test/product-brand',{headers:{host:'i3.example.test'}}))
+  assert.deepEqual(await i3.json(),{brand:'i3'})
+  assert.equal(i3.headers.get('cache-control'),'no-store')
+  const hotel=requestBrand(new Request('https://hotel.example.test/product-brand',{headers:{host:'hotel.example.test'}}))
+  assert.deepEqual(await hotel.json(),{brand:'tafiti'})
+ }finally{for(const [key,value] of Object.entries(previous)){if(value===undefined)delete process.env[key];else process.env[key]=value}}
 })
