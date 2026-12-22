@@ -63,6 +63,7 @@ try {
     async function fits(label){assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+' does not fit viewport')}
     async function go(route){if(viewport.label==='mobile')await page.evaluate(()=>window.dispatchEvent(new Event('tafiti-sidebar-open')));await page.locator('.neo-nav-item[data-route="'+route+'"]').click();await page.locator('.neo-workspace[data-route="'+route+'"]').waitFor()}
     if(role==='Cashier'){
+     await page.getByRole('heading',{name:'POS',exact:true}).waitFor()
      assert.equal(await page.locator('.neo-nav-item[data-route="retail-barcodes"]').count(),0)
      await page.locator('.rc-product').first().waitFor()
      assert.equal(await page.locator('.rc-product').count(),4)
