@@ -46,7 +46,9 @@ try {
      else if(path.endsWith('/retail-checkout/quote')){
       const body=req.postDataJSON(),lines=body.lines.map(l=>{const p=products.find(p=>p.id===l.offer);return {offer:l.offer,item:p.id,name:p.name,unit:p.unit,quantity:l.quantity,unit_price:p.price.retail_price,gross:(Number(l.quantity)*Number(p.price.retail_price)).toFixed(2),tax:'0'}})
       const gross=lines.reduce((v,l)=>v+Number(l.gross),0).toFixed(2)
-      payload={lines,lots:[],gross,net:gross,tax:'0',fingerprint:'qa-fingerprint-'+JSON.stringify(body.lines)}
+      // Exercise the physical lot gate without any live stock or receipt write.
+      const soap=lines.find(l=>l.offer==='soap'),lots=soap?[{item:'soap',batch_id:'soap-batch',batch_number:'LOT-001',expiry_date:'2027-02-01',quantity:soap.quantity}]:[]
+      payload={lines,lots,gross,net:gross,tax:'0',fingerprint:'qa-fingerprint-'+JSON.stringify(body.lines)}
      }else if(path.endsWith('/retail-checkout/cash')){cashWrites++;await route.fulfill({status:500,body:'Unexpected test cash write'});return}
      else if(path.endsWith('/retail-performance'))payload=report
      else if(path.endsWith('/retail-returns'))payload={enabled:false,inspection_enabled:false,sale:null,lines:[],results:[],truncated:false}
@@ -95,8 +97,46 @@ try {
      await page.locator('.rc-product').filter({hasText:'Rice 1 kg'}).click()
      await page.getByRole('button',{name:'Increase Rice 1 kg'}).click()
      await page.locator('.rp-total strong').filter({hasText:'9,000.00'}).waitFor()
+     const basket=page.locator('.rc-basket')
+     await basket.locator('.rc-basket-photo [data-photo-source="uploaded"] img').waitFor()
+     assert.equal(await basket.locator('.rc-basket-line').count(),1)
+     assert.ok(await page.getByRole('button',{name:'Card',exact:true}).isDisabled())
+     assert.ok(await page.getByRole('button',{name:'Mobile Money',exact:true}).isDisabled())
+     assert.ok(await page.getByRole('button',{name:'Split',exact:true}).isDisabled())
+     assert.equal(await page.locator('.rc-basket-lines').evaluate(el=>getComputedStyle(el).overflowY),'auto')
+     // Underpayment must show an outstanding balance and never enable charge.
+     await page.getByLabel('Cash received (UGX)').fill('8000')
+     assert.ok(await page.getByRole('button',{name:/Confirm cash sale/}).isDisabled())
+     assert.ok(await page.locator('.rc-change').getByText('Balance due (UGX)',{exact:true}).isVisible())
+     assert.ok(await page.locator('.rc-change').getByText('1,000.00',{exact:true}).isVisible())
      await page.getByLabel('Cash received (UGX)').fill('10000')
      assert.ok(await page.getByRole('button',{name:/Confirm cash sale/}).isEnabled(),'Verified quote and valid tender should enable payment')
+     assert.ok(await page.locator('.rc-pay-button').getByText('Charge UGX 9,000.00',{exact:true}).isVisible())
+     const paymentOffset=await page.locator('.rc-checkout-side').evaluate(el=>el.querySelector('.rc-payment').getBoundingClientRect().top-el.getBoundingClientRect().top)
+     // A new lot allocation requires explicit confirmation even when the details are collapsed.
+     await page.locator('.rc-product').filter({hasText:'Household laundry soap'}).click()
+     await page.locator('.rp-total strong').filter({hasText:'17,000.00'}).waitFor()
+     await page.getByLabel('Cash received (UGX)').fill('30000')
+     const lots=page.locator('.rc-lot-check')
+     await lots.waitFor()
+     await page.getByText('Checking server prices and available stock…',{exact:true}).waitFor({state:'hidden'})
+     if(viewport.label==='desktop'){
+      const nextOffset=await page.locator('.rc-checkout-side').evaluate(el=>el.querySelector('.rc-payment').getBoundingClientRect().top-el.getBoundingClientRect().top)
+      assert.ok(Math.abs(nextOffset-paymentOffset)<=3,'Payment summary should stay anchored as basket rows increase')
+     }
+     assert.ok(await page.getByRole('button',{name:/Confirm cash sale/}).isDisabled())
+     await lots.locator('summary').click()
+     await lots.getByLabel('Physical goods match all allocated lots.').check()
+     assert.ok(await page.getByRole('button',{name:/Confirm cash sale/}).isEnabled())
+     await lots.locator('summary').click()
+     assert.ok(await page.getByRole('button',{name:/Confirm cash sale/}).isEnabled())
+     await basket.getByRole('button',{name:'Increase Household laundry soap 1 kg'}).click()
+     await page.locator('.rp-total strong').filter({hasText:'25,000.00'}).waitFor()
+     assert.ok(await page.getByRole('button',{name:/Confirm cash sale/}).isDisabled(),'Changed allocation requires a new physical lot check')
+     await basket.getByRole('button',{name:'Remove Household laundry soap 1 kg'}).click()
+     await page.locator('.rp-total strong').filter({hasText:'9,000.00'}).waitFor()
+     await page.getByLabel('Cash received (UGX)').fill('10000')
+     assert.ok(await page.getByRole('button',{name:/Confirm cash sale/}).isEnabled())
      await page.locator('.rc-basket').getByRole('button',{name:/Hold/}).click()
      await page.getByText('Your basket is empty').waitFor()
      await page.locator('.rc-basket').getByRole('button',{name:/Recall/}).click()
