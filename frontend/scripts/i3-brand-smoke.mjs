@@ -22,8 +22,8 @@ try {
    assert.deepEqual(await loginColors(page),originalLoginColors,'I3 login inherits the existing system palette')
    assert.equal(await page.locator('html').getAttribute('data-product-brand'),'i3')
    assert.ok((await page.locator('.hotel-auth-brand').textContent()).includes('Business Management System'))
-   assert.ok((await page.locator('.hotel-auth-credit').innerText()).includes('Integrity • Insights • Impact'))
-   assert.equal(await page.getByText('Powered by Tafiti Automate',{exact:true}).count(),0)
+   assert.ok((await page.locator('.hotel-auth-credit').innerText()).includes('Powered by Tafiti Automate'))
+   assert.ok(!(await page.locator('.hotel-auth-credit').innerText()).includes('Integrity • Insights • Impact'))
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Login fits the viewport')
    await page.screenshot({path:out+'/i3-login-'+viewport.label+'.png',fullPage:true,animations:'disabled'})
    await page.goto(base+'/retail-demo')
@@ -58,7 +58,7 @@ try {
   await page.locator('.neo-workspace[data-route="retail-checkout"]').waitFor()
   assert.equal(await page.locator('.neo-sidebar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(20, 40, 63)','Original retail palette remains unchanged')
   assert.equal(await page.locator('.neo-nav-item[data-route="bar-pos"]').count(),0)
-  assert.equal(await page.getByText('Powered by Tafiti Automate',{exact:true}).count(),0)
+  assert.equal(await page.locator('.hotel-system-footer').innerText(),'Powered by Tafiti Automate')
   await page.screenshot({path:out+'/i3-retail-workspace.png',fullPage:true,animations:'disabled'})
  }finally{await context.close()}
  const hotelIdentity={...identity,id:'i3-hotel-qa',role:'Cost Controller',branch_name:'QA Hotel',deployment_profile:'hospitality',industry_modules:['core','hospitality'],permissions:['inventory.view_supplieritemprice','inventory.view_item','inventory.view_category']}
@@ -84,6 +84,7 @@ try {
   assert.equal(await page.locator('.neo-sidebar .neo-brand-copy strong').textContent(),'I3 SOLUTIONS')
   assert.equal(await page.locator('.application-root.axis-retail-shell').count(),0,'I3 must not force the retail theme onto a hotel')
   assert.deepEqual(await workspaceColors(page),originalColors,'I3 hotel inherits the existing system palette')
+  assert.equal(await page.locator('.hotel-system-footer').innerText(),'Powered by Tafiti Automate')
   await page.screenshot({path:out+'/i3-hotel-workspace.png',fullPage:true,animations:'disabled'})
  }finally{await hotelContext.close()}
  console.log('I3 brand desktop/mobile login and original hospitality/retail palettes verified.')
