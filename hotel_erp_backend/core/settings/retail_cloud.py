@@ -4,9 +4,10 @@ from django.core.exceptions import ImproperlyConfigured
 from core.tenant_identity import tenant_identity
 from core.retail_cloud_config import validate_cloud_database
 
-tenant, host = tenant_identity(os.environ)
+# Keep validated identity private: .prod exports its public-host loop variable.
+_tenant_id, _tenant_hostname = tenant_identity(os.environ)
 try:
-    database_name, root_ca = validate_cloud_database(os.environ,tenant)
+    _database_name, _root_ca = validate_cloud_database(os.environ, _tenant_id)
 except ValueError as exc:
     raise ImproperlyConfigured(str(exc)) from exc
 
@@ -14,14 +15,14 @@ from .prod import *  # noqa: F401,F403,E402
 
 # A managed add-on must never silently share the legacy hotel's database,
 # host allowlist, cache or media credentials.
-if DATABASES['default']['NAME'] != database_name:
+if DATABASES['default']['NAME'] != _database_name:
     raise ImproperlyConfigured('Resolved database identity is not the configured retail tenant.')
-DATABASES['default']['OPTIONS'].update(sslmode='verify-full',sslrootcert=root_ca)
+DATABASES['default']['OPTIONS'].update(sslmode='verify-full',sslrootcert=_root_ca)
 AXIS_CLOUD_RETAIL_WORKER = True
-ALLOWED_HOSTS = [host]
-CORS_ALLOWED_ORIGINS = ['https://'+host]
-CSRF_TRUSTED_ORIGINS = ['https://'+host]
-PASSWORD_RESET_FRONTEND_URL = 'https://'+host+'/login'
+ALLOWED_HOSTS = [_tenant_hostname]
+CORS_ALLOWED_ORIGINS = ['https://'+_tenant_hostname]
+CSRF_TRUSTED_ORIGINS = ['https://'+_tenant_hostname]
+PASSWORD_RESET_FRONTEND_URL = 'https://'+_tenant_hostname+'/login'
 SECURE_SSL_REDIRECT = True
 SECURE_HSTS_INCLUDE_SUBDOMAINS = False
 SECURE_HSTS_PRELOAD = False

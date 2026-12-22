@@ -43,6 +43,9 @@ def spec(root,backend,frontend,tenant):
     password=secrets.token_hex(32)
     backend_env=dict(
         AXIS_TENANT_ID=tenant,AXIS_TENANT_HOST=HOST,DJANGO_ALLOWED_HOSTS=HOST,
+        # Northflank injects its own provider service host, which must never
+        # replace the registered frontend hostname in routed tenant settings.
+        NF_HOSTS='backend-service.example.test',
         AXIS_DEPLOYMENT_PROFILE=PROFILE,AXIS_RETAIL_ISOLATED_INSTALLATION='1',
         AXIS_CLOUD_DB_HOST=DBHOST,AXIS_DB_SSLROOTCERT='/cert/ca.crt',
         DATABASE_URL=f'postgresql://{dbname}:{password}@{DBHOST}:5432/{dbname}',
@@ -110,6 +113,13 @@ def main():
             compose(['config','--quiet'])
             compose(['up','-d','--wait','--wait-timeout','180',DBHOST])
             one=['run','--rm','--no-deps','-T',WORKER,'python','manage.py']
+            compose(one+['shell','-c',
+                "from django.conf import settings; "
+                "host = settings.AXIS_TENANT_HOST; "
+                "assert settings.ALLOWED_HOSTS == [host]; "
+                "assert settings.CORS_ALLOWED_ORIGINS == ['https://' + host]; "
+                "assert settings.CSRF_TRUSTED_ORIGINS == ['https://' + host]; "
+                "assert settings.PASSWORD_RESET_FRONTEND_URL == 'https://' + host + '/login'"])
             compose(one+['migrate','--noinput'])
             compose(one+['createcachetable'])
             compose(one+['bootstrap_tenant'],input=json.dumps(dict(tenant_id=tenant,company='Fictional cloud acceptance company',username='retail-admin',password=temp_password)),text=True)
