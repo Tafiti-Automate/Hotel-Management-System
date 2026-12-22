@@ -26,7 +26,8 @@ try {
     await context.addInitScript(({identity})=>{
      localStorage.setItem('hms_user',JSON.stringify(identity));localStorage.setItem('hms_token','q'.repeat(40));localStorage.setItem('hms_last_activity',String(Date.now()));localStorage.setItem('hms_appearance',JSON.stringify({mode:'light',accentName:'Emerald',density:'Airy'}))
     },{identity})
-    const page=await context.newPage();let cashWrites=0
+    const page=await context.newPage();let cashWrites=0,browserDialogs=0
+    page.on('dialog',async dialog=>{browserDialogs++;await dialog.dismiss()})
     await page.route('**/api/**',async route=>{
      const req=route.request(),url=new URL(req.url()),path=url.pathname.replace(/\/$/,'')
      let payload=[]
@@ -81,8 +82,36 @@ try {
      await page.evaluate(()=>{document.activeElement?.blur();window.scrollTo(0,0)})
      await fits('checkout')
      await page.screenshot({path:out+'/retail-checkout-'+viewport.label+'.png',fullPage:true,animations:'disabled'})
-     await page.getByRole('button',{name:'Remove Rice 1 kg'}).click()
-     await go('retail-returns');await page.getByRole('heading',{name:'Returns & refunds'}).waitFor();await fits('returns')
+     // Custom modal shows the exact quoted amounts; cancel/Escape never writes cash.
+     await page.getByRole('button',{name:/Confirm cash sale/}).click()
+     const payment=page.getByRole('alertdialog',{name:'Confirm cash sale'})
+     await payment.waitFor()
+     assert.ok(await payment.getByText('UGX 9,000.00',{exact:true}).isVisible())
+     assert.ok(await payment.getByText('UGX 10,000.00',{exact:true}).isVisible())
+     assert.ok(await payment.getByText('UGX 1,000.00',{exact:true}).isVisible())
+     await page.keyboard.press('F12')
+     assert.ok(await payment.isVisible())
+     await page.screenshot({path:out+'/retail-cash-confirmation-'+viewport.label+'.png',animations:'disabled'})
+     await page.keyboard.press('Escape')
+     await payment.waitFor({state:'hidden'})
+     assert.equal(cashWrites,0)
+     await page.getByRole('button',{name:/Confirm cash sale/}).click()
+     await payment.getByRole('button',{name:'Cancel',exact:true}).click()
+     await payment.waitFor({state:'hidden'})
+     assert.ok(await page.getByRole('button',{name:'Remove Rice 1 kg'}).isVisible())
+     // A canceled navigation preserves the basket; confirmed navigation resumes once.
+     async function requestReturns(){
+      if(viewport.label==='mobile')await page.evaluate(()=>window.dispatchEvent(new Event('tafiti-sidebar-open')))
+      await page.locator('.neo-nav-item[data-route="retail-returns"]').click()
+     }
+     await requestReturns()
+     const discard=page.getByRole('alertdialog',{name:'Discard unsaved baskets?'})
+     await discard.waitFor();await discard.getByRole('button',{name:'Keep selling'}).click()
+     await discard.waitFor({state:'hidden'})
+     assert.ok(await page.getByRole('button',{name:'Remove Rice 1 kg'}).isVisible())
+     await requestReturns();await discard.getByRole('button',{name:'Discard baskets'}).click()
+     await page.locator('.neo-workspace[data-route="retail-returns"]').waitFor()
+     await page.getByRole('heading',{name:'Returns & refunds'}).waitFor();await fits('returns')
      await page.screenshot({path:out+'/retail-returns-'+viewport.label+'.png',fullPage:true})
     }else{
      await page.getByText('Current stock value',{exact:true}).waitFor();await fits('sales dashboard')
@@ -97,6 +126,7 @@ try {
      await page.screenshot({path:out+'/retail-price-editor-'+viewport.label+'.png',fullPage:true})
     }
     assert.equal(cashWrites,0,'Visual smoke must not post cash receipts')
+    assert.equal(browserDialogs,0,'Retail actions must not invoke browser prompts')
    }finally{await context.close()}
   }
  }

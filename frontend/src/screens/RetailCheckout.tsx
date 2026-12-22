@@ -4,6 +4,7 @@ import {Barcode, Search, Package, ShoppingCart, Maximize2, Wallet, ReceiptText, 
 import {captureSessionGuard,createBackendRecord,readBackendPayload,errorMessage} from '../lib/api'
 import {amountCents,parsePending,pendingKey,signature,type Pending,type SaleLine,type CashRequest} from '../features/shared/retailCashRecovery'
 import {validateScan,printThermal,type PaperWidth} from '../features/shared/retailDevices'
+import {useRetailActionDialog} from '../components/RetailActionDialog'
 import './retail-preview.css'
 import './retail-checkout.css'
 
@@ -41,7 +42,8 @@ export default function RetailCheckout(){
  const cartSignature=signature(linesOf(cart))
  const quote=quoted?.store===store&&quoted.signature===cartSignature?quoted.value:null
  const tender=amountCents(cash),due=quote?amountCents(quote.gross):null
- const blocked=busy||Boolean(pending)||Boolean(storageError)
+ const {ask,isOpen,open:dialogOpen,dialog}=useRetailActionDialog()
+ const blocked=busy||dialogOpen||Boolean(pending)||Boolean(storageError)
  const refreshPending=useCallback(()=>{
   try{const p=parsePending(localStorage.getItem(key),user);setPending(p);setStorageError('');return p}
   catch(e){setStorageError(errorMessage(e));return undefined}
@@ -66,7 +68,17 @@ export default function RetailCheckout(){
   if(historyTill)void readBackendPayload<{results:Receipt[];count:number}>(root+'/tills/'+historyTill+'/receipts?offset='+historyPage*25).then(r=>{if(active&&valid()){setHistory(r.results);setHistoryCount(r.count)}}).catch(e=>{if(active&&valid())setError(errorMessage(e))})
   return()=>{active=false}
  },[historyTill,historyPage,last])
- useEffect(()=>{const stop=(event:Event)=>{if(actionLock.current||scanLock.current){event.preventDefault();return}if(cart.length||held){if(!window.confirm('Leave checkout and discard the unsaved basket(s)? Pending payments remain recoverable.'))event.preventDefault()}};window.addEventListener('hotel:before-navigation',stop);return()=>window.removeEventListener('hotel:before-navigation',stop)},[cart.length,held])
+ useEffect(()=>{const stop=(event:Event)=>{
+  if(actionLock.current||scanLock.current||isOpen()){event.preventDefault();return}
+  if(!cartRef.current.length&&!held)return
+  event.preventDefault()
+  const valid=captureSessionGuard(),resume=(event as CustomEvent<{resume?:()=>void}>).detail?.resume
+  void ask({title:'Discard unsaved baskets?',message:'Current and held baskets will be cleared. Saved pending payments remain recoverable.'+(resume?'':' After discarding, select your destination again.'),confirmLabel:'Discard baskets',cancelLabel:'Keep selling',tone:'danger'}).then(answer=>{
+   if(!answer||!valid()||!mounted.current)return
+   setCart([]);setHeld(null);setCash('');setScan('');setFailedScans([]);setMatches([])
+   setNotice('Unsaved baskets discarded.');resume?.()
+  })
+ };window.addEventListener('hotel:before-navigation',stop);return()=>window.removeEventListener('hotel:before-navigation',stop)},[held,ask,isOpen])
  // Product browsing uses the same authorized, outlet-scoped catalogue as scanning.
  useEffect(()=>{
   const id=++galleryVersion.current,valid=captureSessionGuard()
@@ -82,7 +94,7 @@ export default function RetailCheckout(){
   return()=>{clearTimeout(timer);galleryVersion.current++}
  },[store,productQuery,productPage,last?.id,productRefresh])
  const withLock=async(fn:()=>Promise<void>)=>{
-  if(actionLock.current||scanLock.current)return
+  if(actionLock.current||scanLock.current||isOpen())return
   if(!navigator.locks){setError('A secure browser with Web Locks is required for cash/till actions.');return}
   actionLock.current=true;setBusy(true);setError('');setNotice('')
   const valid=captureSessionGuard()
@@ -135,14 +147,21 @@ export default function RetailCheckout(){
   const saved=parsePending(localStorage.getItem(key),user)
   if(!saved||saved.payload.request_key!==p.payload.request_key)throw new Error('Pending record changed; contact Finance.')
   // Do not discard evidence before the server returns the matching receipt.
-  localStorage.removeItem(key);setPending(null);setLast(r);setCart([]);setCash('');setNotice('Cash receipt recorded. Change: UGX '+fmt(r.change));setHistoryTill(p.payload.till);setHistoryPage(0)
+  localStorage.removeItem(key);setPending(null);setLast(r);setCart([]);setCash('');setNotice('Cash receipt recorded. Change: UGX '+fmt(r.change));app.showToast('Sale recorded · '+r.receipt_number+' · Change UGX '+fmt(r.change));setHistoryTill(p.payload.till);setHistoryPage(0)
   await reload();input.current?.focus()
  }
  const submit=()=>void withLock(async()=>{
   const old=refreshPending();if(old!==null)throw new Error('Resolve the existing payment record first.')
   if(!enabled||!open||open.store!==store||open.business_date!==today()||!quote||quoting||due===null||tender===null||tender<due||!cart.length||scanLock.current||scan.trim()||failedScans.length||(quote.lots?.length&&confirmedLots!==quote.fingerprint))return
-  if(!window.confirm('Confirm physical cash received: UGX '+fmt(cash)+'. Record this sale once?'))return
-  const valid=captureSessionGuard()
+  const valid=captureSessionGuard(),quoteSequence=seq.current
+  if(!await ask({title:'Confirm cash sale',message:'Confirm only after counting and receiving the physical cash. This records the sale once.',confirmLabel:'Record sale',payment:true,summary:[
+   {label:'Total payable',value:'UGX '+fmt(quote.gross)},
+   {label:'Cash received',value:'UGX '+fmt(cash)},
+   {label:'Change due',value:'UGX '+fmt((tender-due)/100),emphasis:true}
+  ]}))return
+  if(!valid()||!mounted.current)return
+  if(refreshPending()!==null)throw new Error('Resolve the existing payment record first.')
+  if(quoteSequence!==seq.current||cartSignature!==signature(linesOf(cartRef.current))||open.business_date!==today())throw new Error('Checkout changed while awaiting confirmation. Review the basket and confirm again.')
   const payload:CashRequest={store,till:open.id,lines:linesOf(cart),request_key:crypto.randomUUID(),fingerprint:quote.fingerprint,tendered:cash,confirmed:true,...(quote.lots?.length?{lots_confirmed:true}:{})}
   const p:Pending={version:1,user,payload}
   localStorage.setItem(key,JSON.stringify(p));const stored=parsePending(localStorage.getItem(key),user)
@@ -153,26 +172,44 @@ export default function RetailCheckout(){
  })
  const recover=(retry:boolean)=>void withLock(async()=>{
   const p=refreshPending();if(!p)throw new Error('No readable pending request.')
-  if(retry&&!window.confirm('Retry the exact saved request only if the original physical cash was received. Do not collect cash again.'))return
   const valid=captureSessionGuard()
+  if(retry&&!await ask({title:'Recover saved payment',message:'Retry the exact saved request only if the original physical cash was received. Do not collect cash again.',confirmLabel:'Retry saved payment',tone:'warning',payment:true,summary:[{label:'Original cash received',value:'UGX '+fmt(p.payload.tendered)}]}))return
+  if(!valid()||!mounted.current)return
+  if(JSON.stringify(refreshPending())!==JSON.stringify(p))throw new Error('Pending record changed. Review the saved payment before continuing.')
   const r=retry?await createBackendRecord(root+'/cash',p.payload):await readBackendPayload<Receipt>(root+'/tills/'+p.payload.till+'/receipts/'+p.payload.request_key)
   await finish(r as Receipt,p,valid)
  })
  const tillAction=(close:boolean)=>void withLock(async()=>{
   if(refreshPending()!==null)throw new Error('Resolve pending checkout before changing till custody.')
   if(cart.length||held)throw new Error('Clear or complete unsaved baskets before changing till custody.')
-  if(close){if(!open||amountCents(count)===null)return;if(!window.confirm('Record final physical cash count and close this till?'))return
-   await createBackendRecord(root+'/tills/'+open.id+'/close',{closing_count:count});setHistoryTill(open.id);setCount('');setNotice('Till closed. Review any variance.')
-  }else{if(!enabled||!store||amountCents(float)===null)return;await createBackendRecord(root+'/tills',{store,opening_float:float});setFloat('');setNotice('Till opened.')}
+  const valid=captureSessionGuard()
+  if(close){if(!open||amountCents(count)===null)return
+   if(!await ask({title:'Close till',message:'Confirm the final physical cash count. The till will be closed and any variance recorded for review.',confirmLabel:'Close till',tone:'warning',summary:[{label:'Expected cash',value:'UGX '+fmt(open.expected_cash)},{label:'Physical cash counted',value:'UGX '+fmt(count)}]}))return
+   if(!valid()||!mounted.current)return
+   if(refreshPending()!==null)throw new Error('Resolve pending checkout before changing till custody.')
+   await createBackendRecord(root+'/tills/'+open.id+'/close',{closing_count:count});if(!valid()||!mounted.current)return;setHistoryTill(open.id);setCount('');setNotice('Till closed. Review any variance.');app.showToast('Till closed. Review the recorded cash count and variance.')
+  }else{if(!enabled||!store||amountCents(float)===null)return;await createBackendRecord(root+'/tills',{store,opening_float:float});if(!valid()||!mounted.current)return;setFloat('');setNotice('Till opened.');app.showToast('Till opened successfully.')}
   await reload()
  })
+ const clearBasket=async()=>{
+  if(blocked||scanLock.current||isOpen()||!cartRef.current.length)return
+  const valid=captureSessionGuard()
+  if(!await ask({title:'Clear current basket?',message:'All items in the current unsaved basket will be removed. Any held basket is kept.',confirmLabel:'Clear basket',tone:'danger'}))return
+  if(valid()&&mounted.current){setCart([]);setCash('');setNotice('Current basket cleared.')}
+ }
+ const reconcileScans=async()=>{
+  if(blocked||scanLock.current||isOpen()||!failedScans.length)return
+  const valid=captureSessionGuard()
+  if(!await ask({title:'Confirm barcode reconciliation',message:'Confirm every unresolved barcode was successfully rescanned or the physical item was removed from the basket.',confirmLabel:'Confirm reconciliation',tone:'warning',summary:[{label:'Unresolved barcodes',value:failedScans.join(', ')}]}))return
+  if(valid()&&mounted.current){setFailedScans([]);setNotice('Barcode reconciliation confirmed.')}
+ }
  const hold=()=>{if(!scanning&&!failedScans.length&&!scan.trim()&&!blocked&&cart.length&&!held){setHeld(cart);setCart([]);setCash('');setNotice('Basket held in this tab; prices and stock will be checked again.')}}
  const recall=()=>{if(!scanning&&!failedScans.length&&!scan.trim()&&!blocked&&!cart.length&&held){setCart(held);setHeld(null);setCash('');setNotice('Held basket recalled; refreshing quote.')}}
  const adjust=(offer:string,step:number)=>setCart(old=>old.map(l=>l.offer===offer?{...l,quantity:String(Number(Math.max(0,Math.min(999999,Number(l.quantity||0)+step)).toFixed(4)))}:l).filter(l=>l.quantity!=='0'))
  const fullScreen=()=>{if(document.fullscreenElement)void document.exitFullscreen().catch(e=>setError(errorMessage(e)));else void document.documentElement.requestFullscreen().catch(e=>setError(errorMessage(e)))}
  const ready=Boolean(enabled&&open&&open.store===store&&open.business_date===today()&&quote&&!quoting&&due!==null&&tender!==null&&tender>=due&&!blocked&&!scanning&&!scan.trim()&&!failedScans.length&&(!quote.lots?.length||confirmedLots===quote.fingerprint))
- useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(e.key==='F2'){e.preventDefault();input.current?.focus()}if(e.key==='F4'){e.preventDefault();hold()}if(e.key==='F7'){e.preventDefault();recall()}if(e.key==='F12'){e.preventDefault();if(ready)submit()}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler)})
- return <section className="retail-preview retail-live retail-pos"><header className="rp-pagehead"><div><h1>Point of sale</h1><p>{fictional?'Fictional training — no actual cash or sales':app.user.name+' · Cash checkout'}</p></div><div className="rc-actions"><span className={'rp-status '+(fictional||!enabled?'is-warn':'is-good')}><i/>{fictional?'Training only':enabled?'Cash pilot enabled':'Quote only · cash disabled'}</span><button className="rp-outline" onClick={fullScreen}><Maximize2 size={17}/> Full screen</button></div></header>
+ useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(isOpen()){if(['F2','F4','F7','F12'].includes(e.key))e.preventDefault();return}if(e.repeat&&['F4','F7','F12'].includes(e.key)){e.preventDefault();return}if(e.key==='F2'){e.preventDefault();input.current?.focus()}if(e.key==='F4'){e.preventDefault();hold()}if(e.key==='F7'){e.preventDefault();recall()}if(e.key==='F12'){e.preventDefault();if(ready)submit()}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler)})
+ return <section className="retail-preview retail-live retail-pos">{dialog}<header className="rp-pagehead"><div><h1>Point of sale</h1><p>{fictional?'Fictional training — no actual cash or sales':app.user.name+' · Cash checkout'}</p></div><div className="rc-actions"><span className={'rp-status '+(fictional||!enabled?'is-warn':'is-good')}><i/>{fictional?'Training only':enabled?'Cash pilot enabled':'Quote only · cash disabled'}</span><button className="rp-outline" onClick={fullScreen}><Maximize2 size={17}/> Full screen</button></div></header>
  {loading&&<p>Loading assigned outlets and till…</p>}
  {error&&<p role="alert" className="rc-error">{error}</p>}{notice&&<p role="status" className="rp-success">{notice}</p>}
  {storageError&&<p role="alert" className="rc-error">{storageError}</p>}
@@ -182,7 +219,7 @@ export default function RetailCheckout(){
  <button disabled={busy||loading} onClick={()=>void withLock(async()=>{await reload();setProductRefresh(n=>n+1)})}>Refresh</button></div></section>
  <div className="rc-grid"><section className="rp-panel rc-catalogue"><div className="rp-heading"><h2><Package size={19}/> Products</h2><small>{productCount} configured offers</small></div><form className="rc-scan" onSubmit={e=>{e.preventDefault();void lookup(true)}}><label><span><Barcode size={17}/> Scan barcode <kbd>F2</kbd></span><input ref={input} value={scan} onChange={e=>setScan(e.target.value)} disabled={blocked||!store} autoComplete="off" placeholder="Scan barcode then Enter"/></label><button disabled={blocked||!scan.trim()}>Scan</button><button type="button" disabled={blocked||!scan.trim()||scanning} onClick={()=>void lookup(false)}><Search size={16}/> Search name</button></form>
  {scanning&&<p role="status">Resolving barcode queue · {queued} waiting. Keep scanning; payment remains locked.</p>}
- {failedScans.length>0&&<div className="rc-error" role="alert"><p>Unresolved barcodes: {failedScans.join(', ')}. Reconcile the physical basket before payment.</p><button disabled={scanning||blocked} onClick={()=>{if(window.confirm('Confirm every unresolved barcode was rescanned successfully or the physical item was removed from this basket.'))setFailedScans([])}}>Confirm scan reconciliation</button></div>}
+ {failedScans.length>0&&<div className="rc-error" role="alert"><p>Unresolved barcodes: {failedScans.join(', ')}. Reconcile the physical basket before payment.</p><button disabled={scanning||blocked} onClick={()=>void reconcileScans()}>Confirm scan reconciliation</button></div>}
  {matches.length>0&&<div className="rc-matches">{matches.map(p=><button disabled={blocked||!p.conversion_ok||!p.active||!p.price||(p.requires_fefo&&!p.fefo_enabled)} key={p.id} onClick={()=>add(p)}>{p.name} · {p.unit} · UGX {fmt(p.price?.retail_price)}</button>)}</div>}
 
  <label className="rc-search-label"><span><Search size={17}/> Browse products</span><input type="search" value={productQuery} onChange={e=>{setProductQuery(e.target.value);setProductPage(0)}} placeholder="Search product name, SKU or barcode" disabled={!store}/></label>
@@ -194,7 +231,7 @@ export default function RetailCheckout(){
  {productCount>50&&<div className="rp-heading rc-pagination"><button aria-label="Previous products" disabled={productPage===0||productsLoading} onClick={()=>setProductPage(n=>n-1)}><ChevronLeft size={17}/> Previous</button><small>Page {productPage+1} of {Math.ceil(productCount/50)}</small><button aria-label="Next products" disabled={productsLoading||(productPage+1)*50>=productCount} onClick={()=>setProductPage(n=>n+1)}>Next <ChevronRight size={17}/></button></div>}
  {cart.length>0&&<button className="rp-primary rc-mobile-basket" onClick={()=>{basketRef.current?.focus({preventScroll:true});basketRef.current?.scrollIntoView({block:'start',behavior:'auto'})}}><ShoppingCart size={18}/> View basket ({cart.length})</button>}
  </section><aside className="rc-checkout-side"><section ref={basketRef} tabIndex={-1} className="rp-panel rc-basket"><div className="rp-heading"><h2><ShoppingCart size={20}/> Current basket</h2><span className="rp-count">{cart.length} {cart.length===1?'line':'lines'}</span></div>
- <div className="rc-actions"><button disabled={blocked||scanning||!!failedScans.length||!cart.length||!!held} onClick={hold}><Pause size={15}/> Hold <kbd>F4</kbd></button><button disabled={blocked||scanning||!!failedScans.length||!!cart.length||!held} onClick={recall}><RotateCcw size={15}/> Recall {held?'(1)':''} <kbd>F7</kbd></button><button disabled={blocked||scanning||!cart.length} onClick={()=>{if(window.confirm('Clear this unsaved basket?')){setCart([]);setCash('')}}}><Trash2 size={15}/> Clear</button></div>
+ <div className="rc-actions"><button disabled={blocked||scanning||!!failedScans.length||!cart.length||!!held} onClick={hold}><Pause size={15}/> Hold <kbd>F4</kbd></button><button disabled={blocked||scanning||!!failedScans.length||!!cart.length||!held} onClick={recall}><RotateCcw size={15}/> Recall {held?'(1)':''} <kbd>F7</kbd></button><button disabled={blocked||scanning||!cart.length} onClick={()=>void clearBasket()}><Trash2 size={15}/> Clear</button></div>
  <div className="rc-basket-lines">{cart.map(l=>{const q=quote?.lines.find(v=>v.offer===l.offer);return <article className="rc-basket-line" key={l.offer}><div className="rc-line-name"><strong>{l.product.name}</strong><small>{l.product.unit} · {l.product.sku} · {q?'UGX '+fmt(q.unit_price)+' each':'Checking price'}</small></div><button type="button" className="rc-remove" disabled={blocked} onClick={()=>setCart(old=>old.filter(v=>v.offer!==l.offer))} aria-label={'Remove '+l.product.name}><Trash2 size={15}/></button><div className="rc-quantity"><button type="button" disabled={blocked} aria-label={'Decrease '+l.product.name} onClick={()=>adjust(l.offer,-1)}><Minus size={15}/></button><input aria-label={l.product.name+' quantity'} inputMode="decimal" value={l.quantity} disabled={blocked} onChange={e=>{const v=e.target.value;if(/^\d{0,6}(\.\d{0,4})?$/.test(v))setCart(old=>old.map(x=>x.offer===l.offer?{...x,quantity:v}:x))}}/><button type="button" disabled={blocked} aria-label={'Increase '+l.product.name} onClick={()=>adjust(l.offer,1)}><Plus size={15}/></button></div><strong className="rc-line-total">{q?'UGX '+fmt(q.gross):'—'}</strong></article>})}</div>
  {!cart.length&&<div className="rc-empty"><ShoppingCart size={32}/><strong>Your basket is empty</strong><p>Scan a barcode or select a product.</p></div>}
  {quoteError&&<p role="alert" className="rc-error">{quoteError}</p>}{quoting&&<p role="status">Checking server prices and available stock…</p>}</section>

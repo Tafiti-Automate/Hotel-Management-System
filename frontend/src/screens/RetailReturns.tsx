@@ -3,6 +3,7 @@ import {useApp} from '../state/AppContext'
 import {Search, ReceiptText} from 'lucide-react'
 import {readBackendPayload,createBackendRecord,captureSessionGuard,errorMessage} from '../lib/api'
 import {pendingKey} from '../features/shared/retailCashRecovery'
+import {useRetailActionDialog} from '../components/RetailActionDialog'
 import './retail-preview.css'
 import './retail-checkout.css'
 type Line={offer:string;name:string;quantity:string;remaining:string;gross:string}
@@ -15,9 +16,10 @@ export default function RetailReturns(){
  const app=useApp(),manager=app.user.role.toLowerCase()==='general manager',inspector=app.user.role.toLowerCase()==='cost controller'
  const [ref,setRef]=useState(''),[loadedRef,setLoadedRef]=useState(''),[data,setData]=useState<Result|null>(null),[offer,setOffer]=useState(''),[qty,setQty]=useState('1'),[disposition,setDisposition]=useState('damaged'),[reason,setReason]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false)
  const lock=useRef(false),mounted=useRef(true)
+ const {ask,isOpen,dialog}=useRetailActionDialog()
  const load=async(value:string)=>{const valid=captureSessionGuard();const r=await readBackendPayload<Result>(root+'?receipt='+encodeURIComponent(value));if(valid()&&mounted.current){setData(r);setLoadedRef(value);setOffer('')}}
  const action=async(fn:()=>Promise<void>)=>{
-  if(lock.current)return
+  if(lock.current||isOpen())return
   lock.current=true;setBusy(true);setError('');setNotice('')
   const valid=captureSessionGuard()
   try{if(!navigator.locks)throw new Error('Secure browser with Web Locks required.')
@@ -29,28 +31,60 @@ export default function RetailReturns(){
  const safeCash=()=>{if(localStorage.getItem(pendingKey(app.user.id))!==null)throw new Error('Resolve pending checkout payment before refund.')}
  const submit=()=>void action(async()=>{safeCash();if(!data?.sale||!offer||loadedRef!==ref.trim())return;const valid=captureSessionGuard()
   await createBackendRecord(root,{sale:data.sale,offer,quantity:qty,disposition,reason,request_key:crypto.randomUUID()})
-  if(valid()&&mounted.current){setReason('');setNotice('Return submitted for independent review. Do not pay cash.');await load(loadedRef)}
+  if(valid()&&mounted.current){setReason('');setNotice('Return submitted for independent review. Do not pay cash.');app.showToast('Return submitted for independent review. Do not pay cash.');await load(loadedRef)}
  })
- const decide=(r:ReturnRow,decision:string)=>void action(async()=>{const note=window.prompt('Independent review evidence (at least 12 characters)');if(!note||note.trim().length<12)return;const valid=captureSessionGuard()
-  await createBackendRecord(root+'/'+r.id+'/decision',{decision,note:note.trim()});if(valid()&&mounted.current){setNotice('Decision recorded.');await load(loadedRef)}
+ const decide=(r:ReturnRow,decision:string)=>void action(async()=>{
+  const valid=captureSessionGuard(),approved=decision==='approved'
+  const answer=await ask({title:approved?'Approve return':'Reject return',message:approved?'Record an independent review before authorizing the refund. No cash is paid by this action.':'Record why this return cannot be approved.',confirmLabel:approved?'Approve return':'Reject return',tone:approved?'primary':'danger',summary:[{label:'Receipt',value:r.receipt},{label:'Refund amount',value:'UGX '+fmt(r.gross)}],evidence:{label:'Independent review evidence',placeholder:'Describe the review findings and decision.'}})
+  if(!answer||!valid()||!mounted.current)return
+  await createBackendRecord(root+'/'+r.id+'/decision',{decision,note:answer.note})
+  if(valid()&&mounted.current){setNotice('Decision recorded.');app.showToast('Decision recorded.');await load(loadedRef)}
  })
- const inspect=(r:ReturnRow)=>void action(async()=>{const condition=window.prompt('Condition: resellable, damaged, expired or defective');if(!condition||!['resellable','damaged','expired','defective'].includes(condition))return;const evidence=window.prompt('Physical inspection and custody evidence (12+ characters)');if(!evidence||evidence.trim().length<12)return;await createBackendRecord(root+'/'+r.id+'/inspection',{condition,evidence:evidence.trim()});await load(loadedRef)})
- const reviewInspection=(r:ReturnRow,decision:string)=>void action(async()=>{const note=window.prompt('Independent inspection review (12+ characters)');if(!note||note.trim().length<12)return;await createBackendRecord(root+'/'+r.id+'/inspection-decision',{decision,note:note.trim()});await load(loadedRef)})
- const restore=(r:ReturnRow)=>void action(async()=>{if(!window.confirm('Confirm approved resellable goods physically returned to original stock location?'))return;await createBackendRecord(root+'/'+r.id+'/restore',{});await load(loadedRef)})
+ const inspect=(r:ReturnRow)=>void action(async()=>{
+  const valid=captureSessionGuard()
+  const answer=await ask({title:'Record goods inspection',message:'Inspect the physical goods and record their condition and custody. Keep goods separate until approved for restoration.',confirmLabel:'Save inspection',summary:[{label:'Product',value:r.name},{label:'Quantity',value:r.quantity}],conditions:{label:'Physical condition',options:['resellable','damaged','expired','defective']},evidence:{label:'Inspection and custody evidence',placeholder:'Describe the condition and where the goods are held.'}})
+  if(!answer||!valid()||!mounted.current)return
+  await createBackendRecord(root+'/'+r.id+'/inspection',{condition:answer.condition,evidence:answer.note})
+  if(valid()&&mounted.current){setNotice('Inspection recorded for independent review.');app.showToast('Inspection recorded for independent review.');await load(loadedRef)}
+ })
+ const reviewInspection=(r:ReturnRow,decision:string)=>void action(async()=>{
+  const valid=captureSessionGuard(),approved=decision==='approved'
+  const answer=await ask({title:approved?'Approve inspection':'Reject inspection',message:'Record your independent review of the inspection evidence and condition.',confirmLabel:approved?'Approve inspection':'Reject inspection',tone:approved?'primary':'danger',summary:[{label:'Product',value:r.name},{label:'Condition',value:r.inspection?.condition??'—'}],evidence:{label:'Independent inspection review',placeholder:'Describe the review and decision.'}})
+  if(!answer||!valid()||!mounted.current)return
+  await createBackendRecord(root+'/'+r.id+'/inspection-decision',{decision,note:answer.note})
+  if(valid()&&mounted.current){setNotice('Inspection decision recorded.');app.showToast('Inspection decision recorded.');await load(loadedRef)}
+ })
+ const restore=(r:ReturnRow)=>void action(async()=>{
+  const valid=captureSessionGuard()
+  if(!await ask({title:'Restore approved stock?',message:'Confirm the approved resellable goods have physically returned to their original stock location.',confirmLabel:'Restore stock',tone:'warning',summary:[{label:'Product',value:r.name},{label:'Quantity',value:r.quantity}]}))return
+  if(!valid()||!mounted.current)return
+  await createBackendRecord(root+'/'+r.id+'/restore',{})
+  if(valid()&&mounted.current){setNotice('Stock restoration recorded.');app.showToast('Stock restoration recorded.');await load(loadedRef)}
+ })
  const payout=(r:ReturnRow)=>void action(async()=>{safeCash()
   // Persist the exact note before sending, and re-read status on every attempt.
-  const k='axis-retail-refund-note:'+app.user.id+':'+r.id,existing=localStorage.getItem(k)
+  const valid=captureSessionGuard(),k='axis-retail-refund-note:'+app.user.id+':'+r.id,existing=localStorage.getItem(k)
   const fresh=await readBackendPayload<Result>(root+'?receipt='+encodeURIComponent(r.receipt))
+  if(!valid()||!mounted.current)return
   const row=fresh.results.find(x=>x.id===r.id)
   if(!row||row.status!=='approved'){if(row?.status==='paid')localStorage.removeItem(k);await load(loadedRef);throw new Error('Return is no longer approved for payout. Do not hand out cash.')}
-  const note=existing||window.prompt('Record physical cash payout evidence (12+ characters). Do not pay again after an interrupted response.')
-  if(!note||note.trim().length<12)return
-  if(!window.confirm('Confirm UGX '+fmt(r.gross)+' has ALREADY been handed to the customer. Do not repeat the physical payout.'))return
-  localStorage.setItem(k,note.trim());const valid=captureSessionGuard()
-  await createBackendRecord(root+'/'+r.id+'/payout',{confirmed:true,note:note.trim()})
-  if(valid()&&mounted.current){localStorage.removeItem(k);setNotice('Refund recorded. Original receipt and inventory unchanged.');await load(loadedRef)}
+  if(row.gross!==r.gross)throw new Error('Refund amount changed. Refresh before proceeding.')
+  const answer=await ask({title:existing?'Recover saved cash payout':'Confirm cash refund',message:'Confirm only if the cash has ALREADY been handed to the customer. Do not repeat a physical payout after an interrupted response.',confirmLabel:'Record confirmed payout',tone:'warning',payment:true,summary:[{label:'Original receipt',value:r.receipt},{label:'Cash already paid',value:'UGX '+fmt(row.gross)}],evidence:{label:'Physical cash payout evidence',placeholder:'Record how and when cash was handed to the customer.',initial:existing??'',readOnly:existing!==null}})
+  if(!answer||!valid()||!mounted.current)return
+  safeCash()
+  if(localStorage.getItem(k)!==existing)throw new Error('Saved payout evidence changed. Refresh before continuing.')
+  // Confirm status again after the asynchronous dialog; never record a second payout.
+  const current=await readBackendPayload<Result>(root+'?receipt='+encodeURIComponent(r.receipt))
+  if(!valid()||!mounted.current)return
+  const currentRow=current.results.find(x=>x.id===r.id)
+  if(!currentRow||currentRow.status!=='approved'||currentRow.gross!==row.gross){if(currentRow?.status==='paid')localStorage.removeItem(k);await load(loadedRef);throw new Error('Refund status or amount changed. Do not repeat the physical payout.')}
+  safeCash()
+  if(localStorage.getItem(k)!==existing)throw new Error('Saved payout evidence changed. Refresh before continuing.')
+  localStorage.setItem(k,answer.note)
+  await createBackendRecord(root+'/'+r.id+'/payout',{confirmed:true,note:answer.note})
+  if(valid()&&mounted.current){localStorage.removeItem(k);setNotice('Refund recorded. Original receipt and inventory unchanged.');app.showToast('Refund recorded. Original receipt and inventory unchanged.');await load(loadedRef)}
  })
- return <section className="retail-preview retail-live"><header className="rp-pagehead"><div><h1>Returns & refunds</h1><p>Find original receipts and manage independent refund approvals</p></div><span className={'rp-status '+(data?.enabled?'is-good':'is-warn')}><i/>{data?.enabled?'Refund pilot enabled':'Refund pilot disabled'}</span></header>
+ return <section className="retail-preview retail-live">{dialog}<header className="rp-pagehead"><div><h1>Returns & refunds</h1><p>Find original receipts and manage independent refund approvals</p></div><span className={'rp-status '+(data?.enabled?'is-good':'is-warn')}><i/>{data?.enabled?'Refund pilot enabled':'Refund pilot disabled'}</span></header>
  <p className="rp-alert">Same-day, original open till, whole selling-unit cash refunds only. Original sale must be posted by Finance. Damaged or unrecovered stock is never restored to sellable inventory.</p>
  {error&&<p role="alert" className="rc-error">{error}</p>}{notice&&<p role="status" className="rp-success">{notice}</p>}
  <section className="rp-panel"><form className="rc-scan" onSubmit={e=>{e.preventDefault();void action(()=>load(ref.trim()))}}><label>Original receipt number<input value={ref} onChange={e=>{setRef(e.target.value);setOffer('')}} disabled={busy} placeholder="RET-…"/></label><button className="rp-primary" disabled={busy}><Search size={16}/> Find receipt</button><button type="button" disabled={busy} onClick={()=>{setRef('');void action(()=>load(''))}}>All returns</button></form>
