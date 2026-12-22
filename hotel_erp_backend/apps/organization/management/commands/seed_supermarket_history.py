@@ -159,7 +159,7 @@ class Command(BaseCommand):
             raise CommandError('Invalid branch UUID.') from error
         if branch_sector(branch_id) != 'retail':
             raise CommandError('Target must be a registered retail branch.')
-        end = timezone.localdate()
+        end = timezone.localdate() - timedelta(days=1)
         start = end - timedelta(days=days-1)
         # Imported business timestamps are historical, while the append-only
         # audit chain must record the true import time and explicit provenance.

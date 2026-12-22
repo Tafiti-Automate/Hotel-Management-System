@@ -3,7 +3,7 @@ from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
-from decimal import Decimal as D
+from datetime import timedelta
 
 import pytest
 from django.core.management import call_command, CommandError
@@ -56,7 +56,7 @@ def test_supermarket_history_isolated_native_and_idempotent(operational_context)
         assert RetailTill.objects.filter(store=store,status='closed').count()==5
         assert SupplierInvoice.objects.filter(status='matched').count()==2
         assert not RetailCashSale.objects.exclude(journal__status='posted').exists()
-        assert min(CashFlow.objects.filter(store=store).values_list('date',flat=True)) == timezone.localdate()-__import__('datetime').timedelta(days=4)
+        assert min(CashFlow.objects.filter(store=store).values_list('date',flat=True)) == timezone.localdate()-timedelta(days=5)
         assert AuditLog.objects.filter(action=history.ACTION, entity_id=str(branch.pk),metadata__synthetic=True).count()==1
         assert AuditLog.objects.filter(action='retail_cash_recorded',metadata__synthetic=True).count()==count
         assert settings.AXIS_RETAIL_CASH_PILOT is False
