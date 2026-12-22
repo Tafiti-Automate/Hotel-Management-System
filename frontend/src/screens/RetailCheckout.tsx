@@ -3,7 +3,7 @@ import {useApp} from '../state/AppContext'
 import {Barcode, Search, Package, ShoppingCart, Maximize2, Wallet, ReceiptText, Plus, Minus, Trash2, Pause, RotateCcw, ChevronLeft, ChevronRight} from 'lucide-react'
 import {captureSessionGuard,createBackendRecord,readBackendPayload,errorMessage} from '../lib/api'
 import {amountCents,parsePending,pendingKey,signature,type Pending,type SaleLine,type CashRequest} from '../features/shared/retailCashRecovery'
-import {validateScan,printThermal,type PaperWidth} from '../features/shared/retailDevices'
+import {validateScan,printThermal,type PaperWidth,type PrintReceipt} from '../features/shared/retailDevices'
 import {useRetailActionDialog} from '../components/RetailActionDialog'
 import './retail-preview.css'
 import './retail-checkout.css'
@@ -15,7 +15,7 @@ type Till={id:string;store:string;status:string;business_date:string;opening_flo
 type QuoteLine={item:string;offer:string;name:string;unit:string;quantity:string;unit_price:string;gross:string;tax:string}
 type Lot={item:string;batch_id:string;batch_number:string;expiry_date:string|null;quantity:string}
 type Quote={lots?:Lot[];lines:QuoteLine[];gross:string;net:string;tax:string;fingerprint:string}
-type Receipt=Quote&{id:string;request_key:string;receipt_number:string;business_date:string;tendered:string;change:string;journal_status:string;notice:string}
+type Receipt=Quote&PrintReceipt&{id:string;request_key:string;receipt_number:string;business_date:string;tendered:string;change:string;journal_status:string;notice:string}
 const root='retail-checkout'
 const fmt=(v:string|number|undefined|null)=>v==null?'—':Number(v).toLocaleString('en-UG',{minimumFractionDigits:2,maximumFractionDigits:2})
 const linesOf=(cart:CartLine[]):SaleLine[]=>cart.map(({offer,quantity})=>({offer,quantity}))
@@ -240,9 +240,9 @@ export default function RetailCheckout(){
  <div className="rc-cash-row"><label>Cash received (UGX)<input value={cash} disabled={blocked} inputMode="decimal" onChange={e=>setCash(e.target.value)}/></label><div className="rc-change"><small>Change due (UGX)</small><b>{due!==null&&tender!==null&&tender>=due?fmt((tender-due)/100):'—'}</b></div></div>
  {Boolean(quote?.lots?.length)&&<section className="rp-panel"><h2>Verify physical lots</h2><p>Match each item, batch, expiry and base-unit quantity. If goods differ, stop and correct the basket or contact stock control.</p><div className="rp-table"><table><thead><tr><th>Product</th><th>Batch</th><th>Expiry</th><th>Base units</th></tr></thead><tbody>{quote?.lots?.map(l=><tr key={l.batch_id}><td>{cart.find(x=>quote?.lines.find(q=>q.offer===x.offer&&q.item===l.item))?.product.name||l.item}</td><td>{l.batch_number}</td><td>{l.expiry_date||'Not dated'}</td><td>{l.quantity}</td></tr>)}</tbody></table></div><label><input type="checkbox" disabled={blocked} checked={confirmedLots===quote?.fingerprint} onChange={e=>setConfirmedLots(e.target.checked?quote?.fingerprint||'':'')}/> Physical goods match all allocated lots.</label></section>}
  <button className="rp-primary rc-pay-button" disabled={!ready} onClick={submit}><Wallet size={19}/> Confirm cash sale <kbd>F12</kbd></button><label className="rc-paper-setting"><ReceiptText size={16}/> Receipt paper<select value={paper} onChange={e=>setPaper(Number(e.target.value)===58?58:80)}><option value={80}>80 mm</option><option value={58}>58 mm</option></select></label><p>Cash only. Do not accept actual cash when the pilot is disabled. Card, Mobile Money and split tender are not enabled.</p>
- {last&&<div className="rc-receipt"><strong>{last.receipt_number}</strong><p>Recorded · UGX {fmt(last.gross)} · Change {fmt(last.change)}</p><button onClick={()=>{try{printThermal(last,paper)}catch(e){setError(errorMessage(e))}}}>Print internal receipt</button></div>}</section></aside></div>
+ {last&&<div className="rc-receipt"><strong>{last.receipt_number}</strong><p>Recorded · UGX {fmt(last.gross)} · Change {fmt(last.change)}</p><button onClick={()=>{try{printThermal(last,paper)}catch(e){setError(errorMessage(e))}}}>Print receipt</button></div>}</section></aside></div>
  <details className="rp-panel rc-history"><summary><ReceiptText size={18}/> Receipt history & reconciliation</summary><label>Till<select value={historyTill} onChange={e=>{setHistoryTill(e.target.value);setHistoryPage(0)}}><option value="">Select own till</option>{tills.map(t=><option key={t.id} value={t.id}>{t.business_date} · {t.status} · {t.id.slice(0,8)}</option>)}</select></label>{tills.filter(t=>t.id===historyTill).map(t=><p key={t.id}>Opening UGX {fmt(t.opening_float)} · Sales {fmt(t.registered_cash_sales)} · Counted {fmt(t.closing_count)} · Variance {fmt(t.variance)}</p>)}
- <div className="rp-table"><table><thead><tr><th>Receipt</th><th>Total</th><th>Journal</th><th>Action</th></tr></thead><tbody>{history.map(r=><tr key={r.id}><td>{r.receipt_number}</td><td>{fmt(r.gross)}</td><td>{r.journal_status}</td><td><button onClick={()=>{try{printThermal(r,paper)}catch(e){setError(errorMessage(e))}}}>Reprint</button></td></tr>)}</tbody></table></div>
+ <div className="rp-table"><table><thead><tr><th>Receipt</th><th>Total</th><th>Journal</th><th>Action</th></tr></thead><tbody>{history.map(r=><tr key={r.id}><td>{r.receipt_number}</td><td>{fmt(r.gross)}</td><td>{r.journal_status}</td><td><button onClick={()=>{try{printThermal(r,paper,'reprint')}catch(e){setError(errorMessage(e))}}}>Reprint</button></td></tr>)}</tbody></table></div>
  <div className="rc-actions"><button disabled={historyPage===0} onClick={()=>setHistoryPage(p=>p-1)}>Previous</button><span>Page {historyPage+1}</span><button disabled={(historyPage+1)*25>=historyCount} onClick={()=>setHistoryPage(p=>p+1)}>Next</button></div></details>
  <footer>Online pilot. Held baskets are temporary and not reserved. Printed receipts are internal, not fiscal invoices. No automatic offline sales or electronic payment claims.</footer></section>
 }

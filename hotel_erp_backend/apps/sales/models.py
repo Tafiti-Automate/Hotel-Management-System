@@ -366,6 +366,7 @@ class RetailCashSale(models.Model):
     lines = models.JSONField(default=list)
     movements = models.JSONField(default=list)
     account_codes = models.JSONField(default=dict)
+    receipt_context = models.JSONField(default=dict, blank=True)
     journal = models.OneToOneField('finance.LedgerJournal',on_delete=models.PROTECT)
     cashflow = models.OneToOneField('finance.CashFlow',on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)

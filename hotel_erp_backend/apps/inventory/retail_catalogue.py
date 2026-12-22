@@ -33,7 +33,7 @@ def context(request,write=False):
         raise NotFound('Retail catalogue is not enabled for your operating branch.')
     manager=user.groups.filter(name__in=MANAGERS).exists()
     editor=user.groups.filter(name='Cost Controller').exists()
-    if write and not editor:raise PermissionDenied('Cost Controller required for retail price configuration.')
+    if write and not editor:raise PermissionDenied('Cost Controller required for retail catalogue configuration.')
     if not manager and not user.groups.filter(name='Cashier').exists():raise PermissionDenied('Retail catalogue role required.')
     stores=StoreLocation.objects.filter(branch_id=employee.branch_id,is_active=True,is_virtual_transit=False)
     if not manager:
@@ -163,6 +163,36 @@ class RetailCatalogue(APIView):
         RetailPrice.objects.create(offer=offer,created_by=request.user,**v['price'])
         record_audit(action='retail_offer_created',entity_type='inventory.RetailOffer',entity_id=str(offer.pk),actor=request.user,metadata={'store':str(store.pk)})
         return output({'id':str(offer.pk)},201)
+
+
+class BarcodeAliasesInput(serializers.Serializer):
+    barcodes=serializers.ListField(child=serializers.RegexField(r'^[!-~]{1,100}$',max_length=100),min_length=1,max_length=20)
+    def validate_barcodes(self,v):
+        if len(set(v))!=len(v):raise serializers.ValidationError('Duplicate barcode in request.')
+        return v
+
+
+class RetailBarcodeAliases(APIView):
+    """Add exact physical package codes to an existing offer without changing stock or price."""
+    permission_classes=[IsAuthenticated]
+    @transaction.atomic
+    def post(self,request,offer_id):
+        employee,stores,_=context(request,write=True)
+        s=BarcodeAliasesInput(data=request.data);s.is_valid(raise_exception=True)
+        Branch.objects.select_for_update().get(pk=employee.branch_id)
+        offer=RetailOffer.objects.filter(pk=offer_id,store__in=stores,is_active=True,item__is_active=True,item__business_type='resale_revenue',unit__is_active=True).first()
+        if not offer:raise NotFound('Active retail offer not found.')
+        codes=s.validated_data['barcodes']
+        matches=dict(RetailBarcode.objects.filter(store_id=offer.store_id,code__in=codes).values_list('code','offer_id'))
+        if any(owner!=offer.pk for owner in matches.values()):
+            raise ValidationError('A barcode is already assigned to another selling unit in this outlet. Check the package and product.')
+        new=[code for code in codes if code not in matches]
+        if offer.barcodes.count()+len(new)>20:raise ValidationError('A selling unit can have at most 20 barcodes.')
+        if new:
+            RetailBarcode.objects.bulk_create([RetailBarcode(store_id=offer.store_id,offer=offer,code=code) for code in new])
+            record_audit(action='retail_barcodes_added',entity_type='inventory.RetailOffer',entity_id=str(offer.pk),actor=request.user,
+                metadata={'store':str(offer.store_id),'barcodes':new})
+        return output({'id':str(offer.pk),'added':new,'barcodes':list(offer.barcodes.order_by('code').values_list('code',flat=True))},201 if new else 200)
 
 
 class PromotionInput(serializers.Serializer):

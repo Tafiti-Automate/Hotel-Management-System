@@ -24,6 +24,7 @@ from apps.finance.models import CashFlow,PaymentMethod
 from apps.audit_logs.services import record_audit
 from core.constants.choices import CashFlowType,LedgerReferenceType
 from .models import RetailTill,RetailCashSale
+from .retail_receipt import snapshot_receipt_context, receipt_tax_breakdown
 
 ZERO=Decimal('0.00')
 CENT=Decimal('.01')
@@ -113,8 +114,13 @@ def till_payload(t):
         registered_cash_sales=str(total),registered_cash_refunds=str(refunds),expected_cash=str(expected),closing_count=str(t.closing_count) if t.closing_count is not None else None,
         variance=str(t.closing_count-expected) if t.closing_count is not None else None)
 def receipt(r):
+    # Do not backfill immutable old receipts with invented historical identity.
+    identity = r.receipt_context or snapshot_receipt_context(r.till.store, r.till.cashier)
     return dict(id=str(r.pk),request_key=str(r.request_key),receipt_number=r.receipt_number,business_date=r.business_date,
-        gross=str(r.gross),net=str(r.net),tax=str(r.tax),tendered=str(r.tendered),change=str(r.change),lines=r.lines,
+        recorded_at=timezone.localtime(r.created_at).isoformat(),till_id=str(r.till_id),currency='UGX',payment_method='Cash',
+        receipt_context=identity,identity_source='snapshot' if r.receipt_context else 'current',
+        gross=str(r.gross),net=str(r.net),tax=str(r.tax),tax_breakdown=receipt_tax_breakdown(r),
+        tendered=str(r.tendered),change=str(r.change),lines=r.lines,
         lots=[lot for move in r.movements for lot in move.get('lots',[])],journal_status=r.journal.status,notice='Internal retail cash receipt; not an EFRIS fiscal invoice.')
 
 class RetailBasketQuote(APIView):
@@ -233,7 +239,7 @@ class RetailCashCheckout(APIView):
             movements.append(evidence)
         r=RetailCashSale.objects.create(id=key,till=till,request_key=v['request_key'],request_digest=req,fingerprint=result['fingerprint'],
             receipt_number=number,business_date=day,gross=gross,net=net,tax=tax,cogs=cogs,tendered=v['tendered'],change=v['tendered']-gross,
-            lines=result['lines'],movements=movements,account_codes=codes,journal=journal,cashflow=flow)
+            lines=result['lines'],movements=movements,account_codes=codes,receipt_context=snapshot_receipt_context(store,emp),journal=journal,cashflow=flow)
         record_audit(action='retail_cash_recorded',entity_type='sales.RetailCashSale',entity_id=str(r.pk),actor=request.user)
         return output(receipt(r),201)
 
@@ -244,7 +250,7 @@ class RetailReceiptHistory(APIView):
         till=RetailTill.objects.filter(pk=till_id,cashier=emp,store__in=stores).first()
         if not till:raise NotFound('Retail till not found.')
         offset=serializers.IntegerField(min_value=0,max_value=1000000).run_validation(request.query_params.get('offset',0))
-        qs=RetailCashSale.objects.filter(till=till).select_related('journal').order_by('-created_at','-pk')
+        qs=RetailCashSale.objects.filter(till=till).select_related('journal','till__store__branch__hotel','till__cashier__user').order_by('-created_at','-pk')
         return output({'count':qs.count(),'results':[receipt(r) for r in qs[offset:offset+25]]})
 
 
@@ -252,7 +258,7 @@ class RetailReceiptLookup(APIView):
     permission_classes=[IsAuthenticated]
     def get(self,request,till_id,request_key):
         emp,stores=cashier(request)
-        r=RetailCashSale.objects.filter(till_id=till_id,till__cashier=emp,till__store__in=stores,request_key=request_key).select_related('journal').first()
+        r=RetailCashSale.objects.filter(till_id=till_id,till__cashier=emp,till__store__in=stores,request_key=request_key).select_related('journal','till__store__branch__hotel','till__cashier__user').first()
         if not r:raise NotFound('Receipt not found for this request.')
         return output(receipt(r))
 

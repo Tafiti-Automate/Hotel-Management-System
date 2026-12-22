@@ -33,6 +33,15 @@ def test_retail_catalogue_is_gated_scoped_and_preserves_stock(operational_contex
         assert result.status_code==200,result.data
         row=result.data['results'][0]
         assert row['barcodes']==['001234','009999'] or set(row['barcodes'])=={'001234','009999'}
+        aliases=root+res.data['id']+'/barcodes/'
+        assert cashier.post(aliases,{'barcodes':['000987654321']},format='json').status_code==403
+        assert cc.post(aliases,{'barcodes':['bad code']},format='json').status_code==400
+        added=cc.post(aliases,{'barcodes':['000987654321']},format='json')
+        assert added.status_code==201,added.data
+        assert added.data['added']==['000987654321']
+        assert cc.post(aliases,{'barcodes':['000987654321']},format='json').status_code==200
+        assert cashier.get(root,dict(query,barcode='000987654321')).data['results'][0]['id']==res.data['id']
+        assert cashier.get(root,dict(query,barcode='987654321')).data['count']==0
         assert Decimal(row['available_packs'])==15
         assert row['price']['retail_price']=='150.00'
         assert 'estimated_pack_cost' not in row and 'evidence' not in row['price']
@@ -43,6 +52,13 @@ def test_retail_catalogue_is_gated_scoped_and_preserves_stock(operational_contex
         assert cc.post(root+res.data['id']+'/prices/',revised,format='json').status_code==201
         assert cashier.get(root,query).data['results'][0]['price']['retail_price']=='150.00'
         assert RetailPrice.objects.count()==2 and RetailOffer.objects.count()==1
+        second_item=Item.objects.create(category=item.category,name='Second retail item',sku='RET-OTHER',unit='piece',base_unit=unit,business_type='resale_revenue',reorder_level=0)
+        second=cc.post(root,dict(payload,item=str(second_item.pk),barcodes=['002345']),format='json')
+        assert second.status_code==201,second.data
+        assert cc.post(root+second.data['id']+'/barcodes/',{'barcodes':['000987654321','000001']},format='json').status_code==400
+        assert cashier.get(root,dict(query,barcode='000001')).data['count']==0
+        other_cc,_=c['staff']('Cost Controller','retail-other-cost',c['b'])
+        assert other_cc.post(aliases,{'barcodes':['001111']},format='json').status_code==404
     b.refresh_from_db()
     assert b.quantity_in_stock==20 and b.quantity_reserved==2 and b.quantity_quarantined==3
 

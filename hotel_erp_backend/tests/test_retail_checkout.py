@@ -53,6 +53,12 @@ def test_retail_cash_pilot_price_stock_idempotency_and_posting(operational_conte
         assert cashier.post(root+'cash/',sale,format='json').status_code==200
         assert cashier.post(root+'cash/',dict(sale,tendered='400'),format='json').status_code==400
         r=RetailCashSale.objects.get()
+        assert first.data['recorded_at']==timezone.localtime(r.created_at).isoformat()
+        assert first.data['receipt_context']['outlet_name']==c['outlet_a'].name
+        assert first.data['receipt_context']['cashier_name']
+        assert first.data['identity_source']=='snapshot'
+        assert first.data['tax_breakdown']==[{'category':'standard','rate':'18','net':'180.00','tax':'32.40','gross':'212.40'}]
+        assert r.receipt_context==first.data['receipt_context']
         assert r.gross==D('212.40') and r.cogs==D('200.00') and r.change==D('87.60')
         b.refresh_from_db()
         assert b.quantity_in_stock==2 and b.quantity_reserved==1
@@ -65,6 +71,9 @@ def test_retail_cash_pilot_price_stock_idempotency_and_posting(operational_conte
         history=cashier.get(root+'tills/'+str(r.till_id)+'/receipts/')
         assert history.status_code==200 and history.data['count']==1
         assert history.data['results'][0]['receipt_number']==r.receipt_number
+        assert history.data['results'][0]['recorded_at']==first.data['recorded_at']
+        assert history.data['results'][0]['receipt_context']==r.receipt_context
+        assert history.data['results'][0]['tax_breakdown']==first.data['tax_breakdown']
         other,other_emp=c['staff']('Cashier','retail-other-cash',c['a'])
         OutletAssignment.objects.create(employee=other_emp,outlet=c['outlet_a'],is_active=True)
         assert other.get(root+'tills/'+str(r.till_id)+'/receipts/').status_code==404
