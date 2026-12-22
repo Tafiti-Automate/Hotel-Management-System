@@ -83,7 +83,7 @@ try {
       assert.equal(await page.locator('.neo-nav-item .neo-nav-icon svg[data-axis-icon]').count(),await page.locator('.neo-nav-item').count(),'Every navigation item uses an SVG')
       assert.equal(await page.locator('.neo-sidebar [data-icon-unmapped]').count(),0,'Sidebar must not use unmapped icons')
       const collapsed=page.getByRole('button',{name:'Collapse navigation'})
-      if(await collapsed.isVisible()){await collapsed.click();assert.ok(await page.locator('.neo-nav-item[aria-label]').count()>0);await page.getByRole('button',{name:'Expand navigation'}).click()}
+      if(await collapsed.isVisible()){await collapsed.click();assert.ok(await page.locator('.neo-nav-item[aria-label]').count()>0);await page.waitForFunction(()=>{const s=document.querySelector('.neo-sidebar').getBoundingClientRect(),m=document.querySelector('.neo-app-main').getBoundingClientRect();return s.width<90&&Math.abs(s.right-m.left)<=2});await page.getByRole('button',{name:'Expand navigation'}).click()}
       const duration=await page.locator('.application-root').evaluate(el=>getComputedStyle(el).getPropertyValue('--axis-motion-drawer').trim())
       const durationMs=duration.endsWith('ms')?parseFloat(duration):duration.endsWith('s')?parseFloat(duration)*1000:NaN
       assert.ok(Math.abs(durationMs-180)<0.01,'Drawer motion duration must equal 180ms, got '+duration)

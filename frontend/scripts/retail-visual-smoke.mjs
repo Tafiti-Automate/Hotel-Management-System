@@ -11,9 +11,10 @@ const modules=['core','retail_catalogue','retail_checkout','retail_returns','ret
 const store={id:'qa-outlet',name:'North Market'}
 const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Kampala',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
 const products=[
- {id:'rice',name:'Rice 1 kg',sku:'000001',brand:'',unit:'Bag',factor:'1',weighted:false,barcodes:['000001'],stock_base:'25',available_packs:'25',active:true,conversion_ok:true,requires_fefo:false,fefo_enabled:false,price:{id:'price1',retail_price:'4500.00',effective_date:date,wholesale_price:null,wholesale_minimum:null,tax_category:'standard',tax_rate:'0'},estimated_pack_cost:'2800'},
+ {id:'rice',name:'Rice 1 kg',sku:'000001',brand:'',photo_thumbnail:"data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCABAAEADASIAAhEBAxEB/8QAGwAAAgMBAQEAAAAAAAAAAAAABQYCAwQBAAj/xAA3EAACAQIDBgMECAcAAAAAAAABAhEAAwQSIQUGMUFRcRMyYRQikcEHIzOBodHw8RUlNDVSU7H/xAAZAQADAQEBAAAAAAAAAAAAAAAAAQQCAwX/xAAcEQACAgMBAQAAAAAAAAAAAAAAAQIRAxMyMRL/2gAMAwEAAhEDEQA/APqioXLi2wC5ianWDaxCWVuMYVTBPSaPANBxVkcW/A1z2yx/n+BoRcuG2BpIYSCDIqhsXCER6zWHkijSgw+2LsL5nj7jUfbsP/sHwNAPaWAnLMjrVftJYgBRJHHpS2xH8MZUxdh3Cq8sdBoavpe2M64jGlQv2PvOeQPIUw1tO1aMtUerDtwhdl4gsJAA/wC1uodvAf5Te1A4ce9KXjCPot2sQwtZS31R1CjiO1SW4hk8I4ZjzrCr5RBnNznn26VYbgCS0gHUrxNQWV0Wu0SSwABgRWa9isv2bZQ/l+dduXGZnzsIHGst11yEqxIYFVPrSsdDJuQPq8YZBGZQIEdaZqWtx/6XFkkk5wNe1MtXYuESz6Z6hO8/9qb3o98a0WoJva0bPtqToz9J5VqfLFD1CorhQwKIWX3o5/vXmZnMaKR5tNSK5qVKEDMNczc/SoywnygmdSeIrzixHGINsHVQNU1EnvVbN4au0EGQIaNPTvXRle4WQtnnuB2/OoEgkOysARBUyZPDWkA1bj6YfFrGgcH4g0zUr7jsCuNAPNfnTRXoYuEST6Z6gW9RZrFlFEwS7HmB1o4eGlA9q7FxOOYlcc1sEzGWfnTmm4tIUHTtijduoq+GGaWnQj9fo1lN5CS0gA80PTr6Uav7j4285Y7aInkLA/Osp+jvFZY/jlwdsOoqXRI77Yg0YlLyhvNbH3fGrFvBlzKC2YaENExWw/RziywJ29e05eAkVdb3AxaMCdtXDHLwFFGiQbYhTclwMRi0Z5doIB0On7020s7H3bv7Pvi8cebjjmbYHzplWY141VjTjGmcJtN2j//Z",unit:'Bag',factor:'1',weighted:false,barcodes:['000001'],stock_base:'25',available_packs:'25',active:true,conversion_ok:true,requires_fefo:false,fefo_enabled:false,price:{id:'price1',retail_price:'4500.00',effective_date:date,wholesale_price:null,wholesale_minimum:null,tax_category:'standard',tax_rate:'0'},estimated_pack_cost:'2800'},
  {id:'milk',name:'Fresh milk 500 ml',sku:'000002',brand:'',unit:'Pack',factor:'1',weighted:false,barcodes:['000002'],stock_base:'10',available_packs:'10',active:true,conversion_ok:true,requires_fefo:true,fefo_enabled:false,price:{id:'price2',retail_price:'2500.00',effective_date:date,wholesale_price:null,wholesale_minimum:null,tax_category:'standard',tax_rate:'0'},estimated_pack_cost:'1500'},
  {id:'soap',name:'Household laundry soap 1 kg',sku:'000003',brand:'',unit:'Piece',factor:'1',weighted:false,barcodes:['000003'],stock_base:'8',available_packs:'8',active:true,conversion_ok:true,requires_fefo:false,fefo_enabled:false,price:{id:'price3',retail_price:'8000.00',effective_date:date,wholesale_price:null,wholesale_minimum:null,tax_category:'standard',tax_rate:'0'},estimated_pack_cost:'5500'},
+ {id:'chocolate',name:'Chocolate bar 45g',sku:'SMK-H-0039',brand:'',unit:'Piece',factor:'1',weighted:false,barcodes:['000004'],stock_base:'9',available_packs:'9',active:true,conversion_ok:true,requires_fefo:false,fefo_enabled:false,price:{id:'price4',retail_price:'3500.00',effective_date:date,wholesale_price:null,wholesale_minimum:null,tax_category:'standard',tax_rate:'0'},estimated_pack_cost:'2000'},
 ]
 const till={id:'qa-till',store:store.id,status:'open',business_date:date,opening_float:'50000',registered_cash_sales:'0',expected_cash:'50000',closing_count:null,variance:null}
 const report={stores:[store],start:date,end:date,transactions:12,gross:'220000',refunds:'10000',net_revenue:'210000',net_tax:'0',cogs:'145000',gross_profit:'65000',gross_margin:'30.95',average_basket:'17500',days:[{date,gross:'220000',refunds:'10000',transactions:12}],posting:[],stock_value:'5500000',unvalued_balances:0,expired_lots:1,near_expiry_lots:2,expiry_rows:[{item:'Milk 500 ml',store:store.name,batch:'M1',expiry:date,remaining:'2'}],notice:'Synthetic operational records for UI tests',cashiers:[{id:'qa-cashier',name:'Synthetic cashier',transactions:12,gross:'220000',refunds:'10000',net_cash:'210000'}],outlets:[{...store,transactions:12,gross:'220000',refunds:'10000',net_cash:'210000'}],products:[{id:'rice',sku:'000001',name:'Rice 1 kg',gross:'45000',base_quantity:'10'}],categories:[{name:'Groceries',gross:'45000'}],product_notice:'Gross sales before returns'}
@@ -60,7 +61,31 @@ try {
     async function go(route){if(viewport.label==='mobile')await page.evaluate(()=>window.dispatchEvent(new Event('tafiti-sidebar-open')));await page.locator('.neo-nav-item[data-route="'+route+'"]').click();await page.locator('.neo-workspace[data-route="'+route+'"]').waitFor()}
     if(role==='Cashier'){
      await page.locator('.rc-product').first().waitFor()
-     assert.equal(await page.locator('.rc-product').count(),3)
+     assert.equal(await page.locator('.rc-product').count(),4)
+     const uploaded=page.locator('.rc-product [data-photo-source="uploaded"] img')
+     await uploaded.waitFor();assert.ok(await uploaded.evaluate(async img=>{await img.decode();return img.naturalWidth>0}))
+     const reference=page.locator('.rc-product [data-photo-source="reference"] .retail-product-reference')
+     await reference.waitFor();assert.ok(await reference.evaluate(async el=>{
+      const url=getComputedStyle(el).backgroundImage.slice(5,-2);const img=new Image();img.src=url
+      await img.decode();return img.naturalWidth>0
+     }))
+     if(viewport.label==='desktop'){
+      const main=page.locator('.neo-app-main'),sidebar=page.locator('.neo-sidebar')
+      const before=await main.boundingBox()
+      await page.getByRole('button',{name:'Collapse navigation'}).click()
+      await page.waitForFunction(()=>{const a=document.querySelector('.neo-sidebar').getBoundingClientRect(),b=document.querySelector('.neo-app-main').getBoundingClientRect();return a.width<90&&Math.abs(a.right-b.left)<=2})
+      const after=await main.boundingBox(),rail=await sidebar.boundingBox(),toggle=await page.getByRole('button',{name:'Expand navigation'}).boundingBox()
+      assert.ok(after.width-before.width>100,'Collapsed navigation must reclaim workspace width')
+      assert.ok(toggle.x+toggle.width<=rail.x+rail.width+1,'Expand control must stay within the rail')
+      await fits('collapsed checkout')
+      await page.screenshot({path:out+'/retail-checkout-collapsed.png',fullPage:true,animations:'disabled'})
+      await page.setViewportSize({width:980,height:900})
+      await page.waitForFunction(()=>Math.abs(document.querySelector('.neo-app-main').getBoundingClientRect().left)<=2)
+      await fits('tablet checkout')
+      await page.setViewportSize({width:1440,height:900})
+      await page.getByRole('button',{name:'Expand navigation'}).click()
+      await page.waitForFunction(()=>{const a=document.querySelector('.neo-sidebar').getBoundingClientRect(),b=document.querySelector('.neo-app-main').getBoundingClientRect();return a.width>200&&Math.abs(a.right-b.left)<=2})
+     }
      assert.ok(await page.getByRole('button',{name:/fresh milk 500 ml/i}).isDisabled(),'Uncontrolled expiry offer must not be selectable')
      await page.locator('.rc-product').filter({hasText:'Rice 1 kg'}).click()
      await page.getByRole('button',{name:'Increase Rice 1 kg'}).click()
@@ -119,6 +144,9 @@ try {
      await go('retail-catalogue');await page.locator('.rp-table').getByText('Rice 1 kg',{exact:true}).waitFor();await fits('catalogue')
      if(viewport.label==='mobile')assert.ok(await page.locator('.rp-catalogue-table').evaluate(el=>el.scrollWidth<=el.clientWidth+2),'Mobile product cards must not scroll sideways')
      await page.screenshot({path:out+'/retail-catalogue-'+viewport.label+'.png',fullPage:true})
+     await page.locator('.rp-table').getByRole('button',{name:'Add photo'}).first().click()
+     await page.getByLabel('Product photo (JPEG, PNG or WebP)').waitFor()
+     await page.locator('details[open]').filter({hasText:'Product photography'}).getByRole('button',{name:'Cancel',exact:true}).click()
      await page.locator('.rp-table').getByRole('button',{name:'Revise price'}).first().click()
      assert.ok(await page.getByRole('heading',{name:'Schedule price revision'}).isVisible())
      await page.locator('.rp-catalogue-table').evaluate(el=>el.scrollLeft=0)

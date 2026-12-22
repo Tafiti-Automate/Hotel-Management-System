@@ -1,0 +1,23 @@
+/* Keep the fixed navigation rail and workspace offset synchronized.
+   This final screen-only rule intentionally wins over older shell themes. */
+@media screen and (min-width:1041px){
+ .application-root.screen-app .neo-app-shell{--axis-collapsed-rail:76px}
+ .application-root.screen-app .neo-app-shell > .neo-sidebar.is-collapsed{width:var(--axis-collapsed-rail)!important}
+ .application-root.screen-app .neo-app-shell > .neo-sidebar.is-collapsed + .neo-app-main{
+  margin-left:var(--axis-collapsed-rail)!important;width:auto!important;min-width:0
+ }
+ .application-root.screen-app .neo-app-shell > .neo-sidebar.is-collapsed .neo-sidebar-brand{
+  flex-direction:column;justify-content:center;align-items:center;gap:6px!important;padding:9px 5px!important;min-height:94px!important
+ }
+ .application-root.screen-app .neo-app-shell > .neo-sidebar.is-collapsed .neo-sidebar-collapse{
+  flex:none;margin:0!important;align-self:center
+ }
+}
+@media screen and (max-width:1040px){
+ .application-root.screen-app .neo-app-shell > .neo-app-main,
+ .application-root.screen-app .neo-app-shell > .neo-sidebar.is-collapsed + .neo-app-main{margin-left:0!important;width:auto!important;min-width:0}
+ .application-root.screen-app .neo-app-shell > .neo-sidebar{width:min(318px,90vw)!important}
+}
+@media screen and (prefers-reduced-motion:reduce){
+ .application-root.screen-app .neo-app-shell > :is(.neo-app-main,.neo-sidebar){transition:none!important}
+}

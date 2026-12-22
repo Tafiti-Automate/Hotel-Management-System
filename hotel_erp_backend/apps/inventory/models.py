@@ -2924,6 +2924,14 @@ class RetailOffer(models.Model):
                        models.CheckConstraint(condition=models.Q(conversion_factor__gt=0),name='retail_offer_positive_factor')]
 
 
+class RetailOfferPhoto(models.Model):
+    """Small re-encoded product thumbnail scoped to one retail selling offer."""
+    offer = models.OneToOneField(RetailOffer, on_delete=models.CASCADE, primary_key=True, related_name='photo')
+    thumbnail = models.TextField()
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+
 class RetailBarcode(models.Model):
     id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
     store = models.ForeignKey(StoreLocation,on_delete=models.PROTECT)

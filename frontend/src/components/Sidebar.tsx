@@ -219,7 +219,9 @@ const hrNavigation: NavGroup[] = [
 export default function Sidebar() {
   const brand=useProductBrand()
   const app = useApp()
-  const [collapsed, setCollapsed] = useState(false)
+  const [desktopCollapsed, setCollapsed] = useState(false)
+  const [narrow, setNarrow] = useState(false)
+  const collapsed = desktopCollapsed && !narrow
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set())
   const role = roleKey(app.user)
@@ -269,6 +271,13 @@ export default function Sidebar() {
   }
 
   useEffect(() => {
+    const query=window.matchMedia('(max-width: 1040px)')
+    const sync=()=>{setNarrow(query.matches);if(!query.matches)setMobileOpen(false)}
+    sync();query.addEventListener('change',sync)
+    return ()=>query.removeEventListener('change',sync)
+  }, [])
+
+  useEffect(() => {
     const open = () => setMobileOpen(true)
     window.addEventListener('tafiti-sidebar-open', open)
     return () => window.removeEventListener('tafiti-sidebar-open', open)
@@ -281,7 +290,7 @@ export default function Sidebar() {
       <div className="neo-sidebar-brand">
         <span className="neo-brand-mark"><Icon name={brand.id==='i3'?'account_balance':'business_center'} size={21} color={retailTheme ? '#B9D8FF' : '#D8B46C'} /></span>
         {!collapsed && <span className="neo-brand-copy"><strong>{brand.wordmark}</strong><small>{brand.id==='i3'?brand.description:retailTheme ? 'Retail management' : 'Business Management'}</small></span>}
-        <button className="neo-icon-button neo-sidebar-collapse" onClick={() => setCollapsed((value) => !value)} aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'} title={collapsed ? 'Expand navigation' : 'Collapse navigation'}>
+        <button className="neo-icon-button neo-sidebar-collapse" onClick={() => setCollapsed((value) => !value)} aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'} title={collapsed ? 'Expand navigation' : 'Collapse navigation'} aria-expanded={!collapsed}>
           <Icon name={collapsed ? 'right_panel_open' : 'left_panel_close'} size={18} />
         </button>
         <button className="neo-icon-button neo-sidebar-mobile-close" onClick={() => setMobileOpen(false)} aria-label="Close navigation"><Icon name="close" size={19} /></button>

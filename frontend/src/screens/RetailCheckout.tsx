@@ -5,11 +5,12 @@ import {captureSessionGuard,createBackendRecord,readBackendPayload,errorMessage}
 import {amountCents,parsePending,pendingKey,signature,type Pending,type SaleLine,type CashRequest} from '../features/shared/retailCashRecovery'
 import {validateScan,printThermal,type PaperWidth,type PrintReceipt} from '../features/shared/retailDevices'
 import {useRetailActionDialog} from '../components/RetailActionDialog'
+import RetailProductImage from '../components/RetailProductImage'
 import './retail-preview.css'
 import './retail-checkout.css'
 
 type Store={id:string;name:string}
-type Offer={id:string;name:string;sku:string;unit:string;weighted:boolean;active:boolean;conversion_ok:boolean;requires_fefo:boolean;fefo_enabled:boolean;price:{retail_price:string}|null;available_packs:string}
+type Offer={id:string;name:string;sku:string;unit:string;brand?:string;factor?:string;photo_thumbnail?:string|null;weighted:boolean;active:boolean;conversion_ok:boolean;requires_fefo:boolean;fefo_enabled:boolean;price:{retail_price:string}|null;available_packs:string}
 type CartLine=SaleLine&{product:Offer}
 type Till={id:string;store:string;status:string;business_date:string;opening_float:string;registered_cash_sales:string;expected_cash:string;closing_count:string|null;variance:string|null}
 type QuoteLine={item:string;offer:string;name:string;unit:string;quantity:string;unit_price:string;gross:string;tax:string}
@@ -227,7 +228,7 @@ export default function RetailCheckout(){
  {productsError&&<p className="rc-error" role="alert">{productsError}</p>}
  {!store?<div className="rc-empty"><Package size={32}/><strong>Select an outlet</strong><p>See its configured products and prices.</p></div>:productsLoading?<div className="rc-empty" role="status">Loading products…</div>:!products.length&&!productsError?<div className="rc-empty"><Package size={32}/><strong>No matching products</strong><p>Check the search or product catalogue.</p></div>:<div className="rc-product-grid">{products.map(p=>{
  const unavailable=!p.active||!p.conversion_ok||!p.price||(p.requires_fefo&&!p.fefo_enabled)||Number(p.available_packs)<=0
- return <button type="button" className="rc-product" key={p.id} disabled={blocked||scanning||Boolean(scan.trim())||unavailable||productScope!==store} onClick={()=>add(p)}><span className="rc-product-top"><span className="rc-product-icon"><Package size={21}/></span><span className={'rc-stock '+(unavailable?'unavailable':'')}>{unavailable?'Unavailable':Number(p.available_packs).toLocaleString('en-UG',{maximumFractionDigits:4})+' in stock'}</span></span><strong>{p.name}</strong><small>{p.sku} · {p.unit}</small><span className="rc-product-price">UGX {fmt(p.price?.retail_price)}<Plus size={18}/></span></button>
+ return <button type="button" className="rc-product" key={p.id} disabled={blocked||scanning||Boolean(scan.trim())||unavailable||productScope!==store} onClick={()=>add(p)}><span className="rc-product-top"><span className={'rc-stock '+(unavailable?'unavailable':'')}>{unavailable?'Unavailable':Number(p.available_packs).toLocaleString('en-UG',{maximumFractionDigits:4})+' in stock'}</span></span><RetailProductImage product={p}/><strong>{p.name}</strong><small>{p.sku} · {p.unit}</small><span className="rc-product-price">UGX {fmt(p.price?.retail_price)}<Plus size={18}/></span></button>
  })}</div>}
  {productCount>50&&<div className="rp-heading rc-pagination"><button aria-label="Previous products" disabled={productPage===0||productsLoading} onClick={()=>setProductPage(n=>n-1)}><ChevronLeft size={17}/> Previous</button><small>Page {productPage+1} of {Math.ceil(productCount/50)}</small><button aria-label="Next products" disabled={productsLoading||(productPage+1)*50>=productCount} onClick={()=>setProductPage(n=>n+1)}>Next <ChevronRight size={17}/></button></div>}
  {cart.length>0&&<button className="rp-primary rc-mobile-basket" onClick={()=>{basketRef.current?.focus({preventScroll:true});basketRef.current?.scrollIntoView({block:'start',behavior:'auto'})}}><ShoppingCart size={18}/> View basket ({cart.length})</button>}

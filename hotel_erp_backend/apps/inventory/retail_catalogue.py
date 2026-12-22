@@ -16,7 +16,8 @@ from apps.hospitality.services import assigned_employee
 from core.combined_workspace import require_branch_sector, effective_modules
 from apps.materials_control.models import OutletAssignment
 from apps.audit_logs.services import record_audit
-from .models import Item, UnitOfMeasure, StoreLocation, InventoryBalance, InventoryBatch, RetailOffer, RetailBarcode, RetailPrice
+from .models import Item, UnitOfMeasure, StoreLocation, InventoryBalance, InventoryBatch, RetailOffer, RetailBarcode, RetailPrice, RetailOfferPhoto
+from .retail_photos import make_thumbnail, MAX_INPUT_CHARS
 
 ZERO=Decimal('0')
 MANAGERS=('Cost Controller','Financial Manager','General Manager')
@@ -112,7 +113,8 @@ def catalogue_rows(offers,store,manager):
         except DjangoValidationError:factor=None
         conversion_ok=factor==o.conversion_factor and o.item.base_unit_id is not None
         p=prices.get(o.pk)
-        row=dict(id=str(o.pk),item_id=str(o.item_id),sku=o.item.sku,name=o.item.name,brand=o.item.brand,
+        photo=getattr(o,'photo',None)
+        row=dict(photo_thumbnail=photo.thumbnail if photo else None,id=str(o.pk),item_id=str(o.item_id),sku=o.item.sku,name=o.item.name,brand=o.item.brand,
                  unit=str(o.unit),factor=str(o.conversion_factor),weighted=o.weighted,barcodes=[x.code for x in o.barcodes.all()],
                  stock_base=str(available),available_packs=str((available/o.conversion_factor).quantize(Decimal('.0001'),rounding='ROUND_DOWN')),
                  active=o.is_active,conversion_ok=conversion_ok,requires_fefo=needs_fefo,fefo_enabled=enabled(),price=price_data(p,manager),
@@ -136,7 +138,7 @@ class RetailCatalogue(APIView):
         q=request.query_params.get('q','').strip()[:100]
         exact=request.query_params.get('barcode','').strip()[:100]
         offset=serializers.IntegerField(min_value=0,max_value=1000000).run_validation(request.query_params.get('offset',0))
-        qs=RetailOffer.objects.filter(store=store,item__is_active=True,item__business_type='resale_revenue').select_related('item','unit').prefetch_related('barcodes')
+        qs=RetailOffer.objects.filter(store=store,item__is_active=True,item__business_type='resale_revenue').select_related('item','unit','photo').prefetch_related('barcodes')
         if not manager:qs=qs.filter(is_active=True)
         if exact:qs=qs.filter(barcodes__store=store,barcodes__code=exact)
         elif q:qs=qs.filter(Q(item__name__icontains=q)|Q(item__sku__icontains=q)|Q(barcodes__code__icontains=q)).distinct()
@@ -193,6 +195,34 @@ class RetailBarcodeAliases(APIView):
             record_audit(action='retail_barcodes_added',entity_type='inventory.RetailOffer',entity_id=str(offer.pk),actor=request.user,
                 metadata={'store':str(offer.store_id),'barcodes':new})
         return output({'id':str(offer.pk),'added':new,'barcodes':list(offer.barcodes.order_by('code').values_list('code',flat=True))},201 if new else 200)
+
+
+class RetailProductPhotoInput(serializers.Serializer):
+    image=serializers.CharField(allow_null=True,max_length=MAX_INPUT_CHARS)
+
+
+class RetailProductPhoto(APIView):
+    permission_classes=[IsAuthenticated]
+    @transaction.atomic
+    def post(self,request,offer_id):
+        employee,stores,_=context(request,write=True)
+        serializer=RetailProductPhotoInput(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        Branch.objects.select_for_update().get(pk=employee.branch_id)
+        offer=RetailOffer.objects.filter(pk=offer_id,store__in=stores,is_active=True,item__is_active=True,item__business_type='resale_revenue',unit__is_active=True).first()
+        if not offer:raise NotFound('Active retail offer not found.')
+        raw=serializer.validated_data['image']
+        thumbnail=make_thumbnail(raw) if raw is not None else None
+        previous=RetailOfferPhoto.objects.filter(offer=offer).first()
+        if (previous.thumbnail if previous else None)!=thumbnail:
+            if thumbnail:
+                RetailOfferPhoto.objects.update_or_create(offer=offer,defaults={'thumbnail':thumbnail,'updated_by':request.user})
+            elif previous:
+                previous.delete()
+            record_audit(action='retail_product_photo_updated' if thumbnail else 'retail_product_photo_removed',
+                entity_type='inventory.RetailOffer',entity_id=str(offer.pk),actor=request.user,
+                metadata={'store':str(offer.store_id),'item':str(offer.item_id)})
+        return output({'id':str(offer.pk),'photo_thumbnail':thumbnail})
 
 
 class PromotionInput(serializers.Serializer):

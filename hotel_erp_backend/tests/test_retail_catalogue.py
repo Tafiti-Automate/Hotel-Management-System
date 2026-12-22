@@ -3,7 +3,7 @@ from decimal import Decimal
 import pytest
 from django.test import override_settings
 from django.utils import timezone
-from apps.inventory.models import Category,Item,UnitOfMeasure,ItemUnitPrice,InventoryBalance,RetailOffer,RetailPrice
+from apps.inventory.models import Category,Item,UnitOfMeasure,ItemUnitPrice,InventoryBalance,RetailOffer,RetailPrice,RetailOfferPhoto
 from apps.materials_control.models import OutletAssignment
 from .test_hospitality_api import operational_context
 
@@ -59,6 +59,36 @@ def test_retail_catalogue_is_gated_scoped_and_preserves_stock(operational_contex
         assert cashier.get(root,dict(query,barcode='000001')).data['count']==0
         other_cc,_=c['staff']('Cost Controller','retail-other-cost',c['b'])
         assert other_cc.post(aliases,{'barcodes':['001111']},format='json').status_code==404
+
+        # Thumbnail storage is scoped to the selling unit and cannot change price or stock.
+        from base64 import b64encode, b64decode
+        from io import BytesIO
+        from PIL import Image
+        image=BytesIO()
+        Image.new('RGBA',(800,400),(230,180,40,128)).save(image,format='PNG')
+        raw='data:image/png;base64,'+b64encode(image.getvalue()).decode('ascii')
+        photo_url=root+res.data['id']+'/photo/'
+        assert row['photo_thumbnail'] is None
+        assert cashier.post(photo_url,{'image':raw},format='json').status_code==403
+        assert other_cc.post(photo_url,{'image':raw},format='json').status_code==404
+        assert cc.post(photo_url,{'image':'https://other.example/product.jpg'},format='json').status_code==400
+        assert cc.post(photo_url,{'image':'data:image/svg+xml;base64,PHN2Zz4='},format='json').status_code==400
+        assert cc.post(photo_url,{'image':'data:image/jpeg;base64,AAAA'},format='json').status_code==400
+        upload=cc.post(photo_url,{'image':raw},format='json')
+        assert upload.status_code==200,upload.data
+        thumbnail=upload.data['photo_thumbnail']
+        assert thumbnail.startswith('data:image/jpeg;base64,')
+        with Image.open(BytesIO(b64decode(thumbnail.split(',')[1]))) as decoded:
+            assert decoded.format=='JPEG' and decoded.size==(320,160) and decoded.mode=='RGB'
+        assert len(thumbnail)<33000
+        assert RetailOfferPhoto.objects.filter(offer_id=res.data['id']).count()==1
+        new_row=cashier.get(root,query).data['results'][0]
+        assert new_row['photo_thumbnail']==thumbnail
+        assert new_row['price']['retail_price']=='150.00' and Decimal(new_row['available_packs'])==15
+        assert cashier.get(root,dict(query,barcode='002345')).data['results'][0]['photo_thumbnail'] is None
+        assert cc.post(photo_url,{'image':None},format='json').status_code==200
+        assert not RetailOfferPhoto.objects.filter(offer_id=res.data['id']).exists()
+        assert cashier.get(root,query).data['results'][0]['photo_thumbnail'] is None
     b.refresh_from_db()
     assert b.quantity_in_stock==20 and b.quantity_reserved==2 and b.quantity_quarantined==3
 
