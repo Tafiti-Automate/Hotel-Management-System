@@ -2,6 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {workspaceScope,readRegisterView,writeRegisterView,readWorkspaceScroll,writeWorkspaceScroll,clearRegisterViews} from './registerContinuity.ts'
 import {readFileSync} from 'node:fs'
+import {runGuardedNavigation} from './navigationGuard.ts'
 const identity={id:'qa',role:'Store Keeper',branchId:'p1',departmentId:'stores',isSuperuser:false,permissions:['b','a']}
 test('view scope includes generation, identity, role, property, permissions and route',()=>{
  const a=workspaceScope(1,identity,'Main','orders')
@@ -24,6 +25,35 @@ test('navigation and dirty form protections remain connected',()=>{
  assert.match(form,/Discard unsaved changes/)
  assert.match(form,/beforeunload/)
  assert.match(form,/onChangeCapture/)
- assert.match(ctx,/if\(!canNavigate\(\)\)/)
+ assert.match(form,/addEventListener\('hotel:before-navigation',guard\)/)
+ assert.match(ctx,/CustomEvent\('hotel:before-navigation',\{cancelable:true,detail:\{resume\}\}\)/)
+ assert.match(ctx,/runGuardedNavigation\(canNavigate,action,captureSessionGuard\(\)\)/)
+ assert.match(ctx,/runGuardedNavigation\(canNavigate,resume,valid\)/)
+ assert.match(ctx,/navTo: \(route, label\) => \{[\s\S]*?guardNavigation\(/)
  assert.match(ctx,/clearRegisterViews\(\)/)
+})
+
+test('navigation runs immediately once when all guards permit it',()=>{
+ let actions=0,dispatches=0,resume
+ assert.equal(runGuardedNavigation(cb=>{resume=cb;dispatches++;return true},()=>actions++,()=>true),true)
+ resume();resume()
+ assert.equal(actions,1);assert.equal(dispatches,1)
+})
+test('canceled navigation retries every guard after confirmation and runs once',()=>{
+ let actions=0,dispatches=0,resume,cartDirty=true,formDirty=true
+ const dispatch=cb=>{resume=cb;dispatches++;return !cartDirty&&!formDirty}
+ assert.equal(runGuardedNavigation(dispatch,()=>actions++,()=>true),false)
+ const first=resume
+ assert.equal(actions,0)
+ cartDirty=false;first()
+ assert.equal(dispatches,2);assert.equal(actions,0,'Another dirty form still vetoes navigation')
+ formDirty=false;resume();resume();first()
+ assert.equal(dispatches,3);assert.equal(actions,1)
+})
+test('cancel and a changed session cannot resume a deferred navigation',()=>{
+ let actions=0,dispatches=0,resume,current=true,permitted=false
+ assert.equal(runGuardedNavigation(cb=>{resume=cb;dispatches++;return permitted},()=>actions++,()=>current),false)
+ assert.equal(actions,0)
+ current=false;permitted=true;resume()
+ assert.equal(actions,0);assert.equal(dispatches,1)
 })

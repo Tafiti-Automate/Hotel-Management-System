@@ -24,13 +24,14 @@ const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Kampala',year:
 export default function RetailCheckout(){
  const app=useApp(),user=app.user.id,key=pendingKey(user)
  const [stores,setStores]=useState<Store[]>([]),[store,setStore]=useState(''),[tills,setTills]=useState<Till[]>([]),[enabled,setEnabled]=useState(false),[fictional,setFictional]=useState(false),[loading,setLoading]=useState(true)
- const [cart,setCartState]=useState<CartLine[]>([]),[held,setHeld]=useState<CartLine[]|null>(null),[scan,setScan]=useState(''),[matches,setMatches]=useState<Offer[]>([])
+ const [cart,setCartState]=useState<CartLine[]>([]),[held,setHeldState]=useState<CartLine[]|null>(null),[scan,setScan]=useState(''),[matches,setMatches]=useState<Offer[]>([])
  const [productQuery,setProductQuery]=useState(''),[productPage,setProductPage]=useState(0),[products,setProducts]=useState<Offer[]>([]),[productCount,setProductCount]=useState(0),[productsLoading,setProductsLoading]=useState(false),[productsError,setProductsError]=useState('')
  const galleryVersion=useRef(0)
  const [productScope,setProductScope]=useState(''),[productRefresh,setProductRefresh]=useState(0)
  const [quoted,setQuoted]=useState<{store:string;signature:string;value:Quote}|null>(null),[quoting,setQuoting]=useState(false),[quoteError,setQuoteError]=useState('')
  const [paper,setPaper]=useState<PaperWidth>(80),[queued,setQueued]=useState(0),[failedScans,setFailedScans]=useState<string[]>([])
- const scanQueue=useRef<string[]>([]),cartRef=useRef<CartLine[]>([]),nameSearchLock=useRef(false)
+ const scanQueue=useRef<string[]>([]),cartRef=useRef<CartLine[]>([]),heldRef=useRef<CartLine[]|null>(null),nameSearchLock=useRef(false)
+ const setHeld=(next:CartLine[]|null)=>{heldRef.current=next;setHeldState(next)}
  const setCart=(update:CartLine[]|((old:CartLine[])=>CartLine[]))=>{const next=typeof update==='function'?update(cartRef.current):update;cartRef.current=next;setCartState(next)}
  const [confirmedLots,setConfirmedLots]=useState('')
  const [cash,setCash]=useState(''),[float,setFloat]=useState(''),[count,setCount]=useState(''),[pending,setPending]=useState<Pending|null>(null),[storageError,setStorageError]=useState('')
@@ -70,7 +71,7 @@ export default function RetailCheckout(){
  },[historyTill,historyPage,last])
  useEffect(()=>{const stop=(event:Event)=>{
   if(actionLock.current||scanLock.current||isOpen()){event.preventDefault();return}
-  if(!cartRef.current.length&&!held)return
+  if(event.defaultPrevented||(!cartRef.current.length&&!heldRef.current))return
   event.preventDefault()
   const valid=captureSessionGuard(),resume=(event as CustomEvent<{resume?:()=>void}>).detail?.resume
   void ask({title:'Discard unsaved baskets?',message:'Current and held baskets will be cleared. Saved pending payments remain recoverable.'+(resume?'':' After discarding, select your destination again.'),confirmLabel:'Discard baskets',cancelLabel:'Keep selling',tone:'danger'}).then(answer=>{
@@ -78,7 +79,7 @@ export default function RetailCheckout(){
    setCart([]);setHeld(null);setCash('');setScan('');setFailedScans([]);setMatches([])
    setNotice('Unsaved baskets discarded.');resume?.()
   })
- };window.addEventListener('hotel:before-navigation',stop);return()=>window.removeEventListener('hotel:before-navigation',stop)},[held,ask,isOpen])
+ };window.addEventListener('hotel:before-navigation',stop);return()=>window.removeEventListener('hotel:before-navigation',stop)},[ask,isOpen])
  // Product browsing uses the same authorized, outlet-scoped catalogue as scanning.
  useEffect(()=>{
   const id=++galleryVersion.current,valid=captureSessionGuard()

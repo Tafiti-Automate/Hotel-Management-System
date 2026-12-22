@@ -27,6 +27,7 @@ import { labelForRoute, pathForRoute, routeFromPath } from '../lib/navigation'
 import { isUnauthorizedError } from '../features/shared/httpError'
 import { RefreshCoordinator } from '../features/shared/refreshCoordinator'
 import { clearRegisterViews } from '../features/shared/registerContinuity'
+import { runGuardedNavigation } from '../features/shared/navigationGuard'
 import { requiresSharedSnapshot,type SnapshotMode } from '../features/shared/workspaceIsolation'
 import type {SnapshotResourceStatus} from '../features/shared/snapshotReadPlan'
 import { sameAuthority } from '../features/shared/sessionAuthority'
@@ -290,10 +291,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const lastWorkspacePath=useRef('')
   const canNavigate=useCallback((resume?:()=>void)=>window.dispatchEvent(new CustomEvent('hotel:before-navigation',{cancelable:true,detail:{resume}})),[])
   const guardNavigation=useCallback((action:()=>void)=>{
-    const valid=captureSessionGuard()
-    let completed=false
-    const resume=()=>{if(!completed&&valid()){completed=true;action()}}
-    if(canNavigate(resume)){completed=true;action()}
+    runGuardedNavigation(canNavigate,action,captureSessionGuard())
   },[canNavigate])
 
   useEffect(() => {
@@ -325,11 +323,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           form: null, confirm: null, reportId: null,
         }))
       }
-      if(!canNavigate(()=>{if(valid())resume()})){
+      if(!runGuardedNavigation(canNavigate,resume,valid)){
         if(lastWorkspacePath.current)window.history.pushState({},'',lastWorkspacePath.current)
-        return
       }
-      resume()
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
