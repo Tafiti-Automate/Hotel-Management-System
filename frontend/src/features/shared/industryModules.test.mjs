@@ -34,3 +34,11 @@ test('combined installation opens the correct authenticated operating workspace'
  assert.equal(canAccessRoute({...hotel,industryModules:['core']},'front-desk-reservations'),false)
  assert.equal(sameAuthority(cashier,{...cashier,industryModules:hotel.industryModules}),false)
 })
+
+test('barcode centre is restricted to retail cost control and catalogue entitlement',()=>{
+ const retail={...base,role:'Cost Controller',deploymentProfile:'combined',industryModules:['core','retail_catalogue']}
+ assert.equal(canAccessRoute(retail,'retail-barcodes'),true)
+ for(const role of ['Cashier','General Manager','Financial Manager','Store Keeper'])assert.equal(canAccessRoute({...retail,role},'retail-barcodes'),false)
+ assert.equal(canAccessRoute({...retail,isSuperuser:true},'retail-barcodes'),false)
+ assert.equal(canAccessRoute({...retail,industryModules:['core','hospitality']},'retail-barcodes'),false)
+})

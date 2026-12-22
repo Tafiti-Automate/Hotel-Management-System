@@ -136,3 +136,83 @@ def test_promotion_server_price_restore_and_schedule_protection(operational_cont
             assert restored.status_code==200,restored.data
             assert Decimal(restored.data['gross'])==260
         assert RetailPrice.objects.filter(offer_id=offer).count()==3
+
+
+@pytest.mark.django_db
+def test_internal_barcode_and_label_batch_permissions_and_checkout_lookup(operational_context):
+    from apps.inventory.models import RetailBarcode
+    from apps.inventory.retail_barcode_codes import label_geometry
+    c = operational_context
+    cc, _ = c['staff']('Cost Controller', 'label-cost', c['a'])
+    other, _ = c['staff']('Cost Controller', 'label-other', c['b'])
+    cashier, emp = c['staff']('Cashier', 'label-cashier', c['a'])
+    manager, _ = c['staff']('General Manager', 'label-manager', c['a'])
+    OutletAssignment.objects.create(employee=emp, outlet=c['outlet_a'], is_active=True)
+    unit = UnitOfMeasure.objects.create(name='Label piece', abbreviation='LBP')
+    category = Category.objects.create(name='Label products')
+    store = str(c['outlet_a'].pk)
+    root = '/api/v1/retail-catalogue/'
+    generate = root + 'internal-barcodes/'
+    preview = root + 'labels/preview/'
+    payload = dict(store=store, unit=str(unit.pk), price=dict(
+        effective_date=str(timezone.localdate()), retail_price='150.00', tax_category='standard',
+        tax_rate='18', evidence='Approved label testing price'))
+    with override_settings(AXIS_DEPLOYMENT_PROFILE='retail_preview'):
+        offers = []
+        for n in range(2):
+            item = Item.objects.create(category=category, name=f'Label product {n}', sku=f'LABEL-{n}',
+                unit='piece', base_unit=unit, business_type='resale_revenue', reorder_level=0)
+            InventoryBalance.objects.create(item=item, store=c['outlet_a'], quantity_in_stock=20, weighted_average_cost=100)
+            response = cc.post(root, dict(payload, item=str(item.pk), barcodes=[f'00012345678{n}']), format='json')
+            assert response.status_code == 201, response.data
+            offers.append(response.data['id'])
+        request = dict(store=store, offer_ids=offers)
+        assert cashier.post(generate, request, format='json').status_code == 403
+        assert manager.post(generate, request, format='json').status_code == 403
+        assert other.post(generate, request, format='json').status_code == 404
+        assert cc.post(generate, dict(request, offer_ids=[offers[0], offers[0]]), format='json').status_code == 400
+        assert cc.post(root + offers[0] + '/barcodes/', {'barcodes':['AX-1234567890']}, format='json').status_code == 400
+        allocated = cc.post(generate, request, format='json')
+        assert allocated.status_code == 200, allocated.data
+        codes = {row['offer']:row['code'] for row in allocated.data['results']}
+        assert len(set(codes.values())) == 2 and all(code.startswith('AX-') for code in codes.values())
+        assert cc.post(generate, request, format='json').data == allocated.data
+        assert RetailBarcode.objects.filter(kind='internal').count() == 2
+        raw = cashier.get(root, {'store':store, 'barcode':codes[offers[0]]})
+        assert raw.status_code == 200 and raw.data['results'][0]['id'] == offers[0]
+        assert {'code':codes[offers[0]], 'kind':'internal'} in raw.data['results'][0]['barcode_details']
+        assert raw.data['results'][0]['price']['retail_price'] == '150.00'
+        assert Decimal(raw.data['results'][0]['available_packs']) == 20
+        rows = [{'offer':offers[0], 'code':'000123456780', 'quantity':2},
+                {'offer':offers[1], 'code':codes[offers[1]], 'quantity':3}]
+        batch = dict(store=store, label_size='50x30', include_price=True, labels=rows)
+        assert cashier.post(preview, batch, format='json').status_code == 403
+        assert other.post(preview, batch, format='json').status_code == 404
+        assert cc.post(preview, dict(batch, labels=[dict(rows[0], code=codes[offers[1]])]), format='json').status_code == 404
+        assert cc.post(preview, dict(batch, labels=[dict(rows[0], quantity=200), rows[1]]), format='json').status_code == 400
+        assert cc.post(preview, dict(batch, labels=[rows[0], rows[0]]), format='json').status_code == 400
+        labels = cc.post(preview, batch, format='json')
+        assert labels.status_code == 200, labels.data
+        assert labels.data['total'] == 5 and labels.data['width_mm'] == 50
+        for row, line in zip(labels.data['labels'], rows):
+            assert row['code'] == line['code'] and row['price'] == '150.00'
+            assert row['bars'][0]['x'] == 10
+            assert row['modules'] - row['bars'][-1]['x'] - row['bars'][-1]['width'] == 10
+            assert row['width_mm'] <= 46
+        assert cc.post(preview, dict(batch, include_price=False), format='json').data['labels'][0]['price'] is None
+        assert RetailPrice.objects.count() == 2 and RetailBarcode.objects.count() == 4
+        assert not InventoryBalance.objects.filter(item__sku__startswith='LABEL-').exclude(quantity_in_stock=20).exists()
+
+
+def test_code128_encoder_with_exact_leading_zeros_and_physical_width():
+    from apps.inventory.retail_barcode_codes import label_geometry
+    a = label_geometry('000123456780', 50)
+    b = label_geometry('000123456781', 50)
+    assert a['bars'] != b['bars']
+    # Known Code 128 B start symbol (211214); a 10-module quiet zone precedes it.
+    c = label_geometry('ABC', 50)
+    assert c['bars'][:3] == [{'x':10,'width':2},{'x':13,'width':1},{'x':16,'width':1}]
+    with pytest.raises(ValueError):
+        label_geometry('A'*100, 50)
+    with pytest.raises(ValueError):
+        label_geometry('invalid barcode', 80)

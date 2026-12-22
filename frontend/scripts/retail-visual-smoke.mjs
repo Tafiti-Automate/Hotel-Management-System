@@ -39,6 +39,9 @@ try {
       const q=(url.searchParams.get('q')||'').toLowerCase(),barcode=url.searchParams.get('barcode')
       const list=products.filter(p=>barcode?p.barcodes.includes(barcode):!q||(p.name+' '+p.sku).toLowerCase().includes(q))
       payload={stores:[store],results:url.searchParams.get('store')?list:[],count:list.length,manager:role==='Cost Controller'}
+     }else if(path.endsWith('/retail-catalogue/labels/preview')){
+      const body=req.postDataJSON();assert.equal(role,'Cost Controller');assert.equal(body.store,store.id)
+      payload={store:store.name,width_mm:50,height_mm:30,total:body.labels.reduce((n,r)=>n+r.quantity,0),labels:body.labels.map(r=>{const p=products.find(p=>p.id===r.offer);return {...r,name:p.name,sku:p.sku,unit:p.unit,price:null,modules:88,width_mm:33.528,bars:[{x:10,width:2},{x:13,width:1},{x:16,width:1},{x:76,width:2}]}})}
      }else if(path.endsWith('/retail-checkout/tills'))payload={pilot_enabled:true,fictional_demo:false,tills:[till]}
      else if(path.endsWith('/retail-checkout/quote')){
       const body=req.postDataJSON(),lines=body.lines.map(l=>{const p=products.find(p=>p.id===l.offer);return {offer:l.offer,item:p.id,name:p.name,unit:p.unit,quantity:l.quantity,unit_price:p.price.retail_price,gross:(Number(l.quantity)*Number(p.price.retail_price)).toFixed(2),tax:'0'}})
@@ -60,6 +63,7 @@ try {
     async function fits(label){assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+' does not fit viewport')}
     async function go(route){if(viewport.label==='mobile')await page.evaluate(()=>window.dispatchEvent(new Event('tafiti-sidebar-open')));await page.locator('.neo-nav-item[data-route="'+route+'"]').click();await page.locator('.neo-workspace[data-route="'+route+'"]').waitFor()}
     if(role==='Cashier'){
+     assert.equal(await page.locator('.neo-nav-item[data-route="retail-barcodes"]').count(),0)
      await page.locator('.rc-product').first().waitFor()
      assert.equal(await page.locator('.rc-product').count(),4)
      const uploaded=page.locator('.rc-product [data-photo-source="uploaded"] img')
@@ -152,6 +156,16 @@ try {
      await page.locator('.rp-catalogue-table').evaluate(el=>el.scrollLeft=0)
      await page.evaluate(()=>{document.activeElement?.blur();window.scrollTo(0,0)})
      await page.screenshot({path:out+'/retail-price-editor-'+viewport.label+'.png',fullPage:true})
+     await go('retail-barcodes')
+     await page.getByRole('heading',{name:'Barcode & label management'}).waitFor()
+     const riceRow=page.locator('.bl-table tbody tr').filter({hasText:'Rice 1 kg'})
+     await riceRow.getByRole('button',{name:'Add label',exact:true}).click()
+     await page.getByLabel('Copies for 000001').fill('3')
+     await page.getByRole('button',{name:'Preview labels'}).click()
+     await page.getByRole('button',{name:'Print 3 labels'}).waitFor()
+     assert.equal(await page.getByRole('img',{name:'Barcode 000001'}).count(),1)
+     await fits('barcode label centre')
+     await page.screenshot({path:out+'/retail-barcode-centre-'+viewport.label+'.png',fullPage:true})
     }
     assert.equal(cashWrites,0,'Visual smoke must not post cash receipts')
     assert.equal(browserDialogs,0,'Retail actions must not invoke browser prompts')

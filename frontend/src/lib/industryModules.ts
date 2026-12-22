@@ -3,7 +3,7 @@
 export type IndustryModule='core'|'hospitality'|'retail_catalogue'|'retail_checkout'|'retail_returns'|'retail_analytics'|'retail_devices'
 export type IndustryAccess={industryModules?:IndustryModule[]|null;deploymentProfile?:'hospitality'|'retail_preview'|'combined'}
 export const hospitalityRoutes=new Set(['bar-pos','front-desk-reservations','front-desk-rooms','pos-menu-management','recipes-production','recipes-detail','menu-engineering','pos-control','pos-reconciliation','pos-report-centre','hotel-night-audit','accommodation-billing','housekeeping-centre','maintenance-centre','laundry-centre','minibar-centre','events-centre','recreation-centre','lost-property-centre','membership-centre','delivery-centre','electronic-clearing'])
-const retail:Record<string,IndustryModule>={'retail-catalogue':'retail_catalogue','retail-checkout':'retail_checkout','retail-returns':'retail_returns','retail-performance':'retail_analytics','retail-devices':'retail_devices','retail-checkout-preview':'retail_devices'}
+const retail:Record<string,IndustryModule>={'retail-barcodes':'retail_catalogue','retail-catalogue':'retail_catalogue','retail-checkout':'retail_checkout','retail-returns':'retail_returns','retail-performance':'retail_analytics','retail-devices':'retail_devices','retail-checkout-preview':'retail_devices'}
 export function hasIndustryModule(user:IndustryAccess,module:IndustryModule):boolean{
  if(user.industryModules!=null)return user.industryModules.includes(module)
  if(user.deploymentProfile==='combined')return module==='core'

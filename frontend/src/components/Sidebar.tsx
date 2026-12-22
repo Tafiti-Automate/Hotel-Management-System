@@ -243,7 +243,7 @@ export default function Sidebar() {
   const hotelGroups = app.activeModule !== 'hr' ? [...billingGroups,{heading:'Hotel operations',items:[{route:'housekeeping-centre',label:'Housekeeping Management',icon:'cleaning_services'},{route:'maintenance-centre',label:'Engineering & Maintenance',icon:'build'},{route:'laundry-centre',label:'Laundry & Linen',icon:'local_laundry_service'},{route:'minibar-centre',label:'Minibar Management',icon:'local_bar'},{route:'events-centre',label:'Conference & Events',icon:'event'},{route:'recreation-centre',label:'Recreation & Wellness',icon:'pool'},{route:'lost-property-centre',label:'Lost & Found',icon:'lost_property'}]}] : billingGroups
   const retailGroups: NavGroup[] = [
     {heading:'Trading',items:[{route:'retail-checkout',label:'Point of sale',icon:'point_of_sale'},{route:'retail-returns',label:'Returns & refunds',icon:'receipt_long'}]},
-    {heading:'Retail management',items:[{route:'retail-performance',label:'Sales dashboard',icon:'analytics'},{route:'retail-catalogue',label:'Product catalogue',icon:'inventory_2'}]},
+    {heading:'Retail management',items:[{route:'retail-performance',label:'Sales dashboard',icon:'analytics'},{route:'retail-catalogue',label:'Product catalogue',icon:'inventory_2'},{route:'retail-barcodes',label:'Barcode & labels',icon:'barcode'}]},
     {heading:'Counter support',items:[{route:'retail-devices',label:'POS diagnostics',icon:'devices'}]},
   ]
   const profileGroups = app.activeModule !== 'hr' && retailGroups.some(group=>group.items.some(item=>canAccessRoute(app.user,item.route)))

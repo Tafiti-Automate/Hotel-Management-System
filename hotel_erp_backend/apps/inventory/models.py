@@ -2937,9 +2937,14 @@ class RetailBarcode(models.Model):
     store = models.ForeignKey(StoreLocation,on_delete=models.PROTECT)
     offer = models.ForeignKey(RetailOffer,on_delete=models.PROTECT,related_name='barcodes')
     code = models.CharField(max_length=100)
+    kind = models.CharField(max_length=12, choices=[('registered','Registered'),('internal','Internal')], default='registered')
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=('store','code'),name='retail_barcode_store_code')]
+        constraints = [
+            models.UniqueConstraint(fields=('store','code'),name='retail_barcode_store_code'),
+            models.UniqueConstraint(fields=('code',),condition=models.Q(kind='internal'),name='retail_internal_code_unique'),
+            models.UniqueConstraint(fields=('offer',),condition=models.Q(kind='internal'),name='retail_internal_offer_unique'),
+        ]
 
 
 class RetailPrice(models.Model):

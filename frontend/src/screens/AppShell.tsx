@@ -28,6 +28,7 @@ const ReportView = lazy(() => import('./ReportView'))
 const HotelProfile = lazy(() => import('./HotelProfile'))
 const RetailCheckoutPreview = lazy(() => import('./RetailCheckoutPreview'))
 const RetailCatalogue = lazy(() => import('./RetailCatalogue'))
+const RetailBarcodeCentre = lazy(() => import('./RetailBarcodeCentre'))
 const RetailCheckout = lazy(() => import('./RetailCheckout'))
 const RetailReturns = lazy(() => import('./RetailReturns'))
 const RetailPerformance = lazy(() => import('./RetailPerformance'))
@@ -163,6 +164,7 @@ export default function AppShell() {
   else if (route === 'bar-pos') content = <BarPosWorkspace />
   else if (route === 'retail-checkout-preview') content = <RetailCheckoutPreview />
   else if (route === 'retail-catalogue') content = <RetailCatalogue />
+  else if (route === 'retail-barcodes') content = <RetailBarcodeCentre />
   else if (route === 'retail-checkout') content = <RetailCheckout />
   else if (route === 'retail-returns') content = <RetailReturns />
   else if (route === 'retail-performance') content = <RetailPerformance />

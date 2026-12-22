@@ -3,6 +3,7 @@ import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { canAccessRoute } from './access'
 import { routeFromPath } from './navigation'
+import type { IndustryModule, IndustryAccess } from './industryModules'
 
 const SESSION_COOKIE = 'hms_server_session'
 
@@ -25,6 +26,8 @@ export async function authorizeWorkspace(pathname: string): Promise<void> {
     permissions?: string[]
     is_superuser?: boolean
     id?: string
+    deployment_profile?: IndustryAccess['deploymentProfile']
+    industry_modules?: IndustryModule[] | null
   } | null = null
   let response: Response
   try {
@@ -45,6 +48,8 @@ export async function authorizeWorkspace(pathname: string): Promise<void> {
     role: identity.role,
     permissions: Array.isArray(identity.permissions) ? identity.permissions : [],
     isSuperuser: Boolean(identity.is_superuser),
+    deploymentProfile: identity.deployment_profile,
+    industryModules: Array.isArray(identity.industry_modules) ? identity.industry_modules : null,
   }, route)
   if (!allowed) redirect('/dashboard')
 }

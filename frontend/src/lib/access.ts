@@ -241,6 +241,7 @@ export function canAccessRoute(user: AccessUser, route: string): boolean {
   if (route === 'retail-performance') return isRetailWorkspace(user) && !user.isSuperuser && ['general manager','financial manager','cost controller'].includes(role)
   if (route === 'retail-returns') return isRetailWorkspace(user) && !user.isSuperuser && ['cashier','general manager','cost controller'].includes(role)
   if (route === 'retail-checkout') return isRetailWorkspace(user) && !user.isSuperuser && role === 'cashier'
+  if (route === 'retail-barcodes') return isRetailWorkspace(user) && !user.isSuperuser && role === 'cost controller'
   if (route === 'retail-catalogue') return isRetailWorkspace(user) && !user.isSuperuser && ['cashier','cost controller','financial manager','general manager'].includes(role)
   if (route === 'retail-checkout-preview') return isRetailWorkspace(user) && (user.isSuperuser || retailPreviewRoles.has(role))
   if (isRetailWorkspace(user) && (hospitalityOnly.has(route) || route.startsWith('front-office-'))) return false
