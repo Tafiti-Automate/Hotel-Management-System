@@ -3,12 +3,14 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from apps.departments.models import Branch
+from core.combined_workspace import branch_sector
 from apps.employees.models import PayrollPeriod
 from .financial_reports import FinancialBase, DateInput
 from .customer_receipts import authorized
@@ -39,7 +41,7 @@ def split(mapping,amounts):
     return groups
 
 
-def payroll_trace(branch,start,end,mapping):
+def payroll_trace(branch,start,end,mapping,*,groups=GROUPS,labels=LABELS):
     coverage=[];trace=[];notes=[];linked=defaultdict(lambda:ZERO);complete=True
     # Month-end is the accrual date. No partial month payroll estimate.
     periods=PayrollPeriod.objects.filter(branch_id=branch,status='posted',
@@ -69,10 +71,10 @@ def payroll_trace(branch,start,end,mapping):
                     if g[k]<=0:continue
                     code=m[k]
                     rule=mapping.get(code) if mapping is not None else None
-                    group=rule['row'] if rule and rule.get('row') in GROUPS else None
+                    group=rule['row'] if rule and rule.get('row') in groups else None
                     expenses[code]+=g[k]
                     staged.append(dict(period=p.label,department=g['name'],expense_type=k,account=code,
-                        mapped_group=LABELS[group] if group is not None else 'UNMAPPED',amount=money(g[k]),group=group,value=g[k]))
+                        mapped_group=labels[group] if group is not None else 'UNMAPPED',amount=money(g[k]),group=group,value=g[k]))
             lines=list(j.lines.select_related('account'))
             actual=defaultdict(lambda:ZERO)
             for l in lines:
@@ -101,11 +103,66 @@ def payroll_trace(branch,start,end,mapping):
     return coverage,trace,linked,complete,notes
 
 
+def retail_branch_performance(branch_id,start,end):
+    """Consolidated retail branch P&L, not inferred department allocations.
+
+    The hotel client's row numbers are not a chart of accounts for retail.
+    Roll up all posted in-scope P&L accounts once, and separately validate
+    linked payroll evidence using the existing source reconciliation.
+    """
+    group=0
+    label='Supermarket operations (branch total)'
+    accounts=LedgerAccount.objects.filter(branch_id=branch_id)
+    mapping={code:{'row':group} for code in accounts.filter(kind='expense').values_list('code',flat=True)}
+    coverage,trace,linked,complete,notes=payroll_trace(
+        branch_id,start,end,mapping,groups=(group,),labels={group:label})
+    output=dict(department_performance=[],performance_totals=[],payroll_coverage=coverage,
+                payroll_department_trace=trace,notices=notes)
+    notes.extend([
+        {'label':'Posted retail branch revenue and expenses only. No hotel account mapping or assumed department allocation is used.'},
+        {'label':'Payroll is a subset of posted expenses, not an additional deduction. Absence of finalized payroll does not prove salary expense completeness.'},
+        {'label':'Department attribution and approved retail budget comparisons are not included in this branch-level report. Unposted journals are excluded.'},
+    ])
+    opening=LedgerJournal.objects.filter(branch_id=branch_id,is_opening=True,status='posted').first()
+    if opening is None or opening.business_date>start:
+        notes.insert(0,{'label':'Verified opening balance does not cover this reporting period.'})
+        return output
+    journals=LedgerJournal.objects.filter(branch_id=branch_id,status='posted',is_opening=False,
+                                          business_date__range=(start,end))
+    if not journals.exists():
+        notes.insert(0,{'label':'No posted journals for this period.'})
+        return output
+    lines=LedgerLine.objects.filter(journal__in=journals)
+    if lines.exclude(account__branch_id=branch_id).exists():
+        raise ValidationError('Cross-property ledger account detected.')
+    revenue=expense=ZERO
+    for row in lines.filter(account__kind__in=('revenue','expense')).values('account__kind').annotate(d=Sum('debit'),c=Sum('credit')):
+        if row['account__kind']=='revenue':
+            revenue+=row['c']-row['d']
+        else:
+            expense+=row['d']-row['c']
+    contribution=revenue-expense
+    payroll=linked[group] if complete else None
+    output['department_performance']=[dict(
+        id='retail-branch-total',group=label,revenue=money(revenue),expenses=money(expense),
+        linked_payroll=money(payroll),other_net_expenses=money(expense-payroll) if payroll is not None else None,
+        contribution=money(contribution),margin_pct=money(contribution/revenue*100) if revenue>0 else None,
+        budget_contribution=None,variance=None)]
+    output['performance_totals']=[dict(revenue=money(revenue),expenses=money(expense),linked_payroll=money(payroll),
+        contribution=money(contribution),budget_contribution=None,variance=None)]
+    if not complete:
+        notes.append({'label':'Linked payroll subtotal and residual expense breakdown are suppressed until all finalized payroll sources in scope are linked and valid.'})
+    return output
+
+
 @transaction.atomic
 def performance(actor,branch_id,start,end):
     if start>end or end>timezone.localdate() or (end-start).days>366:
         raise ValidationError('Choose an actual reporting period of at most 367 days.')
     Branch.objects.select_for_update().get(pk=branch_id)
+    profile=getattr(settings,'AXIS_DEPLOYMENT_PROFILE','hospitality')
+    if profile=='retail_preview' or (profile=='combined' and branch_sector(branch_id)=='retail'):
+        return retail_branch_performance(branch_id,start,end)
     mapping=policy(branch_id)
     accounts={a.code:a.kind for a in LedgerAccount.objects.filter(branch_id=branch_id)}
     opening=LedgerJournal.objects.filter(branch_id=branch_id,is_opening=True,status='posted').first()
