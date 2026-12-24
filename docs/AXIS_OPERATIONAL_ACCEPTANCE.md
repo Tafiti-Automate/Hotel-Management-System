@@ -1,0 +1,26 @@
+# AXIS operational acceptance (fictional transactions only)
+
+## Scope and safety
+This is a test suite for the combined hotel/supermarket product, not a live tenant migration or authorization to conduct financial or supplier transactions. Run it against the disposable settings. Never substitute deployment database credentials or enable live payment, supplier email or fiscal providers. All records, employee accounts, vendor quotes, receipts, and payment confirmations in these tests are fictional.
+
+Baseline branch `back$front` at commit `024daec4208a8521b24eac0177eef86a3b05bd5d` passed the full backend (783 passed; 7 skipped), selected PostgreSQL (57 passed), frontend (244 passed plus typecheck/build), browser and shared gateway acceptance at 22:27 EAT on 24 December 2026.
+
+## Rehearsals
+* Procurement: original request 28 units; approve 28, fulfill 20 from Stores; buy only 8 after 3 supplier quotations. Create/approve/print/release LPO, receive 3 + 5 separately, sign the issues, match invoice UGX 20,000, independently authorize and release a synthetic payment instruction; releasing is NOT bank settlement.
+* Hotel: contract reservation/check-in and folio, waiter/KOT/chef/cashier room-charge, actual ingredient depletion, independently approved and posted journals, reconciliation, accommodation charge, verified synthetic bank settlements, checkout and two independently closed audit dates. Room charging is gated by explicit per-folio authorization and configured accounts; no live funds.
+* Retail: exact manufacturer barcode including leading zero, generated barcode alias, multipack/individual pricing, reserve and quarantine protection, native sale, controlled returns, approved resellable-stock recovery vs damaged stock, and reconciled till. Hardware scanner, printer and EFRIS workflows need separate site acceptance.
+* Finance: verify the posted-only profit and loss and balance sheet from native sales/GL, with independent review and preserved opening-balance control. GRNI and inventory GL preview are controlled reporting, not automatic final journal posting.
+
+## Run in isolated CI
+The materials-control workflow runs these new regression files in the regular backend suite and explicitly selects them on disposable PostgreSQL. For a local disposable database, run from repository root with the test setting:
+
+```sh
+DJANGO_SETTINGS_MODULE=core.settings.test PYTHONPATH=hotel_erp_backend python -m pytest hotel_erp_backend/tests/test_operational_procurement_rehearsal.py hotel_erp_backend/tests/test_hotel_operational_journey.py hotel_erp_backend/tests/test_retail_barcode_acceptance.py hotel_erp_backend/tests/test_combined_finance_rehearsal.py -q
+```
+
+## Northflank deployment checklist (read-only before any change)
+- Public frontend login and gateway `/api/v1/ready/` and `/api/v1/health/` returned healthy on 24 December 2026. These endpoints do not identify the deployed source commit.
+- In the authenticated Northflank dashboard, compare both deployed service revisions to the intended tested candidate, not simply latest successful build. Confirm both services share the compatible release.
+- Confirm dedicated database binding, backups and restoration rehearsal, TLS, current migrations and no outstanding migration plan. Rehearse restoration on a disposable database; no migration or restore on the live tenant in this test.
+- Confirm conditional features and approved account mappings, branch/outlet/store assignments, retail fiscal/payment prerequisites, and staff training.
+- Production readiness remains blocked until these checks and site-specific physical hardware/operational acceptance are documented. Do not imply a green CI run is a live deployment or a certified fiscal integration.
