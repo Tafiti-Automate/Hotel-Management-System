@@ -12,6 +12,12 @@ const quote={fingerprint:'synthetic-fingerprint',total:'118000.00',net:'100000.0
 const billingList={folios:[{id:'f1',name:'RES-001 · Synthetic Guest',room:'101',status:'open'}],capabilities:{write:true}}
 const billingDetail={folio:{id:'f1',name:'Synthetic Guest'},capabilities:{write:true},windows:[{id:'w1',kind:'guest',name:'Guest window',gross:'0',pending_settlement:'0',posted_settlement:'0',balance:'0',allocations:[]},{id:'w2',kind:'company',name:'Company window',reference:'QA contract',gross:'0',pending_settlement:'0',posted_settlement:'0',balance:'0',allocations:[]}],unallocated_charges:[{id:'ch1',kind:'night',label:'Accommodation 24 Dec',gross:'118000',balance:'118000',status:'posted',can_route:true}],notice:'Synthetic original folio; no credit.'}
 const day={business_date:'2026-12-23',next_audit_date:'2026-12-23',last_closed_date:'2026-12-22',calendar_date:'2026-12-24',status:'open',readiness:{can_submit:false,blockers:['Pending accommodation journals']},nightly_charges:{rows:[{reservation_id:'res1',reservation:'RES-001',room:'101',night:'2026-12-23',gross:'118000.00',net:'100000.00',tax:'18000.00',status:'eligible',reason:''}],eligible_count:1,draft_count:0,approved_count:0,posted_count:0,blocked_count:0,blockers:[],eligible_gross:'118000.00'},can_prepare:true,notice:'Audit preparation only. No automatic posting.',fingerprint:'synthetic-day-fingerprint'}
+async function navigate(page,label,path){
+ const item=page.getByRole('button',{name:label,exact:true}).first()
+ if(!await item.isVisible())await page.getByRole('button',{name:'Open navigation',exact:true}).click()
+ await item.click()
+ await page.waitForURL(url=>url.pathname===path)
+}
 async function evidenceFor(page,label){
  await page.locator('.pms-panel').first().waitFor()
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+' must not overflow the viewport')
@@ -40,8 +46,10 @@ try{
       if(path.endsWith('/hospitality-accommodation-billing'))payload={folios:[]}
       await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(payload)})
     })
+    await page.goto(base)
+    await page.locator('.neo-workspace').waitFor()
     if(role==='Front Office Manager'){
-     await page.goto(base+'/front-desk/reservations-rates')
+     await navigate(page,'Reservations & Rates','/front-desk/reservations-rates')
      await page.getByRole('heading',{name:'Reservations & Rates'}).waitFor()
      await page.getByLabel('Room 1',{exact:true}).selectOption('r1')
      await page.getByLabel('Guest 1',{exact:true}).selectOption('g1')
@@ -59,12 +67,12 @@ try{
      await page.getByRole('heading',{name:'Corporate profiles'}).waitFor()
      await evidenceFor(page,'pms-corporate-'+viewport.label)
     }else{
-     await page.goto(base+'/front-desk/reservations-rates')
+     await navigate(page,'Reservations & Rates','/front-desk/reservations-rates')
      await page.getByRole('heading',{name:'Reservations & Rates'}).waitFor()
      await page.getByRole('button',{name:'Rate plans',exact:true}).click()
      await page.getByRole('heading',{name:'Rate plans & packages'}).waitFor()
      await evidenceFor(page,'pms-rates-'+viewport.label)
-     await page.goto(base+'/front-desk/billing-windows')
+     await navigate(page,'Billing Windows','/front-desk/billing-windows')
      await page.getByRole('heading',{name:'Guest & Company Billing Windows'}).waitFor()
      await page.getByLabel('Guest folio',{exact:true}).selectOption('f1')
      await page.getByLabel('Posted charge to route',{exact:true}).selectOption('ch1')
@@ -75,7 +83,7 @@ try{
      await page.getByRole('button',{name:'Confirm allocation'}).click()
      await page.getByRole('status').filter({hasText:'Charge allocated exactly'}).waitFor()
      assert.equal(calls.at(-1).action,'route_charge');assert.equal(calls.at(-1).allocations.length,2)
-     await page.goto(base+'/front-desk/night-preparation')
+     await navigate(page,'Night Audit Preparation','/front-desk/night-preparation')
      await page.getByRole('heading',{name:'Night Audit Preparation'}).waitFor()
      await page.getByText('Eligible to prepare',{exact:true}).waitFor()
      await evidenceFor(page,'pms-night-preparation-'+viewport.label)
