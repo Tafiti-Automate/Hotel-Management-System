@@ -160,6 +160,7 @@ try {
      await page.getByRole('button',{name:/Confirm cash sale/}).click()
      const payment=page.getByRole('alertdialog',{name:'Confirm cash sale'})
      await payment.waitFor()
+     assert.equal(await payment.getByRole('button',{name:'Record sale',exact:true}).evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(54, 81, 75)','Cash confirmation uses the same evergreen primary action')
      assert.ok(await payment.getByText('UGX 9,000.00',{exact:true}).isVisible())
      assert.ok(await payment.getByText('UGX 10,000.00',{exact:true}).isVisible())
      assert.ok(await payment.getByText('UGX 1,000.00',{exact:true}).isVisible())
