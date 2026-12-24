@@ -207,6 +207,14 @@ for (const role of ['cost controller', 'financial manager']) {
   roleReportIds[role] = Array.from(new Set([...roleReportIds[role], ...materialsSharedReports]))
 }
 
+// The API independently enforces these exact report entitlements and property scope.
+for (const role of ['cost controller', 'f&b cost controller', 'financial manager', 'financial controller', 'general manager']) {
+  roleReportIds[role] = [...new Set([...(roleReportIds[role] || []), 'consumptionVariance', 'stockLossExceptions', 'menuCostIntelligence', 'supplierDeliveryPerformance', 'supplierOrderPriceTrend'])]
+}
+for (const role of ['procurement manager', 'procurement officer']) {
+  roleReportIds[role] = [...new Set([...roleReportIds[role], 'supplierDeliveryPerformance', 'supplierOrderPriceTrend'])]
+}
+
 export function reportIdsForUser(user: AccessUser): string[] {
   if (user.isSuperuser || roleKey(user) === 'system administrator') return ['*']
   return roleReportIds[roleKey(user)] || []

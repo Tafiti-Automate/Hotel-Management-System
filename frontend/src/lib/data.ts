@@ -440,6 +440,11 @@ export const cfg: Record<string, EntityConfig> = {
 }
 
 export const reports: ReportCard[] = [
+  {id:'consumptionVariance',title:'Actual vs Theoretical Consumption',desc:'Compare physical count estimates with frozen recipe depletion and recorded waste.',icon:'analytics',grp:'Cost Control Intelligence',source:'backend'},
+  {id:'stockLossExceptions',title:'Stock Loss & Waste Exceptions',desc:'Posted stock count differences and documented waste requiring review.',icon:'warning',grp:'Cost Control Intelligence',source:'backend'},
+  {id:'menuCostIntelligence',title:'Menu Cost & Profitability',desc:'Net sales, frozen recipe costs, food cost and item contribution.',icon:'restaurant_menu',grp:'Cost Control Intelligence',source:'backend'},
+  {id:'supplierDeliveryPerformance',title:'Supplier Delivery Performance',desc:'Measure LPO delivery timeliness, quality, acceptance and open commitments.',icon:'local_shipping',grp:'Cost Control Intelligence',source:'backend'},
+  {id:'supplierOrderPriceTrend',title:'Supplier Ordered Price Trends',desc:'Compare real issued purchase prices in base units and matching currency.',icon:'price_change',grp:'Cost Control Intelligence',source:'backend'},
   { id: "issueDeviation", title: "Issue/Transfer Deviation Statistics", desc: "Requested, approved and issued base quantities; outstanding approved demand.", icon: 'description', grp: "Stock Analysis", source: 'backend' },
   { id: "issueDeviationReason", title: "Issue/Transfer Deviation per Reason Code", desc: "Recorded rejection stage, reason and storekeeper remarks; missing reason shown explicitly.", icon: 'description', grp: "Stock Analysis", source: 'backend' },
   { id: "requestTransfer", title: "Request and Transfer Report", desc: "Department requests and separate inter-store transfer lines and statuses.", icon: 'description', grp: "Stock Analysis", source: 'backend' },

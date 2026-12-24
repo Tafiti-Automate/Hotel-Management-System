@@ -109,6 +109,11 @@ def classify_menu_recipes(grouped):
 
 
 REPORT_ROLE_ACCESS = {
+    "consumptionVariance": {"Cost Controller", "F&B Cost Controller", "Financial Manager", "Financial Controller", "General Manager"},
+    "stockLossExceptions": {"Cost Controller", "F&B Cost Controller", "Financial Manager", "Financial Controller", "General Manager"},
+    "menuCostIntelligence": {"Cost Controller", "F&B Cost Controller", "Financial Manager", "Financial Controller", "General Manager"},
+    "supplierDeliveryPerformance": {"Cost Controller", "F&B Cost Controller", "Financial Manager", "Financial Controller", "General Manager", "Procurement Manager", "Procurement Officer"},
+    "supplierOrderPriceTrend": {"Cost Controller", "F&B Cost Controller", "Financial Manager", "Financial Controller", "General Manager", "Procurement Manager", "Procurement Officer"},
     "departmentRequests": {"Requester", "Department Head", "Store Keeper", "General Manager"},
     "storeIssues": {"Requester", "Department Head", "Store Keeper", "General Manager"},
     "returnRegisters": {"Store Keeper", "Financial Manager", "General Manager"},
@@ -1003,6 +1008,12 @@ class MaterialsAnalysisReportView(ReportAPIView):
     """
 
     def get(self, request, report_kind):
+        if report_kind in ("consumptionVariance", "stockLossExceptions", "menuCostIntelligence", "supplierDeliveryPerformance", "supplierOrderPriceTrend"):
+            from apps.materials_control.intelligence_reports import intelligence_report
+            title, subtitle, columns, rows, notice = intelligence_report(
+                request, report_kind, is_report_administrator(request.user),
+            )
+            return analysis_response(title, subtitle, columns, rows, notice=notice)
         builders = {
             "purchasePrices": self.purchase_prices,
             "purchaseStatisticsItem": self.purchase_statistics_item,

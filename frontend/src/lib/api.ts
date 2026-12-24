@@ -1173,6 +1173,7 @@ export async function readBackendPayload<T = Record<string, Row[]>>(path: string
 }
 
 export type OperationalReportId =
+  | 'consumptionVariance' | 'stockLossExceptions' | 'menuCostIntelligence' | 'supplierDeliveryPerformance' | 'supplierOrderPriceTrend'
   | 'departmentRequests' | 'storeIssues' | 'purchaseRequisitions' | 'purchaseOrders' | 'goodsReceipts'
   | 'valuation'
   | 'lowstock'
@@ -1208,6 +1209,11 @@ export interface OperationalReportFilters {
 }
 
 const operationalReportPaths: Record<OperationalReportId, string> = {
+  consumptionVariance: 'reports/analysis/consumptionVariance',
+  stockLossExceptions: 'reports/analysis/stockLossExceptions',
+  menuCostIntelligence: 'reports/analysis/menuCostIntelligence',
+  supplierDeliveryPerformance: 'reports/analysis/supplierDeliveryPerformance',
+  supplierOrderPriceTrend: 'reports/analysis/supplierOrderPriceTrend',
   departmentRequests: 'reports/department-requests',
   storeIssues: 'reports/store-issues',
   purchaseRequisitions: 'reports/purchase-requisitions',

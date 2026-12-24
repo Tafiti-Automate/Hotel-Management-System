@@ -84,6 +84,9 @@ jobs:
           hotel_erp_backend/tests/test_combined_workspace.py
           hotel_erp_backend/tests/test_retail_demo_seed.py
           hotel_erp_backend/tests/test_replenishment_notifications.py
+          hotel_erp_backend/tests/test_cost_control_intelligence.py
+          hotel_erp_backend/tests/test_supplier_intelligence.py
+          hotel_erp_backend/tests/test_menu_intelligence.py
 
   frontend:
     runs-on: ubuntu-latest

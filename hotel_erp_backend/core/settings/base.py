@@ -191,6 +191,10 @@ INVENTORY_REPLENISHMENT_ALERTS_ENABLED = os.environ.get(
     "INVENTORY_REPLENISHMENT_ALERTS_ENABLED", ""
 ).lower() in {"1", "true", "yes"}
 
+INVENTORY_LOSS_ALERTS_ENABLED = os.environ.get(
+    "INVENTORY_LOSS_ALERTS_ENABLED", ""
+).lower() in {"1", "true", "yes"}
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 REST_FRAMEWORK = {
