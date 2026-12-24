@@ -51,9 +51,11 @@ try{
     if(role==='Front Office Manager'){
      await navigate(page,'Reservations & Rates','/front-desk/reservations-rates')
      await page.getByRole('heading',{name:'Reservations & Rates'}).waitFor()
-     await page.getByLabel('Room 1',{exact:true}).selectOption('r1')
-     await page.getByLabel('Guest 1',{exact:true}).selectOption('g1')
-     await page.getByLabel('Rate plan 1',{exact:true}).selectOption('p1')
+     await page.getByRole('heading',{name:'New reservation group'}).waitFor()
+     await page.screenshot({path:out+'/pms-booking-before-'+viewport.label+'.png',fullPage:true,animations:'disabled'})
+     await page.getByRole('combobox',{name:'Room 1',exact:true}).selectOption('r1')
+     await page.getByRole('combobox',{name:'Guest 1',exact:true}).selectOption('g1')
+     await page.getByRole('combobox',{name:'Rate plan 1',exact:true}).selectOption('p1')
      await page.getByRole('button',{name:'Calculate quote'}).click()
      await page.getByText('Total contracted room amount',{exact:true}).waitFor()
      assert.equal(calls[0].action,'quote');assert.equal(calls[0].rooms[0].room_id,'r1')
@@ -74,8 +76,8 @@ try{
      await evidenceFor(page,'pms-rates-'+viewport.label)
      await navigate(page,'Billing Windows','/front-desk/billing-windows')
      await page.getByRole('heading',{name:'Guest & Company Billing Windows'}).waitFor()
-     await page.getByLabel('Guest folio',{exact:true}).selectOption('f1')
-     await page.getByLabel('Posted charge to route',{exact:true}).selectOption('ch1')
+     await page.getByRole('combobox',{name:'Guest folio',exact:true}).selectOption('f1')
+     await page.getByRole('combobox',{name:'Posted charge to route',exact:true}).selectOption('ch1')
      await page.getByLabel('Guest window (guest)',{exact:true}).fill('18000')
      await page.getByLabel('Company window (company)',{exact:true}).fill('100000')
      await page.getByLabel('Routing evidence',{exact:true}).fill('Written synthetic authority')
@@ -92,7 +94,7 @@ try{
      await page.getByRole('status').filter({hasText:'Nightly drafts prepared'}).waitFor()
      assert.equal(calls.at(-1).action,'prepare')
     }
-   }finally{await ctx.close()}
+   }catch(error){const pages=ctx.pages();if(pages.length){const failed=pages[0];await failed.screenshot({path:out+'/pms-error-'+role.replaceAll(' ','-')+'-'+viewport.label+'.png',fullPage:true}).catch(()=>{});console.log('PMS browser failure page',failed.url(),(await failed.locator('body').innerText().catch(()=>'' )).slice(0,5000))}throw error}finally{await ctx.close()}
   }
  }
 }finally{await writeFile(out+'/front-office-extension-evidence.json',JSON.stringify({environment:'Synthetic mocked APIs, isolated chromium',evidence},null,2));await browser.close()}
