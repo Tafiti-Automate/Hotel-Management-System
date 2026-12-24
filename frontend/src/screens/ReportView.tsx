@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Icon } from '../components/Icon'
 import RecordDetailDrawer from '../components/RecordDetailDrawer'
 import { canViewReport } from '../lib/access'
+import './report-browse.css'
 import { errorMessage, fetchOperationalReport, isOperationalReport } from '../lib/api'
 import { reports, type EntityKey } from '../lib/data'
 import { buildOperationalReport, buildReport, presentReport, summaryGroupOptions, expiryPalette, reportVisualPalette } from '../lib/reports'
@@ -350,7 +351,8 @@ export default function ReportView({ selectedReportId }: { selectedReportId?: st
           <div><strong>Results</strong><span>{activeFilterCount ? `${report.rows.length} matching record${report.rows.length === 1 ? '' : 's'}` : `${report.rows.length} record${report.rows.length === 1 ? '' : 's'} in current scope`}</span></div>
           {liveError && <button type="button" onClick={() => setRefreshKey((value) => value + 1)}>Retry</button>}
         </div>
-        <div className="report-results-scroll" style={{overflow:'auto',maxHeight:'65vh'}}>
+        <p className="report-table-browse-hint">Scroll across the table for more columns, or select a row to view its full details.</p>
+        <div className="report-results-scroll" role="region" aria-label="Scrollable report results" tabIndex={0} style={{overflow:'auto',maxHeight:'65vh'}}>
           <div style={{ minWidth: 820 }}>
             <div className="report-table-header" style={{ position:'sticky',top:0,zIndex:2,display: 'grid', gridTemplateColumns: report.grid, borderBottom: '1px solid var(--border)', padding: '0 8px', background: 'var(--surface-2)' }}>
               {report.columns.map((col, i) => <div key={i} style={col.style}>{col.label}</div>)}
