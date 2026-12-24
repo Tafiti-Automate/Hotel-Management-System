@@ -8,6 +8,7 @@ on:
       - 'feature/pos-bill-preview-20261205'
       - 'feature/client-acceptance-20261207'
       - 'feature/advisory-replenishment-20261224'
+      - 'feature/front-office-operations-20261224'
   workflow_dispatch:
 
 jobs:
@@ -87,6 +88,9 @@ jobs:
           hotel_erp_backend/tests/test_cost_control_intelligence.py
           hotel_erp_backend/tests/test_supplier_intelligence.py
           hotel_erp_backend/tests/test_menu_intelligence.py
+          hotel_erp_backend/tests/test_front_office_booking.py
+          hotel_erp_backend/tests/test_front_office_billing.py
+          hotel_erp_backend/tests/test_front_office_day_close.py
 
   frontend:
     runs-on: ubuntu-latest

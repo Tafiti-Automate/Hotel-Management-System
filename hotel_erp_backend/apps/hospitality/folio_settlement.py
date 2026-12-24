@@ -54,6 +54,8 @@ class SettleInput(serializers.Serializer):
     folio=serializers.UUIDField()
     target=serializers.UUIDField()
     target_kind=serializers.ChoiceField(choices=('night','pos'))
+    billing_window=serializers.UUIDField(required=False,allow_null=True,default=None)
+    billing_request_id=serializers.UUIDField(required=False,allow_null=True,default=None)
     amount=serializers.DecimalField(max_digits=15,decimal_places=2,min_value=Decimal('.01'))
     deposit=serializers.UUIDField(required=False,allow_null=True,default=None)
     reference=serializers.CharField(max_length=100,required=False,allow_blank=True,default='')
@@ -64,10 +66,11 @@ class CheckoutInput(serializers.Serializer):
     folio=serializers.UUIDField()
     note=serializers.CharField(min_length=8,max_length=250)
 def settlement_details(folio):
+    from apps.front_office_billing.services import routing_for_charge
     charges=charge_rows(folio)
     rows=[dict(id=str(r.pk),kind='night' if isinstance(r,AccommodationNight) else 'pos',
         label=str(r.night) if isinstance(r,AccommodationNight) else r.reference,
-        gross=str(r.gross),outstanding=str(r.gross-used_charge(r)),status=r.journal.status)
+        gross=str(r.gross),outstanding=str(r.gross-used_charge(r)),status=r.journal.status,billing_routed=bool(routing_for_charge(r)))
         for r in charges if valid_charge(r,folio) and r.journal.branch_id==folio.branch_id]
     deposits=[dict(id=str(d.pk),reference=d.reference,available=str(d.amount-used_deposit(d)),status=d.journal.status)
         for d in folio.reservation.cash_deposits.select_related('journal','session','liability_account') if deposit_valid(d,folio)]
@@ -89,6 +92,8 @@ def settle(request,employee,v):
     row=model.objects.select_for_update().filter(pk=v['target'],folio=folio).first()
     if not row or not valid_charge(row,folio):raise ValidationError('Matching posted folio charge required.')
     ar=original_ar(row,branch);amount=v['amount']
+    from apps.front_office_billing.services import validate_window_for_settlement, link_window_settlement
+    window_allocation=validate_window_for_settlement(row,v)
     if amount>row.gross-used_charge(row) or amount>ledger_available(ar):
         raise ValidationError('Amount exceeds outstanding charge or available ledger receivable.')
     d=None
@@ -124,7 +129,9 @@ def settle(request,employee,v):
         journal=prepare_journal(actor=request.user,branch_id=branch,source_key='pms-settlement:'+str(key),business_date=today,
             evidence=folio.reservation.reference+' · '+reference+' · '+v['evidence'],lines=[(debit.code,amount,ZERO),(ar.code,ZERO,amount)],cash_activity='' if d else 'operating')
     except DjangoValidationError as exc:raise ValidationError(exc.messages) from exc
-    return FolioSettlement.objects.create(id=key,folio=folio,night=row if v['target_kind']=='night' else None,charge=row if v['target_kind']=='pos' else None,deposit=d,journal=journal,receivable=ar,debit_account=debit,amount=amount,reference=reference,branch_id=branch)
+    settlement=FolioSettlement.objects.create(id=key,folio=folio,night=row if v['target_kind']=='night' else None,charge=row if v['target_kind']=='pos' else None,deposit=d,journal=journal,receivable=ar,debit_account=debit,amount=amount,reference=reference,branch_id=branch)
+    link_window_settlement(settlement,window_allocation,v.get('billing_request_id'))
+    return settlement
 def validate_settlement_post(journal):
     s=FolioSettlement.objects.filter(journal=journal,branch_id=journal.branch_id).select_related('folio__reservation','night','charge','deposit','receivable','debit_account').first()
     try:
@@ -133,6 +140,8 @@ def validate_settlement_post(journal):
         row=s.night or s.charge
         if not row or not valid_charge(row,s.folio) or original_ar(row,journal.branch_id).pk!=s.receivable_id or used_charge(row)>row.gross:
             raise ValidationError('Original receivable or charge allocation is invalid.')
+        from apps.front_office_billing.services import validate_window_posting
+        validate_window_posting(s)
         if s.amount>ledger_available(s.receivable,exclude=journal.pk):raise ValidationError('Insufficient posted receivable.')
         if s.deposit_id:
             if not deposit_valid(s.deposit,s.folio) or s.debit_account_id!=s.deposit.liability_account_id or used_deposit(s.deposit)>s.deposit.amount or s.amount>ledger_available(s.debit_account,True,exclude=journal.pk):

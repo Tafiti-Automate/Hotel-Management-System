@@ -203,7 +203,7 @@ function ScopedFrontOffice({ section }: { section: string }) {
         <label>Search<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by number, status or guest"/></label>
         {showingDate && <label>Business date<input type="date" value={businessDate} onChange={e => setBusinessDate(e.target.value)}/></label>}
       </div>
-      <div className="hs-table-wrap"><table className="hs-table">
+      <div className="hs-table-wrap" role="region" aria-label="Scrollable front-office records" tabIndex={0}><table className="hs-table">
       {roomRegister ? <>
         <thead><tr><th>Room</th><th>Floor</th><th>Occupancy</th><th>Housekeeping</th><th>Active</th><th>Action</th></tr></thead>
         <tbody>{records.rooms.filter(r => matches([r.number,r.floor,r.status,r.housekeeping_status])).map(r => <tr key={val(r.id)}>

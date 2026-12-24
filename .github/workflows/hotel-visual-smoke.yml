@@ -5,6 +5,7 @@ on:
       - 'back$front'
       - 'feature/pos-bill-preview-20261205'
       - 'feature/client-acceptance-20261207'
+      - 'feature/front-office-operations-20261224'
     paths:
       - 'frontend/**'
       - '.github/workflows/hotel-visual-smoke.yml'
@@ -40,6 +41,7 @@ jobs:
           done
           curl -fsS http://127.0.0.1:3000/ >/dev/null || { cat /tmp/hotel-next.log; exit 1; }
           node scripts/visual-smoke.mjs
+          node scripts/front-office-extension-smoke.mjs
           node scripts/public-retail-demo-smoke.mjs
           node scripts/retail-visual-smoke.mjs
       - name: Verify I3 white-label edition from the same build

@@ -65,6 +65,9 @@ LOCAL_APPS = [
     "apps.audit_logs",
     "apps.materials_control",
     "apps.hospitality",
+    "apps.front_office_booking",
+    "apps.front_office_billing",
+    "apps.front_office_day_close",
 ]
 
 INSTALLED_APPS = JAZZMIN_APPS + DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS

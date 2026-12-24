@@ -167,8 +167,9 @@ def matching_charges(deposit):
     return q.filter(method="credit_sale",pos_check__pos_reservation_id=booking.pk,customer_id=booking.membership.customer_id)
 
 def allocation_options(deposit):
+    from apps.front_office_billing.services import routing_for_charge
     return [{"id":str(row.pk),"reference":row.reference,"available":format(row.gross-sum_amount(row.deposit_allocations.all())-sum_amount(row.folio_settlements.all()),".2f")}
-            for row in matching_charges(deposit).order_by("business_date","pk") if row.gross>sum_amount(row.deposit_allocations.all())]
+            for row in matching_charges(deposit).order_by("business_date","pk") if row.gross>sum_amount(row.deposit_allocations.all()) and not (row.folio_id and routing_for_charge(row))]
 
 def allocation_payload(row):
     return {"id":str(row.pk),"deposit":row.deposit.reference,"charge":row.charge.reference,"amount":format(row.amount,".2f"),"journal_status":row.journal.status,"notice":"Advance allocated to receivable; no additional cash or revenue recorded."}
@@ -197,6 +198,8 @@ def allocate(user,branch_id,deposit_id,*,charge_id,request_id,amount,note):
     if charge and charge.folio_id and charge.folio.status!='open':raise ValidationError('Guest folio already closed.')
     if not charge or amount>charge.gross-sum_amount(charge.deposit_allocations.all())-sum_amount(charge.folio_settlements.all()):
         raise ValidationError("Matching posted receivable and sufficient outstanding amount required.")
+    from apps.front_office_billing.services import reject_legacy_allocation_for_routed_charge
+    reject_legacy_allocation_for_routed_charge(charge)
     liability=LedgerAccount.objects.select_for_update().filter(pk=deposit.liability_account_id,branch_id=branch_id,kind="liability",is_active=True,is_cash=False).first()
     receivable_lines=list(charge.journal.lines.filter(account__kind="asset",account__is_cash=False,debit__gt=0,credit=0).select_related("account"))
     if not liability or len(receivable_lines)!=1 or receivable_lines[0].debit!=charge.gross:

@@ -28,6 +28,9 @@ api_patterns = [
     path("", include("apps.audit_logs.urls")),
     path("", include("apps.materials_control.urls")),
     path("", include("apps.hospitality.urls")),
+    path("", include("apps.front_office_booking.urls")),
+    path("", include("apps.front_office_billing.urls")),
+    path("", include("apps.front_office_day_close.urls")),
 ]
 
 urlpatterns = [

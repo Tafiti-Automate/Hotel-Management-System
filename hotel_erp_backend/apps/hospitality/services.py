@@ -54,6 +54,8 @@ def save_reservation(payload, user, instance=None):
             for field in ('customer','room','arrival_date','departure_date'):
                 if field in payload and getattr(locked,field)!=payload[field]:
                     raise ValidationError("A confirmed rate agreement exists. Finance must resolve the agreement before changing the contracted stay.")
+        if instance and hasattr(locked,'booking_member') and any(field in payload and getattr(locked,field)!=payload[field] for field in ('reference','adults','children')):
+            raise ValidationError('Confirmed group booking details cannot be edited; use the controlled booking workflow.')
         for field, value in payload.items():
             setattr(locked, field, value)
         locked.status = Reservation.STATUS_RESERVED
@@ -553,6 +555,8 @@ def move_reservation_room(user, reservation, target_room_id, reason):
             )
         except Room.DoesNotExist:
             raise ValidationError({"target_room": "Destination room does not belong to this property."})
+        if hasattr(booked,'booking_member') and target.room_type_id!=booked.booking_member.rate.room_type_id:
+            raise ValidationError('A group member can move only within the contracted room type.')
         if not target.is_active or target.status != Room.STATUS_VACANT or not target.room_type.is_active:
             raise ValidationError({"target_room": "Destination must be an active, vacant room of an active type."})
         if booked.adults + booked.children > target.room_type.capacity:
