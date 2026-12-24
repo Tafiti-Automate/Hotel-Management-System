@@ -10,6 +10,7 @@ on:
       - 'feature/advisory-replenishment-20261224'
       - 'feature/front-office-operations-20261224'
       - 'feature/gui-polish-20261224'
+      - 'feature/operational-rehearsal-20261224'
   workflow_dispatch:
 
 jobs:
@@ -92,6 +93,10 @@ jobs:
           hotel_erp_backend/tests/test_front_office_booking.py
           hotel_erp_backend/tests/test_front_office_billing.py
           hotel_erp_backend/tests/test_front_office_day_close.py
+          hotel_erp_backend/tests/test_operational_procurement_rehearsal.py
+          hotel_erp_backend/tests/test_retail_barcode_acceptance.py
+          hotel_erp_backend/tests/test_hotel_operational_journey.py
+          hotel_erp_backend/tests/test_combined_finance_rehearsal.py
 
   frontend:
     runs-on: ubuntu-latest
