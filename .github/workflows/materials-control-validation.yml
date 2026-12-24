@@ -7,6 +7,7 @@ on:
       - 'release/demo-month-reset'
       - 'feature/pos-bill-preview-20261205'
       - 'feature/client-acceptance-20261207'
+      - 'feature/advisory-replenishment-20261224'
   workflow_dispatch:
 
 jobs:
@@ -82,6 +83,10 @@ jobs:
           hotel_erp_backend/tests/test_hotel_adoption.py
           hotel_erp_backend/tests/test_combined_workspace.py
           hotel_erp_backend/tests/test_retail_demo_seed.py
+          hotel_erp_backend/tests/test_replenishment_notifications.py
+          hotel_erp_backend/tests/test_cost_control_intelligence.py
+          hotel_erp_backend/tests/test_supplier_intelligence.py
+          hotel_erp_backend/tests/test_menu_intelligence.py
 
   frontend:
     runs-on: ubuntu-latest

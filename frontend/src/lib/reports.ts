@@ -111,6 +111,13 @@ export function buildOperationalReport(
         const rendered = kind === 'money' && value !== null && value !== undefined && value !== '' ? money(number(value)) : text(value, '—')
         const key=text(column.key)
         if(['status','receipt_status','posting_status','fulfillment_status','payment_status'].includes(key))return statusCell(value)
+        if (['consumptionVariance','stockLossExceptions'].includes(id) && key === 'exception') {
+          const signal = text(value, 'Unknown')
+          return toneCell(signal, /shortage/i.test(signal) ? 'danger' : /surplus|waste|correction/i.test(signal) ? 'attention' : /no count difference/i.test(signal) ? 'good' : 'neutral')
+        }
+        if (id === 'consumptionVariance' && key === 'evidence_status') return toneCell(rendered, value === 'Count-reconciled estimate' ? 'good' : 'attention')
+        if (id === 'menuCostIntelligence' && key === 'variance_pp' && value !== null && value !== undefined && value !== '') return toneCell(rendered, number(value) > 0 ? 'attention' : 'good', 'right')
+        if (id === 'supplierOrderPriceTrend' && key === 'change_pct' && value !== null && value !== undefined && value !== '') return toneCell(rendered, number(value) > 0 ? 'attention' : 'neutral', 'right')
         if(['monthlyStoreBalance','stockTakeLinewise'].includes(id)&&['variance','variance_value'].includes(key)) {
           const signal=varianceSignal(value)
           return toneCell(rendered+' · '+signal.label,signal.tone,'right')
