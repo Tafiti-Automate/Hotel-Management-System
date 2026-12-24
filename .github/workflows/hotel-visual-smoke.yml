@@ -6,6 +6,7 @@ on:
       - 'feature/pos-bill-preview-20261205'
       - 'feature/client-acceptance-20261207'
       - 'feature/front-office-operations-20261224'
+      - 'feature/gui-polish-20261224'
     paths:
       - 'frontend/**'
       - '.github/workflows/hotel-visual-smoke.yml'

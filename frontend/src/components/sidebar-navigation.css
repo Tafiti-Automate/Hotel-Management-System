@@ -1,0 +1,11 @@
+/* Search and grouping use the existing sidebar palette; no permissions or role changes. */
+.neo-nav-search{display:flex;align-items:center;gap:6px;flex:0 0 auto;margin:0 12px 8px;padding:0;min-width:0}
+.neo-nav-search-field{display:flex;align-items:center;gap:8px;flex:1;min-width:0;background:rgba(255,255,255,.075);color:#f2f6f3;border:1px solid rgba(255,255,255,.24);border-radius:6px;padding:0 9px}
+.neo-nav-search-field input{width:100%;min-width:0;min-height:38px;border:0;background:transparent;color:#fff;font:inherit;font-size:12px;outline:0}
+.neo-nav-search-field input::placeholder{color:#c8d7d0;opacity:1}
+.neo-nav-search-field:focus-within{outline:2px solid #d8b46c;outline-offset:2px}
+.neo-nav-search-clear{display:inline-grid;place-items:center;border:1px solid rgba(255,255,255,.24);background:transparent;color:#fff;border-radius:6px;width:34px;min-width:34px;min-height:38px;cursor:pointer}
+.neo-nav-search-clear:focus-visible{outline:2px solid #d8b46c;outline-offset:2px}
+.neo-nav-empty{color:#e0e8e4;font-size:12px;padding:10px 12px;margin:0}
+.neo-sidebar .neo-nav-items[hidden]{display:none!important}
+@media(max-width:1040px){.neo-nav-search{margin:2px 12px 8px}.neo-nav-search-field input,.neo-nav-search-clear{min-height:44px}}

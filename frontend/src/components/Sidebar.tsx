@@ -1,5 +1,6 @@
 import {useProductBrand} from '../state/ProductBrandContext'
 import { useEffect, useState } from 'react'
+import './sidebar-navigation.css'
 import { useApp } from '../state/AppContext'
 import { Icon } from './Icon'
 import { retailWorkspaceTheme } from '../lib/industryModules'
@@ -12,16 +13,18 @@ interface NavGroup { heading: string; items: NavItem[] }
 const roleNavigation: Record<string, NavGroup[]> = {
   receptionist: [{ heading: 'Front office', items: [{ route: 'front-desk-reservations', label: 'Reservations desk', icon: 'hotel' }] }],
   'reservations agent': [{ heading: 'Reservations', items: [{ route: 'front-desk-reservations', label: 'Room availability & bookings', icon: 'event_available' }] }],
-  'front office manager': [{ heading: 'FRONT OFFICE MANAGEMENT', items: [
+  'front office manager': [{ heading: 'Front Office', items: [
     { route: 'front-office-dashboard', label: 'Front Office Dashboard', icon: 'space_dashboard' },
     { route: 'front-desk-rooms', label: 'Room Management', icon: 'hotel' },
     { route: 'front-desk-reservations', label: 'Reservation Management', icon: 'event_available' },
+  ] },{ heading: 'Guest stay', items: [
     { route: 'front-office-arrivals', label: 'Arrivals & Check-in', icon: 'login' },
     { route: 'front-office-inhouse', label: 'In-house Guests', icon: 'groups' },
     { route: 'front-office-departures', label: 'Departures & Check-out', icon: 'logout' },
     { route: 'front-office-assignments', label: 'Room Assignments & Moves', icon: 'swap_horiz' },
     { route: 'front-office-housekeeping', label: 'Housekeeping Status', icon: 'cleaning_services' },
     { route: 'front-office-guests', label: 'Guest Profiles', icon: 'person' },
+  ] },{ heading: 'Front Office controls', items: [
     { route: 'front-office-folios', label: 'Guest Folios & Billing', icon: 'receipt_long' },
     { route: 'front-office-cashier', label: 'Cashier & Shift Reconciliation', icon: 'payments' },
     { route: 'front-office-night-audit', label: 'Night Audit Review', icon: 'history' },
@@ -223,8 +226,9 @@ export default function Sidebar() {
   const [narrow, setNarrow] = useState(false)
   const collapsed = desktopCollapsed && !narrow
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set())
   const role = roleKey(app.user)
+  const [menuQuery,setMenuQuery]=useState('')
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set(['front office manager','financial manager','general manager'].includes(role)?['POS operations','Hotel operations','Front Office controls','Hotel billing']:[]))
   const administrator = app.user.isSuperuser || role === 'system administrator'
   const retailTheme = retailWorkspaceTheme(app.user, app.route)
   // Front Office Manager always receives the dedicated operational sidebar.
@@ -248,9 +252,15 @@ export default function Sidebar() {
   ]
   const profileGroups = app.activeModule !== 'hr' && retailGroups.some(group=>group.items.some(item=>canAccessRoute(app.user,item.route)))
     ? [...retailGroups,...hotelGroups] : hotelGroups
-  const groups = profileGroups
+  const permittedGroups = profileGroups
     .map((group) => ({ ...group, items: group.items.filter((item) => canAccessRoute(app.user, item.route)) }))
     .filter((group) => group.items.length)
+  const query=menuQuery.trim().toLowerCase()
+  const groups=query?permittedGroups.map(group=>({...group,items:group.heading.toLowerCase().includes(query)?group.items:group.items.filter(item=>item.label.toLowerCase().includes(query))})).filter(group=>group.items.length):permittedGroups
+  const menuCount=permittedGroups.reduce((count,group)=>count+group.items.length,0)
+  // When a workspace opens, keep the corresponding navigation group visible.
+  useEffect(()=>{const active=permittedGroups.find(group=>group.items.some(item=>item.route===app.navActive));if(active)setCollapsedGroups(old=>{if(!old.has(active.heading))return old;const next=new Set(old);next.delete(active.heading);return next})},[app.navActive,role,app.activeModule])
+  useEffect(()=>{setMenuQuery('')},[role,app.activeModule])
 
   const branchLocked = !canSwitchBranches(app.user) && Boolean(app.user.branchId)
   const branchOptions = branchLocked
@@ -283,10 +293,12 @@ export default function Sidebar() {
     return () => window.removeEventListener('tafiti-sidebar-open', open)
   }, [])
 
+  useEffect(()=>{if(!mobileOpen)return;const close=(e:KeyboardEvent)=>{if(e.key==='Escape'){setMobileOpen(false);document.querySelector<HTMLButtonElement>('.neo-mobile-menu')?.focus()}};document.addEventListener('keydown',close);return()=>document.removeEventListener('keydown',close)},[mobileOpen])
+
   return <>
     {mobileOpen && <button className="neo-sidebar-backdrop" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
 
-    <aside className={`neo-sidebar ${collapsed ? 'is-collapsed' : ''} ${mobileOpen ? 'is-mobile-open' : ''}`}>
+    <aside inert={narrow&&!mobileOpen?true:undefined} aria-hidden={narrow&&!mobileOpen?true:undefined} className={`neo-sidebar ${collapsed ? 'is-collapsed' : ''} ${mobileOpen ? 'is-mobile-open' : ''}`}>
       <div className="neo-sidebar-brand">
         <span className="neo-brand-mark"><Icon name={brand.id==='i3'?'account_balance':'business_center'} size={21} color={retailTheme ? '#B9D8FF' : '#D8B46C'} /></span>
         {!collapsed && <span className="neo-brand-copy"><strong>{brand.wordmark}</strong><small>{brand.id==='i3'?brand.description:retailTheme ? 'Retail management' : 'Business Management'}</small></span>}
@@ -318,11 +330,13 @@ export default function Sidebar() {
         </>}
       </div>}
 
+      {!collapsed&&menuCount>=8&&<div className="neo-nav-search"><label className="neo-nav-search-field"><Icon name="search" size={16}/><input type="search" aria-label="Find a menu" placeholder="Find a menu…" value={menuQuery} onChange={e=>setMenuQuery(e.target.value)}/></label>{query&&<button type="button" className="neo-nav-search-clear" aria-label="Clear menu search" onClick={()=>setMenuQuery('')}><Icon name="close" size={15}/></button>}</div>}
       <nav className="neo-sidebar-nav" aria-label="Primary navigation">
+        {query&&groups.length===0&&<p className="neo-nav-empty" role="status">No matching permitted menus.</p>}
         {groups.map((group) => {
           const groupId = `navigation-${group.heading.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
-          const groupCollapsed = collapsedGroups.has(group.heading)
-          return <section className={`neo-nav-group ${groupCollapsed ? 'is-collapsed' : ''}`} key={group.heading} aria-labelledby={`${groupId}-label`}>
+          const groupCollapsed = !query&&collapsedGroups.has(group.heading)
+          return <section className={`neo-nav-group ${groupCollapsed ? 'is-collapsed' : ''}`} key={group.heading} aria-labelledby={!collapsed?`${groupId}-label`:undefined}>
             {!collapsed && <button
               id={`${groupId}-label`}
               type="button"
@@ -347,6 +361,7 @@ export default function Sidebar() {
                   title={collapsed ? item.label : undefined}
                   onClick={() => {
                     app.navTo(item.route, item.label)
+                    setMenuQuery('')
                     setMobileOpen(false)
                   }}
                 >
