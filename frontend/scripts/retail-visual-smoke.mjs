@@ -60,7 +60,7 @@ try {
     await page.locator('.axis-retail-shell').waitFor()
     assert.equal(await page.locator('.neo-app-shell').getAttribute('data-ui-design'),'retail-evergreen')
     assert.equal(await page.locator('.neo-sidebar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(54, 81, 75)')
-    assert.equal(await page.locator('.application-root').evaluate(el=>getComputedStyle(el).getPropertyValue('--bg').trim()),viewport.mode==='dark'?'#172626':'#EAF1F1')
+    assert.equal(await page.locator('.application-root').evaluate(el=>getComputedStyle(el).getPropertyValue('--bg').trim().toLowerCase()),viewport.mode==='dark'?'#172626':'#eaf1f1')
     assert.equal(await page.locator('.neo-sidebar .neo-nav-item.is-active').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(234, 241, 241)')
     assert.equal(await page.locator('.neo-nav-item[data-route="bar-pos"]').count(),0)
     assert.equal(await page.locator('.neo-nav-item[data-route="retail-checkout-preview"]').count(),0)
