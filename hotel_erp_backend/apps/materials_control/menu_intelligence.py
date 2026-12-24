@@ -286,7 +286,7 @@ def _serialize(row, classification, threshold):
         quantity=_qty(row["quantity"]), sold_quantity=_qty(row["quantity"]),
         returned_quantity=_qty(row["returned_quantity"]),
         net_quantity=_qty(row["quantity"] - row["returned_quantity"]),
-        gross_sales=None if row["missing_gross"] or net is None else _money(row["gross"]),
+        gross_sales=None if row["missing_gross"] or (not row["transactions"] and not row["returns"]) else _money(row["gross"]),
         net_sales=_money(net), sales=_money(net), returned_net=_money(row["returned_net"]),
         cogs=_money(cost), known_cogs=_money(row["cost"]),
         gross_profit=_money(contribution), profit=_money(contribution),
