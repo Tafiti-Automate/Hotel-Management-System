@@ -61,6 +61,16 @@ def account(branch,code,kind):
     row=LedgerAccount.objects.filter(branch_id=branch,code=code,kind=kind,is_cash=False,is_active=True).first()
     if not row:raise ValidationError('Select active property '+kind+' account.')
     return row
+def contracted_rate_summary(reservation):
+    from apps.front_office_booking.pricing import contracted_schedule
+    agreement=getattr(reservation,'rate_agreement',None)
+    schedule=contracted_schedule(agreement) if agreement else []
+    gross_values={row['gross'] for row in schedule}
+    return dict(has_agreement=bool(agreement),
+        agreed_rate=(next(iter(gross_values)) if len(gross_values)==1 else None) if schedule else str(agreement.gross) if agreement else None,
+        agreed_rate_schedule=schedule,
+        contracted_total=str(sum((Decimal(row['gross']) for row in schedule),ZERO)) if schedule else None)
+
 def folio_summary(folio):
     nights=list(folio.accommodation_nights.select_related('journal').order_by('night'))
     charges=list(POSAccountCharge.objects.filter(folio=folio,method='room_charge',pos_check__branch_id=folio.branch_id,journal__branch_id=folio.branch_id).select_related('journal'))
@@ -82,13 +92,15 @@ def folio_summary(folio):
         missing_nights=len(set(actual_nights(folio.reservation))-{r.night for r in nights}),
         status=folio.status,checkout_blockers=checkout_blockers(folio),**settlement_details(folio),
         overstay=folio.reservation.status=='checked_in' and folio.reservation.departure_date<timezone.localdate(),
-        agreed_rate=str(folio.reservation.rate_agreement.gross) if hasattr(folio.reservation,'rate_agreement') else None,
+        **contracted_rate_summary(folio.reservation),
         nights=[dict(id=str(r.pk),night=r.night.isoformat(),gross=str(r.gross),net=str(r.net),tax=str(r.tax),status=r.journal.status) for r in nights])
 def validate_night_post(journal):
     n=AccommodationNight.objects.filter(journal=journal,folio__branch_id=journal.branch_id,agreement__reservation__branch_id=journal.branch_id).select_related('folio','agreement').first()
     if not n or n.folio.reservation_id!=n.agreement.reservation_id or n.night!=journal.business_date or journal.source_key!=f'pms-night:{n.folio_id}:{n.night}':
         raise DjangoValidationError('Accommodation journal source linkage mismatch.')
-    if n.gross != n.agreement.gross or (n.net,n.tax)!=split_tax(n.gross,n.agreement.tax_rate):
+    from apps.front_office_booking.pricing import contracted_night
+    gross,rate=contracted_night(n.agreement,n.night)
+    if n.gross != gross or (n.net,n.tax)!=split_tax(gross,rate):
         raise DjangoValidationError('Accommodation charge differs from contracted rate.')
     rows=list(journal.lines.select_related('account'))
     debits=[r for r in rows if r.debit]
@@ -104,12 +116,12 @@ class AccommodationBilling(APIView):
     permission_classes=[IsAuthenticated]
     def get(self,request):
         emp=scope(request);branch=emp.branch_id
-        plans=bounded(RoomRatePlan.objects.filter(room_type__branch_id=branch).select_related('room_type').order_by('name','pk'))
+        plans=bounded(RoomRatePlan.objects.filter(room_type__branch_id=branch,booking_segment__isnull=True).select_related('room_type').order_by('name','pk'))
         reservations=bounded(Reservation.objects.filter(branch_id=branch,status__in=('reserved','checked_in')).select_related('customer','room','rate_agreement').order_by('arrival_date','pk'))
         folios=bounded(GuestFolio.objects.filter(branch_id=branch,reservation__branch_id=branch,status='open').select_related('reservation__customer').order_by('pk'))
         data=dict(room_types=[dict(id=str(r.pk),name=r.name) for r in RoomType.objects.filter(branch_id=branch,is_active=True).order_by('name')],
             plans=[dict(id=str(r.pk),name=r.name+' · '+r.room_type.name,gross=str(r.gross),tax_rate=str(r.tax_rate),valid_from=r.valid_from.isoformat(),valid_to=r.valid_to.isoformat(),active=r.active) for r in plans],
-            reservations=[dict(id=str(r.pk),name=r.reference+' · '+r.customer.name,arrival=r.arrival_date.isoformat(),departure=r.departure_date.isoformat(),rate=str(r.rate_agreement.gross) if hasattr(r,'rate_agreement') else None) for r in reservations],
+            reservations=[dict(id=str(r.pk),name=r.reference+' · '+r.customer.name,arrival=r.arrival_date.isoformat(),departure=r.departure_date.isoformat(),rate=contracted_rate_summary(r)['agreed_rate'],**contracted_rate_summary(r)) for r in reservations],
             folios=[folio_summary(r) for r in folios])
         from .models import GuestCheckout
         data['departures']=[dict(id=str(c.pk),room=c.room_number,closed_at=c.closed_at.isoformat(),statement=c.snapshot) for c in GuestCheckout.objects.filter(folio__branch_id=branch).order_by('-closed_at')[:100]]
@@ -136,7 +148,7 @@ class AccommodationBilling(APIView):
         elif action=='agree':
             v=fields(AgreementInput,request)
             r=get(Reservation.objects.select_for_update().filter(branch_id=branch,status__in=('reserved','checked_in')),v['reservation'])
-            plan=get(RoomRatePlan.objects.filter(room_type__branch_id=branch,active=True),v['plan'])
+            plan=get(RoomRatePlan.objects.filter(room_type__branch_id=branch,active=True,booking_segment__isnull=True),v['plan'])
             if not r.room_id or r.room.room_type_id!=plan.room_type_id or not plan.valid_from<=r.arrival_date or plan.valid_to<r.departure_date-timedelta(days=1):
                 raise ValidationError('Choose a rate for the booked room type covering the entire stay.')
             if StayRateAgreement.objects.filter(reservation=r).exists():raise ValidationError('Stay rate already agreed; historical pricing is immutable.')
@@ -155,15 +167,18 @@ class AccommodationBilling(APIView):
             if not opening or min(nights)<=opening.business_date:raise ValidationError('A verified posted opening balance must precede each night.')
             from apps.finance.operational_mapping import resolved_account
             ar=account(branch,resolved_account(branch,'accommodation','receivable',v['receivable']),'asset');rev=account(branch,resolved_account(branch,'accommodation','revenue',v['revenue']),'revenue')
-            net,tax=split_tax(agreement.gross,agreement.tax_rate)
-            tax_account=account(branch,resolved_account(branch,'accommodation','tax',v['tax_account']),'liability') if tax else None
-            for night in nights:
-                lines=[(ar.code,agreement.gross,ZERO),(rev.code,ZERO,net)]
+            from apps.front_office_booking.pricing import contracted_night
+            try:nightly_rates=[(night,*contracted_night(agreement,night)) for night in nights]
+            except DjangoValidationError as exc:raise ValidationError(exc.messages) from exc
+            tax_account=account(branch,resolved_account(branch,'accommodation','tax',v['tax_account']),'liability') if any(split_tax(gross,rate)[1] for _,gross,rate in nightly_rates) else None
+            for night,gross,rate in nightly_rates:
+                net,tax=split_tax(gross,rate)
+                lines=[(ar.code,gross,ZERO),(rev.code,ZERO,net)]
                 if tax:lines.append((tax_account.code,ZERO,tax))
                 try:
                     journal=prepare_journal(actor=request.user,branch_id=branch,source_key=f'pms-night:{folio.pk}:{night}',business_date=night,evidence=f'{folio.reservation.reference} · {agreement.plan_name} · {night} · {agreement.evidence}',lines=lines)
                 except DjangoValidationError as exc:raise ValidationError(exc.messages) from exc
-                AccommodationNight.objects.create(folio=folio,agreement=agreement,night=night,gross=agreement.gross,net=net,tax=tax,journal=journal)
+                AccommodationNight.objects.create(folio=folio,agreement=agreement,night=night,gross=gross,net=net,tax=tax,journal=journal)
             return Response({'created':len(nights)},status=201)
         else:raise ValidationError('Unknown billing action.')
         return Response({'id':str(row.pk)},status=201)

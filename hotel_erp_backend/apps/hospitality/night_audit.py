@@ -65,6 +65,14 @@ def report(branch,day):
     # Source rows are operational totals. Do not add gross room charges again
     # when folio payments or deposit applications clear their receivables.
     nights=AccommodationNight.objects.filter(folio__branch_id=branch,night=day)
+    # A scheduled group charge must still match its frozen nightly contract at close.
+    from .accommodation_billing import validate_night_post
+    from django.core.exceptions import ValidationError as NightSourceError
+    invalid_group_nights=0
+    for n in nights.filter(journal__status='posted',agreement__reservation__booking_member__isnull=False).select_related('journal'):
+        try:validate_night_post(n.journal)
+        except NightSourceError:invalid_group_nights+=1
+    block(invalid_group_nights,'posted group room nights differ from contracted pricing')
     from .models import POSElectronicReceipt
     electronic=POSElectronicReceipt.objects.filter(pos_check__branch_id=branch,business_date=day)
     cash=POSCashReceipt.objects.filter(pos_check__branch_id=branch,business_date=day)

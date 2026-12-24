@@ -2,6 +2,8 @@
 from collections import defaultdict
 import re
 from django.db import transaction
+from django.core.exceptions import ValidationError as DjangoValidationError
+from apps.front_office_booking.pricing import contracted_night, split_tax
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied, NotFound, ValidationError
@@ -61,21 +63,27 @@ class FrontOfficeReports(APIView):
             agreement = getattr(r,"rate_agreement",None)
             night = nights.get(r.pk)
             eligible = r.arrival_date <= date < r.departure_date
+            agreed_gross=agreed_tax_rate=None
+            if eligible and agreement:
+                try:agreed_gross,agreed_tax_rate=contracted_night(agreement,date)
+                except DjangoValidationError:pass
             if not eligible:
                 state = "Outside scheduled stay"
             elif not agreement:
                 state = "Missing agreement"
+            elif agreed_gross is None:
+                state = "Missing contracted nightly rate"
             elif not night:
                 state = "Missing charge" if date < today else "Awaiting completed night"
-            elif night.gross != agreement.gross or night.agreement_id != agreement.pk:
+            elif night.gross != agreed_gross or night.agreement_id != agreement.pk or (night.net,night.tax)!=split_tax(agreed_gross,agreed_tax_rate):
                 state = "Rate variance"
             else:
                 state = "Matched"
             rates.append({**guest,"plan":agreement.plan_name if agreement else None,
-                          "agreed":str(agreement.gross) if agreement else None,
+                          "agreed":str(agreed_gross) if agreed_gross is not None else None,
                           "charged":str(night.gross) if night else None,"net":str(night.net) if night else None,
                           "tax":str(night.tax) if night else None,
-                          "variance":str(night.gross-agreement.gross) if night and agreement else None,
+                          "variance":str(night.gross-agreed_gross) if night and agreed_gross is not None else None,
                           "journal_status":night.journal.status if night else None,"result":state})
         labels = {(" ".join(nationality.get(r.customer_id,"").split())).casefold():
                   (" ".join(nationality.get(r.customer_id,"").split())) for r in stays}

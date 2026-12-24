@@ -4,7 +4,7 @@
  * state until their backend-backed deep-link contracts are defined.
  */
 export const workspaceRoutes = [
-  'retail-devices', 'retail-performance', 'retail-returns', 'retail-checkout', 'retail-catalogue', 'retail-barcodes', 'retail-checkout-preview', 'dashboard', 'hr-dashboard', 'hr-payroll', 'hr-affectors', 'hr-advances', 'hr-attendance', 'hr-shifts', 'hr-leave', 'hr-calendar', 'hr-documents', 'front-desk-reservations', 'front-desk-rooms', 'front-office-dashboard', 'front-office-arrivals', 'front-office-inhouse', 'front-office-departures', 'front-office-assignments', 'front-office-housekeeping', 'front-office-guests', 'front-office-folios', 'front-office-cashier', 'front-office-night-audit', 'front-office-reports', 'front-office-config', 'bar-pos', 'workflow-stores', 'workflow-procure',
+  'front-office-booking-centre', 'front-office-billing-windows', 'front-office-day-close', 'retail-devices', 'retail-performance', 'retail-returns', 'retail-checkout', 'retail-catalogue', 'retail-barcodes', 'retail-checkout-preview', 'dashboard', 'hr-dashboard', 'hr-payroll', 'hr-affectors', 'hr-advances', 'hr-attendance', 'hr-shifts', 'hr-leave', 'hr-calendar', 'hr-documents', 'front-desk-reservations', 'front-desk-rooms', 'front-office-dashboard', 'front-office-arrivals', 'front-office-inhouse', 'front-office-departures', 'front-office-assignments', 'front-office-housekeeping', 'front-office-guests', 'front-office-folios', 'front-office-cashier', 'front-office-night-audit', 'front-office-reports', 'front-office-config', 'bar-pos', 'workflow-stores', 'workflow-procure',
   'workflow-pay', 'workflow-consume', 'workflow-configure',
   'usage-groups', 'waste-control', 'recipes-production', 'pos-control', 'pos-menu-management',
   'maintenance-centre', 'laundry-centre', 'minibar-centre', 'events-centre', 'recreation-centre', 'lost-property-centre', 'housekeeping-centre', 'electronic-clearing', 'hotel-night-audit', 'account-mapping', 'chart-centre', 'accommodation-billing', 'membership-centre', 'delivery-centre', 'pos-report-centre', 'financial-reports', 'finance-governance', 'integration-control',
@@ -48,6 +48,9 @@ const semanticPaths: Partial<Record<WorkspaceRoute, string>> = {
   'hr-documents': '/hr/documents',
   'front-desk-reservations': '/front-desk/reservations',
   'front-desk-rooms': '/front-desk/rooms',
+  'front-office-booking-centre': '/front-desk/reservations-rates',
+  'front-office-billing-windows': '/front-desk/billing-windows',
+  'front-office-day-close': '/front-desk/night-preparation',
   'front-office-dashboard': '/front-desk/dashboard',
   'front-office-arrivals': '/front-desk/arrivals',
   'front-office-inhouse': '/front-desk/in-house',
@@ -175,6 +178,9 @@ export function labelForRoute(route: string): string {
   const special: Record<string, string> = {
     dashboard: 'Overview',
     'front-desk-reservations': 'Front desk reservations',
+    'front-office-booking-centre': 'Reservations & Rates',
+    'front-office-billing-windows': 'Billing Windows',
+    'front-office-day-close': 'Night Audit Preparation',
     'front-office-dashboard': 'Front Office Dashboard',
     'front-office-arrivals': 'Arrivals & Check-in',
     'front-office-inhouse': 'In-house Guests',

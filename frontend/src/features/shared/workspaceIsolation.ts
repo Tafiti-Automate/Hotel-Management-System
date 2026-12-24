@@ -4,7 +4,7 @@ export type SnapshotMode='none'|'core'|'full'
 // collections or shared create/edit forms. New routes default to full.
 const independent=new Set([
  'retail-devices','retail-performance','retail-returns','retail-checkout','retail-catalogue','retail-checkout-preview','security-centre','audit-log','ledgers','batches','bar-pos','front-desk-reservations',
- 'front-office-dashboard','front-office-arrivals','front-office-inhouse','front-office-departures',
+ 'front-office-booking-centre','front-office-billing-windows','front-office-day-close','front-office-dashboard','front-office-arrivals','front-office-inhouse','front-office-departures',
  'front-office-assignments','front-office-housekeeping','front-office-guests','front-office-folios',
  'front-office-cashier','front-office-night-audit','front-office-reports','front-office-config',
  'housekeeping-centre','maintenance-centre','laundry-centre','minibar-centre',
