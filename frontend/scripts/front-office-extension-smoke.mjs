@@ -14,7 +14,10 @@ const billingDetail={folio:{id:'f1',name:'Synthetic Guest'},capabilities:{write:
 const day={business_date:'2026-12-23',next_audit_date:'2026-12-23',last_closed_date:'2026-12-22',calendar_date:'2026-12-24',status:'open',readiness:{can_submit:false,blockers:['Pending accommodation journals']},nightly_charges:{rows:[{reservation_id:'res1',reservation:'RES-001',room:'101',night:'2026-12-23',gross:'118000.00',net:'100000.00',tax:'18000.00',status:'eligible',reason:''}],eligible_count:1,draft_count:0,approved_count:0,posted_count:0,blocked_count:0,blockers:[],eligible_gross:'118000.00'},can_prepare:true,notice:'Audit preparation only. No automatic posting.',fingerprint:'synthetic-day-fingerprint'}
 async function navigate(page,label,path){
  const item=page.getByRole('button',{name:label,exact:true}).first()
- if(!await item.isVisible())await page.getByRole('button',{name:'Open navigation',exact:true}).click()
+ // Off-canvas mobile navigation is CSS-visible but translated outside the viewport.
+ // Open it through the real menu control before trying to click an item.
+ const menu=page.getByRole('button',{name:'Open navigation',exact:true})
+ if(await menu.isVisible())await menu.click()
  await item.click()
  await page.waitForURL(url=>url.pathname===path)
 }
