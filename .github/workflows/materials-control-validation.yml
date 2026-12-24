@@ -10,6 +10,7 @@ on:
       - 'feature/advisory-replenishment-20261224'
       - 'feature/front-office-operations-20261224'
       - 'feature/gui-polish-20261224'
+      - 'feature/retail-evergreen-20261224'
   workflow_dispatch:
 
 jobs:

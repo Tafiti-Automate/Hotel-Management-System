@@ -258,7 +258,7 @@ export default function AppShell() {
   else if (route === 'employee-access-requests') content = <EmployeeAccessRequests />
   else content = <Dashboard />
 
-  return <DocumentDrawerProvider><div className="neo-app-shell" data-ui-design={retailWorkspaceTheme(app.user,route) ? "retail-midnight" : "hospitality-evergreen"}>
+  return <DocumentDrawerProvider><div className="neo-app-shell" data-ui-design={retailWorkspaceTheme(app.user,route) ? "retail-evergreen" : "hospitality-evergreen"}>
     <a className="neo-skip-link" href="#main-workspace">Skip to main workspace</a>
     <Sidebar />
     <div className="neo-app-main">

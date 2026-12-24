@@ -9,6 +9,7 @@ try{
  page.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/'))apiRequests.push(r.url())})
  await page.goto('http://127.0.0.1:3000/retail-demo')
  await page.getByRole('heading',{name:'Cashier workspace'}).waitFor()
+ assert.equal(await page.locator('.adr-top').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(54, 81, 75)','Training workspace follows shared green identity')
  await page.getByRole('button',{name:'Open demo till'}).click()
  await page.getByLabel('Scan barcode or search').fill('10000001')
  await page.getByLabel('Scan barcode or search').press('Enter')

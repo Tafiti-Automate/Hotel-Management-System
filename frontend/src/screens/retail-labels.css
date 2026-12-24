@@ -5,7 +5,7 @@
 .bl-table td{vertical-align:top}.bl-table td:first-child{white-space:normal;min-width:155px}.bl-table td:first-child small,.bl-line-unit{display:block;margin-top:4px}
 .bl-table select{font-family:monospace;min-width:145px}
 .bl-alias{display:flex;gap:7px;align-items:center;margin-bottom:5px}.bl-alias code{font-size:12px;overflow-wrap:anywhere;max-width:180px;white-space:normal}
-.bl-internal,.bl-registered{font-size:10px;font-weight:650;border-radius:4px;padding:2px 6px;white-space:nowrap}.bl-internal{background:#dce9f8;color:#24476b}.bl-registered{background:var(--surface-2);color:var(--text-muted)}
+.bl-internal,.bl-registered{font-size:10px;font-weight:650;border-radius:4px;padding:2px 6px;white-space:nowrap}.bl-internal{background:var(--warn-soft,#F5EAD9);color:var(--warn,#79562F)}.bl-registered{background:var(--surface-2);color:var(--text-muted)}
 .bl-actions{display:flex;gap:6px;flex-wrap:wrap;min-width:210px;max-width:330px}.barcode-centre .bl-actions button{font-size:12px;padding:7px 9px;min-height:34px}
 .bl-pagination{display:flex;justify-content:space-between;align-items:center;gap:10px}.barcode-centre input.bl-qty{width:80px;min-width:72px}
 .bl-print-options{display:flex;align-items:end;gap:12px;flex-wrap:wrap}.bl-print-options label:first-child{min-width:145px}.bl-print-options label:has(input[type=checkbox]){min-height:42px;margin-right:auto}
