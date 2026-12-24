@@ -45,9 +45,8 @@ def setup_finance(branch, day, fm, gm, cash, stock):
     opening = post(fm, FIN+"journals/", {"source_key": "verified-synthetic-opening",
                    "business_date": str(day-timedelta(days=1)), "is_opening": True,
                    "evidence": "Synthetic cash count and valued physical stock",
-                   "lines": [{"account": "cash", "debit": str(cash), "credit": "0.00"},
-                             {"account": "inventory", "debit": str(stock), "credit": "0.00"},
-                             {"account": "capital", "debit": "0.00", "credit": str(cash+stock)}]}, 201)
+                   "lines": [{"account": "cash", "debit": str(cash)}, {"account": "inventory", "debit": str(stock)},
+                             {"account": "capital", "credit": str(cash+stock)}]}, 201)
     url = FIN+"journals/"+opening["id"]+"/"
     post(gm, url+"approve/")
     post(fm, url+"post/")
