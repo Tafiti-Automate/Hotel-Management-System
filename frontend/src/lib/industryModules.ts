@@ -20,7 +20,7 @@ export function isRetailWorkspace(user:IndustryAccess):boolean{
 }
 
 /** Presentation only; no new route or transaction permissions. On combined installations,
- * only retail routes use the retail palette. The hotel and legacy shell are unchanged. */
+ * only retail routes use the retail layout refinements. Both share the evergreen palette. */
 export function retailWorkspaceTheme(user:IndustryAccess,route:string):boolean{
  return isRetailWorkspace(user) && (!hasIndustryModule(user,'hospitality') || route.startsWith('retail-'))
 }

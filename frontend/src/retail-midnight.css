@@ -1,31 +1,10 @@
-/* Retail-only shell. The hospitality palette and print templates are unchanged. */
+/* Retail layout refinements. All chrome colors inherit the approved hotel
+   evergreen palette; do not duplicate or override shared color tokens.
+   The filename is retained for compatibility with existing imports. */
 @media screen {
 .application-root.axis-retail-shell:is(.screen-app,.screen-launchpad) {
-  --hotel-nav:#14283f;--hotel-nav-secondary:#24476b;
-  --hotel-gold:#24476b;--hotel-gold-hover:#183553;--hotel-gold-ink:#fff;
-  --hotel-canvas:#f5f7fa;--hotel-panel:#fff;--hotel-soft:#eff3f8;--hotel-mist:#e5edf6;
-  --hotel-line:#dce5ef;--hotel-line-strong:#bbcbdc;
-  --hotel-ink:#172b42;--hotel-muted:#52667d;--hotel-faint:#687b91;
-  --hotel-accent:#24476b;--hotel-accent-hover:#183553;--hotel-accent-soft:#e4edf8;
-  --hotel-shadow:0 2px 8px #14283f08;--hotel-card-radius:12px;--hotel-control-radius:8px;
+  --hotel-card-radius:12px;--hotel-control-radius:8px;
 }
-.application-root.axis-retail-shell:is(.screen-app,.screen-launchpad).mode-dark {
-  --hotel-canvas:#101d2c;--hotel-panel:#192d43;--hotel-soft:#20384f;--hotel-mist:#2a4158;
-  --hotel-line:#334b63;--hotel-line-strong:#526b83;--hotel-ink:#f3f7fc;--hotel-muted:#c0cfdf;--hotel-faint:#a7b7ca;
-  --hotel-accent:#a9d0fb;--hotel-accent-hover:#c6dfff;--hotel-accent-soft:#304b68;
-  --hotel-gold:#aac9ee;--hotel-gold-hover:#c6dfff;--hotel-gold-ink:#14283f;
-}
-.application-root.axis-retail-shell.screen-app[data-ui-version] .neo-sidebar {background:#14283f!important;color:#edf5ff!important;border-color:#253c53!important}
-.application-root.axis-retail-shell.screen-app[data-ui-version] .neo-sidebar :is(.neo-nav-heading,.neo-nav-icon,.neo-context-icon) {color:#adc5df!important}
-.application-root.axis-retail-shell.screen-app[data-ui-version] .neo-sidebar .neo-nav-item {border-radius:8px!important;color:#e6f0fb!important}
-.application-root.axis-retail-shell.screen-app[data-ui-version] .neo-sidebar .neo-nav-item:hover {background:#233f5b!important}
-.application-root.axis-retail-shell.screen-app[data-ui-version] .neo-sidebar .neo-nav-item.is-active {background:#24476b!important;color:#fff!important}
-.application-root.axis-retail-shell.screen-app[data-ui-version] .neo-sidebar .neo-nav-item.is-active :is(.neo-nav-icon,i) {color:#c9e2ff!important}
-.application-root.axis-retail-shell.screen-app[data-ui-version] .neo-sidebar .neo-nav-item.is-active i {background:#a8d0ff!important}
-.application-root.axis-retail-shell.screen-app[data-ui-version] .neo-sidebar :is(.neo-brand-mark,.neo-context-card) {background:#ffffff0f!important;border-color:#ffffff1c!important}
-.application-root.axis-retail-shell.screen-app[data-ui-version] .neo-sidebar :is(.neo-brand-copy small,.neo-context-copy small,.neo-sidebar-user-copy small) {color:#b4c8de!important}
-.application-root.axis-retail-shell.screen-app[data-ui-version] .neo-sidebar :is(button,a):focus-visible {outline:2px solid #a8d0ff!important;outline-offset:-2px}
-.application-root.axis-retail-shell.screen-app[data-ui-version] .neo-sidebar .neo-nav-item.is-active:focus-visible {outline-color:#fff!important}
 .application-root.axis-retail-shell.screen-app[data-ui-version] .neo-workspace {background:var(--hotel-canvas)!important}
 .application-root.axis-retail-shell.screen-app[data-ui-version] .neo-workspace .retail-preview :is(input:not([type=checkbox]),select,textarea) {background:var(--hotel-panel)!important;color:var(--hotel-ink)!important;border-color:var(--hotel-line-strong)!important}
 .application-root.axis-retail-shell.screen-app[data-ui-version] .neo-workspace .retail-preview :is(input,textarea)::placeholder {color:var(--hotel-muted)!important}

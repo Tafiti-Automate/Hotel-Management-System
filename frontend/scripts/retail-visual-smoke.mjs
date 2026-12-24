@@ -20,13 +20,13 @@ const till={id:'qa-till',store:store.id,status:'open',business_date:date,opening
 const report={stores:[store],start:date,end:date,transactions:12,gross:'220000',refunds:'10000',net_revenue:'210000',net_tax:'0',cogs:'145000',gross_profit:'65000',gross_margin:'30.95',average_basket:'17500',days:[{date,gross:'220000',refunds:'10000',transactions:12}],posting:[],stock_value:'5500000',unvalued_balances:0,expired_lots:1,near_expiry_lots:2,expiry_rows:[{item:'Milk 500 ml',store:store.name,batch:'M1',expiry:date,remaining:'2'}],notice:'Synthetic operational records for UI tests',cashiers:[{id:'qa-cashier',name:'Synthetic cashier',transactions:12,gross:'220000',refunds:'10000',net_cash:'210000'}],outlets:[{...store,transactions:12,gross:'220000',refunds:'10000',net_cash:'210000'}],products:[{id:'rice',sku:'000001',name:'Rice 1 kg',gross:'45000',base_quantity:'10'}],categories:[{name:'Groceries',gross:'45000'}],product_notice:'Gross sales before returns'}
 try {
  for(const role of roles){
-  for(const viewport of [{width:1440,height:900,label:'desktop'},{width:390,height:844,label:'mobile'}]){
+  for(const viewport of [{width:1440,height:900,label:'desktop',mode:'light'},{width:390,height:844,label:'mobile',mode:'light'},{width:1440,height:900,label:'desktop-dark',mode:'dark'}]){
    const context=await browser.newContext({viewport:{width:viewport.width,height:viewport.height},reducedMotion:'reduce'})
    try{
     const identity={id:'qa-retail-'+role,username:'qa-retail',name:'Retail QA',role,branch_id:'qa-property',branch_name:'Test Retail Property',is_staff:true,is_superuser:false,deployment_profile:'retail_preview',industry_modules:modules,permissions:['inventory.view_item','inventory.view_category']}
-    await context.addInitScript(({identity})=>{
-     localStorage.setItem('hms_user',JSON.stringify(identity));localStorage.setItem('hms_token','q'.repeat(40));localStorage.setItem('hms_last_activity',String(Date.now()));localStorage.setItem('hms_appearance',JSON.stringify({mode:'light',accentName:'Emerald',density:'Airy'}))
-    },{identity})
+    await context.addInitScript(({identity,mode})=>{
+     localStorage.setItem('hms_user',JSON.stringify(identity));localStorage.setItem('hms_token','q'.repeat(40));localStorage.setItem('hms_last_activity',String(Date.now()));localStorage.setItem('hms_appearance',JSON.stringify({mode,accentName:'Emerald',density:'Airy'}))
+    },{identity,mode:viewport.mode})
     const page=await context.newPage();let cashWrites=0,browserDialogs=0
     page.on('dialog',async dialog=>{browserDialogs++;await dialog.dismiss()})
     await page.route('**/api/**',async route=>{
@@ -58,8 +58,10 @@ try {
     const target=role==='Cashier'?'retail-checkout':'retail-performance'
     await page.locator('.neo-workspace[data-route="'+target+'"]').waitFor()
     await page.locator('.axis-retail-shell').waitFor()
-    assert.equal(await page.locator('.neo-app-shell').getAttribute('data-ui-design'),'retail-midnight')
-    assert.equal(await page.locator('.neo-sidebar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(20, 40, 63)')
+    assert.equal(await page.locator('.neo-app-shell').getAttribute('data-ui-design'),'retail-evergreen')
+    assert.equal(await page.locator('.neo-sidebar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(54, 81, 75)')
+    assert.equal(await page.locator('.application-root').evaluate(el=>getComputedStyle(el).getPropertyValue('--bg').trim().toLowerCase()),viewport.mode==='dark'?'#172626':'#eaf1f1')
+    assert.equal(await page.locator('.neo-sidebar .neo-nav-item.is-active').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(234, 241, 241)')
     assert.equal(await page.locator('.neo-nav-item[data-route="bar-pos"]').count(),0)
     assert.equal(await page.locator('.neo-nav-item[data-route="retail-checkout-preview"]').count(),0)
     async function fits(label){assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+' does not fit viewport')}
@@ -112,6 +114,8 @@ try {
      await page.getByLabel('Cash received (UGX)').fill('10000')
      assert.ok(await page.getByRole('button',{name:/Confirm cash sale/}).isEnabled(),'Verified quote and valid tender should enable payment')
      assert.ok(await page.locator('.rc-pay-button').getByText('Charge UGX 9,000.00',{exact:true}).isVisible())
+     assert.equal(await page.locator('.rc-pay-button').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(54, 81, 75)','Checkout primary action uses forest green')
+     assert.equal(await page.locator('.rp-total').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(43, 68, 62)','Checkout total uses deep green')
      const paymentOffset=await page.locator('.rc-checkout-side').evaluate(el=>el.querySelector('.rc-payment').getBoundingClientRect().top-el.getBoundingClientRect().top)
      // A new lot allocation requires explicit confirmation even when the details are collapsed.
      await page.locator('.rc-product').filter({hasText:'Household laundry soap'}).click()
@@ -156,6 +160,7 @@ try {
      await page.getByRole('button',{name:/Confirm cash sale/}).click()
      const payment=page.getByRole('alertdialog',{name:'Confirm cash sale'})
      await payment.waitFor()
+     assert.equal(await payment.getByRole('button',{name:'Record sale',exact:true}).evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(54, 81, 75)','Cash confirmation uses the same evergreen primary action')
      assert.ok(await payment.getByText('UGX 9,000.00',{exact:true}).isVisible())
      assert.ok(await payment.getByText('UGX 10,000.00',{exact:true}).isVisible())
      assert.ok(await payment.getByText('UGX 1,000.00',{exact:true}).isVisible())
@@ -254,12 +259,14 @@ try {
    const picker=page.getByRole('button',{name:'Operating workspace'})
    await picker.waitFor()
    await page.waitForFunction(()=>!document.querySelector('[aria-label="Operating workspace"]')?.disabled)
+   const hotelSidebarColor=await page.locator('.neo-sidebar').evaluate(el=>getComputedStyle(el).backgroundColor)
    await picker.click()
    await page.getByRole('option',{name:'Supermarket · QA Market'}).waitFor()
    await page.screenshot({path:out+'/combined-workspace-selector-'+viewport.label+'.png',fullPage:true})
    await page.getByRole('option',{name:'Supermarket · QA Market'}).click()
    await page.locator('.neo-workspace[data-route="retail-performance"]').waitFor()
    assert.equal(switched,1)
+   assert.equal(await page.locator('.neo-sidebar').evaluate(el=>getComputedStyle(el).backgroundColor),hotelSidebarColor,'Hotel and supermarket have the same sidebar palette')
    assert.equal(await page.evaluate(()=>localStorage.getItem('hms_token')),'b'.repeat(40))
    assert.ok((await picker.innerText()).includes('Supermarket'))
    await page.waitForFunction(()=>!document.querySelector('[aria-label="Operating workspace"]')?.disabled)

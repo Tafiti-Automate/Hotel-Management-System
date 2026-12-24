@@ -60,7 +60,7 @@ import '../src/operational-typography.css'
 import '../src/pos-report-centre.css'
 /* Shared interaction primitives, scoped to screen media; no document-print changes. */
 import '../src/fluid-enterprise.css'
-/* Isolated supermarket design tokens; never override the legacy hotel shell. */
+/* Retail-specific layout refinements inherit the shared hotel evergreen palette. */
 import '../src/retail-midnight.css'
 import '../src/i3-brand.css'
 import '../src/shell-layout.css'

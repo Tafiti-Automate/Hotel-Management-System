@@ -7,6 +7,7 @@ on:
       - 'feature/client-acceptance-20261207'
       - 'feature/front-office-operations-20261224'
       - 'feature/gui-polish-20261224'
+      - 'feature/retail-evergreen-20261224'
     paths:
       - 'frontend/**'
       - '.github/workflows/hotel-visual-smoke.yml'

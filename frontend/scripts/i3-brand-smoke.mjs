@@ -56,7 +56,7 @@ try {
   await page.locator('.neo-sidebar .neo-brand-copy strong').waitFor()
   assert.equal(await page.locator('.neo-sidebar .neo-brand-copy strong').textContent(),'I3 SOLUTIONS')
   await page.locator('.neo-workspace[data-route="retail-checkout"]').waitFor()
-  assert.equal(await page.locator('.neo-sidebar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(20, 40, 63)','Original retail palette remains unchanged')
+  assert.equal(await page.locator('.neo-sidebar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(54, 81, 75)','I3 supermarket inherits the same evergreen palette')
   assert.equal(await page.locator('.neo-nav-item[data-route="bar-pos"]').count(),0)
   assert.equal(await page.locator('.hotel-system-footer').innerText(),'Powered by Tafiti Automate')
   await page.screenshot({path:out+'/i3-retail-workspace.png',fullPage:true,animations:'disabled'})

@@ -1,0 +1,5 @@
+# AXIS supermarket evergreen visual alignment
+
+The retail workspace now inherits the existing hotel slate-green/gold palette in light and dark mode instead of overriding the shared tokens with navy blue. Shared shell sidebar, header, active state, brand symbol and text/controls remain consistent between workspaces. Retail-only checkout totals and primary actions use deep forest green, chart bars follow the shared accent, generated-barcode badges are warm and readable, and the public fictional training workspace shares the same identity. Existing retail-specific component dimensions, product scanning, stock checks, till controls, approvals, device/print output, and entitlements remain unchanged. The hotspot colors for transaction status (success, warnings, errors) continue to convey meaning.
+
+Desktop and mobile authenticated screenshots, dark desktop retail, actual computed palette and switch equality, I3 white-label and public no-API training checkout are covered by the existing visual smoke workflow. No live credentials, stock movements or fiscal provider calls are used in browser tests.
