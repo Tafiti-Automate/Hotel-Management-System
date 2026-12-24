@@ -276,7 +276,7 @@ export default function Header() {
           <button type="button" className="neo-profile-trigger" onClick={() => {
             setNotificationsOpen(false)
             setProfileOpen((open) => !open)
-          }} aria-expanded={profileOpen}>
+          }} aria-expanded={profileOpen} aria-label="Open account menu">
             <Avatar src={app.user.photoUrl} name={app.user.name} size={34} radius={10} />
             <span><strong>{app.user.name}</strong><small>{app.user.role}</small></span>
             <Icon name="expand_more" size={15} />
@@ -293,7 +293,7 @@ export default function Header() {
         </div>
       </div>
     </header>
-    <div className="hotel-notification-banners" aria-label="Incoming notifications">
+    <div className="hotel-notification-banners" role="region" aria-label="Incoming notifications">
       {banners.map(notification=><IncomingBanner key={notification.id} notification={notification} onDismiss={()=>dismissBanner(notification.id)} onOpen={()=>void readNotification(notification)}/>)}
     </div>
     <CommandPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
