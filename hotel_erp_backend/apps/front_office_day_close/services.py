@@ -87,13 +87,19 @@ def _mapping(branch):
     return mapping, codes, None
 
 
-def _linked_night_status(night, branch):
+def _contracted_terms(agreement, day):
+    # Booking extension preserves legacy fixed-rate agreements and supplies
+    # immutable date-specific terms for multi-night pricing.
+    from apps.front_office_booking.pricing import contracted_night
+    return contracted_night(agreement, day)
+
+
+def _linked_night_status(night, branch, gross, rate):
     if (night.journal.branch_id != branch or night.journal.business_date != night.night
             or night.agreement.reservation_id != night.folio.reservation_id
             or night.journal.source_key != f"pms-night:{night.folio_id}:{night.night}"):
         return "blocked", "Existing nightly charge has inconsistent property or journal links."
-    if (night.gross != night.agreement.gross
-            or (night.net, night.tax) != split_tax(night.gross, night.agreement.tax_rate)):
+    if (night.gross != gross or (night.net, night.tax) != split_tax(gross, rate)):
         return "blocked", "Existing nightly charge differs from its contracted rate."
     if night.journal.status not in ("draft", "approved", "posted"):
         return "blocked", "Unknown nightly journal status; review with Finance."
@@ -177,6 +183,14 @@ def _preview(branch):
                       and agreement.plan.room_type.branch_id == branch
                       and agreement.reservation_id == stay.pk
                       and agreement.agreed_by.branch_id == branch)
+        gross = rate = None
+        if valid_rate:
+            try:
+                gross, rate = _contracted_terms(agreement, day)
+                if gross <= ZERO or rate < ZERO or rate > Decimal("100"):
+                    valid_rate = False
+            except (DjangoValidationError, ValidationError, ValueError, TypeError):
+                valid_rate = False
         status = "eligible"
         reason = ""
         if not stay.room_id or stay.room.branch_id != branch:
@@ -188,7 +202,7 @@ def _preview(branch):
         elif not valid_rate:
             status, reason = "blocked", "A verified contracted property stay rate is required."
         elif n is not None:
-            status, reason = _linked_night_status(n, branch)
+            status, reason = _linked_night_status(n, branch, gross, rate)
         elif stay.status != Reservation.STATUS_CHECKED_IN or folio.status != "open" or departure is not None:
             status, reason = "blocked", "The stay no longer has an open checked-in folio; review missing charge manually."
         elif f"pms-night:{folio.pk}:{day}" in orphan_keys:
@@ -197,10 +211,10 @@ def _preview(branch):
             status, reason = "blocked", "The night audit is submitted; review or reject before preparing more drafts."
         elif day >= today:
             status, reason = "blocked", "Only completed contracted nights can be prepared."
-        gross = agreement.gross if valid_rate else None
-        net, tax = split_tax(gross, agreement.tax_rate) if gross is not None else (None, None)
+        gross = gross if valid_rate else None
+        net, tax = split_tax(gross, rate) if gross is not None else (None, None)
         if status == "eligible":
-            candidates.append((folio, agreement))
+            candidates.append((folio, agreement, gross, rate))
         rows.append({
             "reservation_id": str(stay.pk), "reservation": stay.reference,
             "room": stay.room.number if stay.room_id and stay.room.branch_id == branch else "",
@@ -218,8 +232,8 @@ def _preview(branch):
             folio.updated_at.isoformat() if folio else None,
             departure.closed_at.isoformat() if departure else None,
             str(agreement.pk) if valid_rate else None,
-            money(agreement.gross) if valid_rate else None,
-            money(agreement.tax_rate) if valid_rate else None,
+            money(gross) if valid_rate else None,
+            money(rate) if valid_rate else None,
             agreement.evidence if valid_rate else None,
             str(n.pk) if n else None, str(n.journal_id) if n else None,
             n.journal.status if n else None, status, reason,
@@ -243,7 +257,7 @@ def _preview(branch):
             "rows": rows, "eligible_count": counts["eligible"], "draft_count": counts["draft"],
             "approved_count": counts["approved"], "posted_count": counts["posted"],
             "blocked_count": counts["blocked"], "blockers": global_blockers,
-            "eligible_gross": money(sum((agreement.gross for _, agreement in candidates), ZERO)),
+            "eligible_gross": money(sum((gross for _, _, gross, _ in candidates), ZERO)),
         },
         "can_prepare": bool(candidates and not global_blockers),
         "notice": NOTICE,
@@ -282,7 +296,7 @@ def prepare_completed_nights(*, actor, day, expected_fingerprint):
     if not candidates:
         return {"created": 0, "journal_ids": [], "preview": data}
     created = []
-    for folio, agreement in candidates:
+    for folio, agreement, gross, rate in candidates:
         # The parent property lock serializes the existing finance/PMS routes.
         # Lock the exact folio too; do not create any row if it changed.
         locked = GuestFolio.objects.select_for_update().filter(
@@ -291,8 +305,10 @@ def prepare_completed_nights(*, actor, day, expected_fingerprint):
         ).first()
         if not locked or AccommodationNight.objects.filter(folio=locked, night=day).exists():
             raise ValidationError("Stay or nightly charge changed; refresh the overnight preview.")
-        net, tax = split_tax(agreement.gross, agreement.tax_rate)
-        lines = [(codes["receivable"], agreement.gross, ZERO),
+        if _contracted_terms(agreement, day) != (gross, rate):
+            raise ValidationError("Nightly contracted pricing changed; refresh the preview.")
+        net, tax = split_tax(gross, rate)
+        lines = [(codes["receivable"], gross, ZERO),
                  (codes["revenue"], ZERO, net)]
         if tax:
             lines.append((codes["tax"], ZERO, tax))
@@ -305,7 +321,7 @@ def prepare_completed_nights(*, actor, day, expected_fingerprint):
             )
             AccommodationNight.objects.create(
                 folio=locked, agreement=agreement, night=day,
-                gross=agreement.gross, net=net, tax=tax, journal=journal,
+                gross=gross, net=net, tax=tax, journal=journal,
             )
             validate_night_post(journal)
         except DjangoValidationError as exc:

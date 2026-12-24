@@ -193,3 +193,25 @@ def test_combined_retail_branch_cannot_preview_hospitality_day_close(overnight):
                            AXIS_INDUSTRY_MODULES=("core","hospitality","retail_catalogue"),
                            AXIS_COMBINED_BRANCH_SECTORS={str(s["branch"].pk):"retail", str(s["c"]["b"].pk):"hospitality"}):
         assert s["finance_client"].get(DAY_CLOSE).status_code in (403, 404)
+
+@pytest.mark.django_db
+def test_overnight_uses_exact_dated_contract_terms_not_legacy_header(overnight, monkeypatch):
+    s = overnight
+    s["mapping"]()
+    from apps.front_office_booking import pricing
+    def dated_terms(agreement, night):
+        assert agreement.reservation_id == s["r"].pk
+        assert night == s["day"]
+        return Decimal("236000"), Decimal("18")
+    # The group-booking module owns the immutable nightly schedule. This test
+    # ensures the overnight batch and existing GL source validator consume
+    # its dated terms instead of reusing the legacy agreement-header rate.
+    monkeypatch.setattr(pricing, "contracted_night", dated_terms)
+    data = s["finance_client"].get(DAY_CLOSE).data
+    assert data["nightly_charges"]["eligible_gross"] == "236000.00"
+    response = s["finance_client"].post(DAY_CLOSE, dict(
+        action="prepare", business_date=data["business_date"], fingerprint=data["fingerprint"]
+    ), format="json")
+    assert response.status_code == 201, response.data
+    night = AccommodationNight.objects.get(folio=s["folio"], night=s["day"])
+    assert night.gross == Decimal("236000") and night.net == Decimal("200000")
