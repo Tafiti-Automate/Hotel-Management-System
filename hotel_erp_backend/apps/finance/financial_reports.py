@@ -33,8 +33,8 @@ class AccountInput(serializers.Serializer):
 
 class LineInput(serializers.Serializer):
     account = serializers.CharField(max_length=50)
-    debit = serializers.DecimalField(max_digits=18, decimal_places=2, min_value=0, default=0)
-    credit = serializers.DecimalField(max_digits=18, decimal_places=2, min_value=0, default=0)
+    debit = serializers.DecimalField(max_digits=18, decimal_places=2, min_value=Decimal('0.00'), default=Decimal('0.00'))
+    credit = serializers.DecimalField(max_digits=18, decimal_places=2, min_value=Decimal('0.00'), default=Decimal('0.00'))
 
 
 class JournalInput(serializers.Serializer):
