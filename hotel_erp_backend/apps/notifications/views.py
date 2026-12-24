@@ -1,9 +1,12 @@
+from django.conf import settings
+from django.core.cache import cache
 from django.utils import timezone
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.viewsets import ReadOnlyModelViewSet
 
+from apps.inventory.replenishment import sync_replenishment_notifications_for_employee
 from apps.notifications.models import Notification
 from apps.notifications.serializers import NotificationSerializer
 from apps.notifications.services import sync_expiry_notifications_for_employee
@@ -21,6 +24,10 @@ class NotificationViewSet(ReadOnlyModelViewSet):
         sync_expiry_notifications_for_employee(
             getattr(self.request.user, "employee_profile", None)
         )
+        if self.action == "list" and settings.INVENTORY_REPLENISHMENT_ALERTS_ENABLED:
+            employee = getattr(self.request.user, "employee_profile", None)
+            if employee and cache.add(f"replenishment-inbox:{employee.pk}", True, timeout=60):
+                sync_replenishment_notifications_for_employee(employee)
         return super().get_queryset().filter(employee__user=self.request.user)
 
     @action(detail=True, methods=("post",), url_path="mark-read")
