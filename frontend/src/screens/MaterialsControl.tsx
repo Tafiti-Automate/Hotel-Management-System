@@ -1,3 +1,4 @@
+import { wasteMovement, recordedAmount } from '../features/shared/stockMovementPresentation'
 import SearchableSelect from '../components/SearchableSelect'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Icon } from '../components/Icon'
@@ -176,14 +177,14 @@ function WasteControl() {
         <button className="mc-primary" disabled={busy}><Icon name="send" size={16} /> {operation ? "Retry waste submission" : "Save, submit & adjust stock"}</button>
       </form>}
       <section className="mc-card">
-        <div className="mc-card-head"><div><h2>{canReview ? 'Waste review queue' : 'Recent waste records'}</h2><p>{waste.length} record{waste.length === 1 ? '' : 's'} visible in your role scope.</p></div><span className="mc-count">{waste.filter((row) => id(row.status) === 'submitted').length} pending</span></div>
+        <div className="mc-card-head"><div><h2>{canReview ? 'Waste review queue' : 'Recent waste records'}</h2><p>{waste.length} record{waste.length === 1 ? '' : 's'} visible in your role scope.</p></div><span className="mc-count">{waste.filter((row) => id(row.status) === 'submitted').length} pending · {waste.filter((row) => id(row.status) === 'flagged').length} flagged</span></div>
         {!waste.length ? <Empty loading={loading}>No waste has been recorded in your scope.</Empty> : <div className="mc-list">{waste.map((row) => <article className="mc-list-row" key={id(row.id)}>
-          <div className="mc-row-main"><strong>{id(row.item_name)}</strong><span>{id(row.outlet_name)} · {row.quantity} {id(row.reason_label)}</span><small>{id(row.note) || 'No operational note'}</small></div>
-          <div className="mc-row-side"><Status value={row.status} /><time>{id(row.created_at).slice(0, 10)}</time></div>
+          <div className="mc-row-main"><strong>{id(row.item_name)}</strong><span>{id(row.outlet_name)} · {recordedAmount(row.quantity)} {row.unit ? (id(units.find(unit => id(unit.id) === id(row.unit))?.abbr) || 'unit not recorded') : 'base units'} · {id(row.reason_label)}</span><small>{id(row.note) || 'No operational note'}</small><small>{wasteMovement(row).detail}</small></div>
+          <div className="mc-row-side"><Status value={wasteMovement(row).label} /><time>{id(row.created_at).slice(0, 10)}</time></div>
           {canReview && ['submitted', 'flagged'].includes(id(row.status)) && <div className="mc-review">
             <input aria-label="Review note" placeholder="Review or investigation note" value={reviewNotes[id(row.id)] || ''} onChange={(event) => setReviewNotes({ ...reviewNotes, [id(row.id)]: event.target.value })} />
-            <button disabled={busy} className="mc-secondary" onClick={() => void act(() => runBackendAction('waste-records', id(row.id), 'review', { note: reviewNotes[id(row.id)] || '', flagged: false }), 'Waste reviewed')}>Accept</button>
-            <button disabled={busy || !(reviewNotes[id(row.id)] || '').trim()} className="mc-danger" onClick={() => void act(() => runBackendAction('waste-records', id(row.id), 'review', { note: reviewNotes[id(row.id)], flagged: true }), 'Waste flagged for investigation')}>Flag</button>
+            <button disabled={busy} className="mc-secondary" onClick={() => void act(() => runBackendAction('waste-records', id(row.id), 'review', { note: reviewNotes[id(row.id)] || '', flagged: false }), 'Waste reviewed')}>Review (no stock change)</button>
+            <button disabled={busy || !(reviewNotes[id(row.id)] || '').trim()} className="mc-danger" onClick={() => void act(() => runBackendAction('waste-records', id(row.id), 'review', { note: reviewNotes[id(row.id)], flagged: true }), 'Waste flagged for investigation')}>Flag for investigation</button>
           </div>}
         </article>)}</div>}
       </section>

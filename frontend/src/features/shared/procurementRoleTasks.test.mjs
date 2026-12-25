@@ -51,8 +51,9 @@ test('payment queues preserve maker/checker and release is not settlement',()=>{
  const ap=groups('Accounts Payable Clerk',{invoices,payments})
  assert.deepEqual(ap.map(g=>g.rows.map(r=>r.id)),[['match'],['other'],['own-draft']])
  const fm=groups('Financial Manager',{approvals:[],payments})
- assert.deepEqual(fm.slice(1).map(g=>g.rows.map(r=>r.id)),[['submit'],['release']])
+ assert.deepEqual(fm.slice(1,3).map(g=>g.rows.map(r=>r.id)),[['submit'],['release']])
  assert.match(fm[2].rows[0].detail,/not settlement/)
+ assert.equal(fm.find(g=>g.key==='countApproval').available,false)
  assert.equal(procurementPlan('System Administrator'),null)
 })
 test('dashboard, supermarket home, and Accounts Payable landing use the same guarded read-only priority panel',()=>{
@@ -67,4 +68,20 @@ test('dashboard, supermarket home, and Accounts Payable landing use the same gua
  assert.doesNotMatch(panel,/runBackendAction|createBackendRecord|updateBackendRecord/)
  assert.match(panel,/Some queues are unavailable or restricted/)
  assert.match(panel,/data-testid="procurement-next-action"/)
+})
+
+test('stock counts and returns surface only actual pending records and preserve independent count approval',()=>{
+ const stockCounts=[{id:'draft',count_no:'SC-DRAFT',status:'in_progress',inventory_changes_applied:false,created_at:'2026-12-22'}, {id:'approved',count_no:'SC-APPROVED',status:'approved',inventory_changes_applied:false,count_date:'2026-12-01'}, {id:'submitted-own',count_no:'SC-OWN',status:'submitted',conducted_by:'employee-A',inventory_changes_applied:false},{id:'submitted-other',count_no:'SC-OTHER',status:'submitted',conducted_by:'employee-B',inventory_changes_applied:false},{id:'posted',status:'applied',inventory_changes_applied:true},{id:'unknown',status:'approved'}]
+ const cc=groups('Cost Controller',{requests:[],stockCounts})
+ assert.deepEqual(cc.find(g=>g.key==='bookCount').rows.map(r=>r.reference),['SC-APPROVED'])
+ assert.deepEqual(cc.find(g=>g.key==='countDraft').rows.map(r=>r.reference),['SC-DRAFT'])
+ assert.equal(cc.find(g=>g.key==='bookCount').rows[0].overdue,false)
+ assert.equal(cc.find(g=>g.key==='bookCount').rows[0].since,'')
+ const fm=buildRoleTasks('Financial Manager',{approvals:[],payments:[],stockCounts},today,actor,'employee-A')
+ assert.deepEqual(fm.find(g=>g.key==='countApproval').rows.map(r=>r.reference),['SC-OTHER'])
+ const stores=groups('Store Keeper',{requests:[],dispatch:[],grns:[],stockCounts,departmentReturns:[{id:'R1',return_no:'RETURN-1',inventory_changes_applied:false},{id:'R2',inventory_changes_applied:true},{id:'R3'}]})
+ assert.equal(stores.some(g=>g.source==='stockCounts'),false)
+ assert.deepEqual(stores.find(g=>g.key==='returnDraft').rows.map(r=>r.reference),['RETURN-1'])
+ assert.equal(procurementPlan('Store Keeper').sources.includes('stockCounts'),false)
+ assert.equal(procurementPlan('Procurement Manager').sources.includes('stockCounts'),false)
 })

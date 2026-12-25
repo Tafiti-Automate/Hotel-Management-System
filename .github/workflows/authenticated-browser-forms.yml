@@ -67,8 +67,8 @@ jobs:
           npm ci
           npm run build
           bash scripts/install-browser-test-tools.sh
-      - name: Exercise real browser forms, procurement navigation and intelligence
-        timeout-minutes: 11
+      - name: Exercise real browser forms, procurement intelligence and inventory
+        timeout-minutes: 13
         working-directory: frontend
         run: |
           npm run start -- --hostname localhost --port 3000 > /tmp/axis-browser-frontend.log 2>&1 &
@@ -80,6 +80,7 @@ jobs:
           timeout --kill-after=10s 210s node scripts/authenticated-forms-smoke.mjs
           timeout --kill-after=10s 150s node scripts/authenticated-procurement-smoke.mjs
           timeout --kill-after=10s 150s node scripts/authenticated-procurement-intelligence-smoke.mjs
+          timeout --kill-after=10s 180s node scripts/authenticated-stock-ux-smoke.mjs
       - name: Local test-server diagnostics
         if: failure()
         run: |

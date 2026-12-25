@@ -210,7 +210,7 @@ export default function AppShell() {
   else if (route === 'store-analysis') content = <StoreAnalysis />
   else if (route === 'store-usage') content = <StoreAnalysis focus="usage" />
   else if (route === 'store-purchase-requests') content = <StorePurchaseRequests />
-  else if (route === 'workflow-consume') content = <InventoryWorkbench />
+  else if (route === 'workflow-consume') content = <InventoryWorkbench initialTab="consumption" />
   else if (route === 'categories') content = <InventoryCatalogue />
   else if (route === 'items') content = <ArticleManagement />
   else if (route === 'uoms' || route === 'itemUnits') content = <UnitManagement />

@@ -111,7 +111,7 @@ ROLE_SPECS = {
             "departments": ["department", "branch"],
             "employees": ["employee"],
             "inventory": [
-                "storerequisition", "storerequisitionitem", "storelocation", "inventorybalance",
+                "storerequisition", "storerequisitionitem", "storelocation", "inventorybalance", "inventorybatch",
                 # Stocktake variance review reads the frozen count and ledger snapshot.
                 # Cost Control enters counts through the guarded stocktake API.
                 "stockcount", "stockcountitem", "stockledger",

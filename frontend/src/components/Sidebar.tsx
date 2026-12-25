@@ -74,6 +74,7 @@ const roleNavigation: Record<string, NavGroup[]> = {
       { route: 'workflow-stores', label: 'Issue requests', icon: 'inventory' },
       { route: 'store-transfers', label: 'Transfers', icon: 'sync_alt' },
       { route: 'stock-on-hand', label: 'Stock on Hand Control', icon: 'inventory' },
+      { route: 'batches', label: 'Batches & expiry', icon: 'inventory_2' },
       { route: 'locations', label: 'Stores & locations', icon: 'warehouse' },
       { route: 'store-purchase-requests', label: 'Purchase requests', icon: 'shopping_cart' },
     ] },
@@ -85,6 +86,7 @@ const roleNavigation: Record<string, NavGroup[]> = {
     { heading: 'Control desk', items: [
       { route: 'dashboard', label: 'Overview', icon: 'space_dashboard' },
       { route: 'stock-on-hand', label: 'Stock on Hand', icon: 'inventory' },
+      { route: 'batches', label: 'Batches & expiry', icon: 'inventory_2' },
       { route: 'workflow-stores', label: 'Request control', icon: 'fact_check' },
       { route: 'waste-control', label: 'Waste audit', icon: 'delete_sweep' },
       { route: 'recipes-production', label: 'Recipe costing', icon: 'menu_book' },

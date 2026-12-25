@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { validateCount } from '../features/shared/quantities'
+import { countedValue, normalCount, stocktakeCoverage, stocktakeEntryStep } from '../features/shared/stocktakeWorkflow'
+import { recordedNumber } from '../lib/operationalSignals'
 import { createBackendRecord, errorMessage, readBackendRecords, runBackendAction, updateBackendRecord } from '../lib/api'
 import type { Row } from '../lib/data'
 import { useApp } from '../state/AppContext'
 import '../store-inventory.css'
+import './stocktake-workflow.css'
 
 type InventoryTab = 'overview' | 'gather' | 'groups' | 'locations' | 'history' | 'lists' | 'receipts'
 
@@ -13,7 +16,7 @@ const number = (value: unknown) => {
   const parsed = Number(value)
   return Number.isFinite(parsed) ? parsed : 0
 }
-const quantity = (value: unknown) => number(value).toLocaleString('en-UG', { maximumFractionDigits: 4 })
+const quantity = (value: unknown) => recordedNumber(value)?.toLocaleString('en-UG', { maximumFractionDigits: 4 }) ?? 'Not recorded'
 const label = (value: unknown) => id(value).replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()) || 'Draft'
 
 function time(value: unknown) {
@@ -42,6 +45,7 @@ const tabs: Array<[InventoryTab, string, string]> = [
 
 export default function StoreInventory() {
   const app = useApp()
+  const controller = app.user.role.trim().toLowerCase() === 'cost controller'
   const [tab, setTab] = useState<InventoryTab>('overview')
   const [counts, setCounts] = useState<Row[]>([])
   const [countItems, setCountItems] = useState<Row[]>([])
@@ -49,6 +53,11 @@ export default function StoreInventory() {
   const [balances, setBalances] = useState<Row[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const operationRunning = useRef(false)
+  const [registerReady,setRegisterReady] = useState(false)
+  const [balanceReady,setBalanceReady] = useState(false)
+  const [storeReady,setStoreReady] = useState(false)
+  const [draftRevision,setDraftRevision] = useState(0)
   const [error, setError] = useState('')
   const [selectedId, setSelectedId] = useState('')
   const [newStore, setNewStore] = useState('')
@@ -59,7 +68,9 @@ export default function StoreInventory() {
   const [foundSearch,setFoundSearch] = useState('')
 
   const load = useCallback(async () => {
+    if (!controller) return false
     setLoading(true)
+    setRegisterReady(false)
     setError('')
     try {
       const [countResult, itemResult, storeResult, balanceResult] = await Promise.allSettled([
@@ -74,14 +85,20 @@ export default function StoreInventory() {
       setCountItems(itemResult.value)
       setStores(storeResult.status === 'fulfilled' ? storeResult.value.filter(row=>row.is_active!==false&&!row.is_virtual_transit) : [])
       setBalances(balanceResult.status === 'fulfilled' ? balanceResult.value : [])
+      setBalanceReady(balanceResult.status === 'fulfilled')
+      setStoreReady(storeResult.status === 'fulfilled')
+      setRegisterReady(true)
+      setDraftRevision(v=>v+1)
+      return true
     } catch (reason) {
       const detail = errorMessage(reason)
       setError(detail)
       app.showWorkflowAlert('Manage Inventory unavailable', detail)
+      return false
     } finally {
       setLoading(false)
     }
-  }, [app.showWorkflowAlert])
+  }, [app.showWorkflowAlert, controller])
 
   useEffect(() => { void load() }, [load])
 
@@ -98,37 +115,55 @@ export default function StoreInventory() {
   const currentStore = selected ? storeById.get(id(selected.store)) : undefined
   const categoryRows = useMemo(() => app.data.categories.slice().sort((left, right) => id(left.name).localeCompare(id(right.name))), [app.data.categories])
   const itemById = useMemo(() => new Map(app.data.items.map((item) => [id(item.id), item])), [app.data.items])
-  const countableBalanceTotal = selected ? balances.filter((row) => id(row.store) === id(selected.store)).length : 0
-  const varianceLines = selectedItems.filter((line) => line.physical_quantity != null && line.system_quantity != null && number(line.physical_quantity) !== number(line.system_quantity))
+  const countableBalanceTotal = selected && balanceReady ? balances.filter((row) => id(row.store) === id(selected.store)).length : null
+  const coverage = stocktakeCoverage(selectedItems,physical)
+  const editable = controller && ['draft','in_progress'].includes(id(selected?.status))
+  const dirty = editable && coverage.dirty > 0
+  const confirmLeave = () => !dirty || window.confirm('Unsaved physical quantities will be discarded. Leave without saving?')
+  const switchTab = (next: InventoryTab) => { if(!busy && next!==tab && confirmLeave()) { if(dirty)setDraftRevision(v=>v+1);setTab(next) } }
+  const chooseCount = (nextId: string, nextTab: InventoryTab = tab) => { if(nextId===id(selected?.id)&&nextTab===tab)return;if(!busy && confirmLeave()) { if(dirty)setDraftRevision(v=>v+1);setSelectedId(nextId);setTab(nextTab) } }
+  const varianceLines = selectedItems.filter((line) => line.physical_quantity != null && line.system_quantity != null && recordedNumber(line.variance) !== null && recordedNumber(line.variance) !== 0)
+  useEffect(()=>{
+    if(!dirty)return
+    const unload = (event: BeforeUnloadEvent) => {event.preventDefault();event.returnValue=''}
+    const navigate = (event:Event) => {if(!window.confirm('Unsaved physical quantities will be discarded. Leave without saving?'))event.preventDefault()}
+    window.addEventListener('beforeunload',unload)
+    window.addEventListener('hotel:before-navigation',navigate)
+    return()=>{window.removeEventListener('beforeunload',unload);window.removeEventListener('hotel:before-navigation',navigate)}
+  },[dirty])
 
   useEffect(() => {
-    if (!selected) return
+    if (!selected) {setPhysical({});return}
     const values: Record<string, string> = {}
     selectedItems.forEach((line) => { values[id(line.id)] = line.physical_quantity == null ? '' : id(line.physical_quantity) })
     setPhysical(values)
-  }, [selected?.id, selectedItems.length])
+  }, [selected?.id, selectedItems.length,draftRevision])
 
   const execute = async (operation: () => Promise<unknown>, success: string) => {
-    if (busy) return false
+    if (operationRunning.current || !controller || !registerReady) return false
+    operationRunning.current=true
     setBusy(true)
     setError('')
     try {
       await operation()
-      await load()
+      if(!(await load())){setError('The server accepted the action, but the latest count could not be refreshed. Reload the register before continuing.');return false}
       await app.refreshData()
       app.showToast(success)
       return true
     } catch (reason) {
       const detail = errorMessage(reason)
       setError(detail)
-      app.showWorkflowAlert('Inventory action could not be completed', detail)
+      setRegisterReady(false)
+      app.showWorkflowAlert('Inventory action could not be confirmed', detail+' Refresh the register before attempting another action.')
       return false
     } finally {
+      operationRunning.current=false
       setBusy(false)
     }
   }
 
   const createCount = async () => {
+    if (!controller || !registerReady || !storeReady || !confirmLeave()) return
     if (!newStore) {
       app.showWorkflowAlert('Choose a store', 'Select the Cost Center / Store for this inventory session.', 'warning')
       return
@@ -144,14 +179,15 @@ export default function StoreInventory() {
   }
 
   const savePhysical = async () => {
-    const changed = selectedItems.filter((line) => id(physical[id(line.id)]) !== id(line.physical_quantity))
+    if(!editable || !registerReady)return
+    const changed = selectedItems.filter((line) => normalCount(physical[id(line.id)]) !== normalCount(line.physical_quantity))
     if (!changed.length) {
       app.showToast('No counted quantities changed')
       return
     }
-    const invalid = changed.find((line) => validateCount(physical[id(line.id)] ?? ''))
+    const invalid = changed.find((line) => !countedValue(physical[id(line.id)]))
     if (invalid) {
-      app.showWorkflowAlert('Invalid counted quantity', `Review ${id(itemById.get(id(invalid.item))?.name || invalid.item_name || 'the selected item')}: ${validateCount(physical[id(invalid.id)] ?? '')}`, 'warning')
+      app.showWorkflowAlert('Invalid counted quantity', `Review ${id(itemById.get(id(invalid.item))?.name || invalid.item_name || 'the selected item')}: ${validateCount(physical[id(invalid.id)] ?? '') || 'Use no more than ten whole digits.'}`, 'warning')
       return
     }
     await execute(
@@ -160,7 +196,7 @@ export default function StoreInventory() {
         // to update unrelated stock-count lines in parallel.
         for (const line of changed) {
           await updateBackendRecord('stock-count-items', id(line.id), {
-            physical_quantity: number(physical[id(line.id)]),
+            physical_quantity: normalCount(physical[id(line.id)]),
           })
         }
       },
@@ -169,16 +205,17 @@ export default function StoreInventory() {
   }
 
   const addFoundArticle = async () => {
-    if (!selected || !foundArticle || validateCount(foundQty)) return
+    if (!selected || !editable || !registerReady || dirty || !foundArticle || !countedValue(foundQty)) return
     if (await execute(()=>createBackendRecord('stock-count-items',{stock_count:id(selected.id),item:foundArticle,physical_quantity:foundQty}), 'Additional article counted')) {
       setFoundArticle('');setFoundQty('');setFoundSearch('')
     }
   }
   const correctCount=async()=>{
-    if(!selected||busy)return
+    if(!selected||busy||!controller||!registerReady)return
     const posted=id(selected.status)==='applied'
     const reason=window.prompt(posted?'Reason for a new correction count (at least 8 characters)':'Reason for reopening (at least 8 characters)')
-    if(!reason||reason.trim().length<8)return
+    if(reason===null)return
+    if(reason.trim().length<8){app.showWorkflowAlert('Correction reason required','Enter at least 8 characters explaining the correction.','warning');return}
     const saved=await execute(async()=>{
       const result=await runBackendAction('stock-counts',id(selected.id),posted?'create-correction':'reopen',{reason:reason.trim()})
       setSelectedId(id(result.id)||id(selected.id))
@@ -194,26 +231,30 @@ export default function StoreInventory() {
       return
     }
     const store = storeById.get(id(count.store))
-    popup.document.write(`<html><head><title>${escape(count.count_no)} Stock Taking List</title><style>@page{size:A4;margin:16mm}body{font:12px Arial;color:#0f172a}header{display:flex;justify-content:space-between;border-bottom:2px solid #1d4ed8;padding-bottom:12px}h1{margin:0;font-size:20px}p{margin:4px 0;color:#475569}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{border:1px solid #cbd5e1;padding:8px;text-align:left}th{background:#eff6ff;font-size:10px;text-transform:uppercase}.write{height:31px}.signatures{display:flex;justify-content:space-between;gap:24px;margin-top:54px}.signatures span{width:31%;border-top:1px solid #334155;padding-top:7px}</style></head><body><header><div><h1>Stock Taking List</h1><p>${escape(count.count_no)} · ${escape(store?.name || 'Store')} · ${escape(date(count.count_date))}</p></div><p>Prepared ${escape(date(count.created_at))} ${escape(time(count.created_at))}</p></header><table><thead><tr><th>#</th><th>Article</th><th>Physical Qty</th><th>Count note</th></tr></thead><tbody>${lines.map((line, index) => `<tr><td>${index + 1}</td><td>${escape(itemById.get(id(line.item))?.name || line.item_name || 'Article')}</td><td class="write"></td><td class="write"></td></tr>`).join('') || '<tr><td colspan="5">Populate this session before printing its count sheet.</td></tr>'}</tbody></table><div class="signatures"><span>Counted by</span><span>Checked by</span><span>Cost Controller</span></div><script>window.onload=()=>window.print()</script></body></html>`)
+    popup.document.write(`<html><head><title>${escape(count.count_no)} Stock Taking List</title><style>@page{size:A4;margin:16mm}body{font:12px Arial;color:#0f172a}header{display:flex;justify-content:space-between;border-bottom:2px solid #36514B;padding-bottom:12px}h1{margin:0;font-size:20px}p{margin:4px 0;color:#475569}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{border:1px solid #cbd5e1;padding:8px;text-align:left}th{background:#F0F5F1;font-size:10px;text-transform:uppercase}.write{height:31px}.signatures{display:flex;justify-content:space-between;gap:24px;margin-top:54px}.signatures span{width:31%;border-top:1px solid #334155;padding-top:7px}</style></head><body><header><div><h1>Stock Taking List</h1><p>${escape(count.count_no)} · ${escape(store?.name || 'Store')} · ${escape(date(count.count_date))}</p></div><p>Prepared ${escape(date(count.created_at))} ${escape(time(count.created_at))}</p></header><table><thead><tr><th>#</th><th>Article</th><th>Physical Qty</th><th>Count note</th></tr></thead><tbody>${lines.map((line, index) => `<tr><td>${index + 1}</td><td>${escape(itemById.get(id(line.item))?.name || line.item_name || 'Article')}</td><td class="write"></td><td class="write"></td></tr>`).join('') || '<tr><td colspan="5">Populate this session before printing its count sheet.</td></tr>'}</tbody></table><div class="signatures"><span>Counted by</span><span>Checked by</span><span>Cost Controller</span></div><script>window.onload=()=>window.print()</script></body></html>`)
+    popup.opener=null
     popup.document.close()
   }
 
-  return <div className="store-inventory-page" aria-busy={loading}>
+  if (!controller) return <section className="store-inventory-card" role="alert">Manage Inventory is reserved for Cost Control. Finance reviews submitted counts independently.</section>
+  return <div className="store-inventory-page" aria-busy={loading||busy}>
     <header className="store-inventory-header">
-      <div className="store-inventory-title"><span><Icon name="fact_check" size={22} /></span><div><small>Store Keeper</small><h1>Manage Inventory</h1><p>Inventory sessions, counted receipts and controlled stock variance posting.</p></div></div>
-      <button type="button" className="store-inventory-refresh" disabled={loading || busy} onClick={() => void load()}><Icon name="refresh" size={16} />{loading ? 'Refreshing…' : 'Refresh'}</button>
+      <div className="store-inventory-title"><span><Icon name="fact_check" size={22} /></span><div><small>Cost Control · {app.user.branchName || 'Assigned property'}</small><h1>Manage Inventory</h1><p>Blind physical counts, independent Finance review and controlled variance booking.</p></div></div>
+      <button type="button" className="store-inventory-refresh" disabled={loading || busy} onClick={() => {if(confirmLeave())void load()}}><Icon name="refresh" size={16} />{loading ? 'Refreshing…' : 'Refresh'}</button>
     </header>
 
-    {tab === 'gather' && selected && ['draft','in_progress'].includes(id(selected.status)) && <section className="store-inventory-card"><h2>Add physically found article</h2><p>Record an article absent from the count sheet without changing live stock.</p><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><input aria-label="Search articles" placeholder="Name or SKU" value={foundSearch} onChange={e=>setFoundSearch(e.target.value)}/><select aria-label="Additional article" value={foundArticle} onChange={e=>setFoundArticle(e.target.value)}><option value="">Select article</option>{app.data.items.filter(item=>item.is_active!==false&&!selectedItems.some(line=>id(line.item)===id(item.id))&&[item.name,item.sku].join(' ').toLowerCase().includes(foundSearch.toLowerCase())).map(item=><option key={id(item.id)} value={id(item.id)}>{id(item.name)} · {id(item.sku)}</option>)}</select><input aria-label="Found physical quantity" type="number" min="0" step="0.0001" value={foundQty} onChange={e=>setFoundQty(e.target.value)}/><button type="button" className="store-inventory-primary" disabled={busy||!foundArticle||Boolean(validateCount(foundQty))} onClick={()=>void addFoundArticle()}>Add article to count</button></div></section>}
-    {selected&&['gather','receipts'].includes(tab)&&['submitted','approved','applied'].includes(id(selected.status))&&<section className="store-inventory-card"><h2>Correct {id(selected.count_no)}</h2><p>Record a reason and resubmit for independent Finance approval. Posted stocktakes require a separate linked correction count.</p><button type="button" className="store-inventory-primary" disabled={busy||loading} onClick={()=>void correctCount()}>{id(selected.status)==='applied'?'Create linked correction count':'Reopen for correction'}</button></section>}
+    {tab === 'gather' && selected && ['draft','in_progress'].includes(id(selected.status)) && <section className="store-inventory-card"><h2>Add physically found article</h2><p>Record an article absent from the count sheet without changing live stock. Save any other edited counts first.</p><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><input aria-label="Search articles" placeholder="Name or SKU" value={foundSearch} onChange={e=>setFoundSearch(e.target.value)}/><select aria-label="Additional article" value={foundArticle} onChange={e=>setFoundArticle(e.target.value)}><option value="">Select article</option>{app.data.items.filter(item=>item.is_active!==false&&!selectedItems.some(line=>id(line.item)===id(item.id))&&[item.name,item.sku].join(' ').toLowerCase().includes(foundSearch.toLowerCase())).map(item=><option key={id(item.id)} value={id(item.id)}>{id(item.name)} · {id(item.sku)}</option>)}</select><input aria-label="Found physical quantity" type="number" min="0" step="0.0001" value={foundQty} onChange={e=>setFoundQty(e.target.value)}/><button type="button" className="store-inventory-primary" disabled={busy||loading||!registerReady||dirty||!foundArticle||!countedValue(foundQty)} onClick={()=>void addFoundArticle()}>Add article to count</button></div></section>}
+    {selected&&['gather','receipts'].includes(tab)&&['submitted','approved','applied'].includes(id(selected.status))&&<section className="store-inventory-card"><h2>Correct {id(selected.count_no)}</h2><p>Record a reason and resubmit for independent Finance approval. Posted stocktakes require a separate linked correction count.</p><button type="button" className="store-inventory-primary" disabled={busy||loading||!registerReady} onClick={()=>void correctCount()}>{id(selected.status)==='applied'?'Create linked correction count':'Reopen for correction'}</button></section>}
     {error && <div className="store-inventory-error" role="alert"><Icon name="error" size={17} />{error}</div>}
+    {!loading&&!registerReady&&<div role="status" className="store-inventory-error">The latest register is unavailable. Refresh to confirm server quantities before editing or posting.</div>}
+    {!loading&&registerReady&&(!storeReady||!balanceReady)&&<div role="status" className="store-inventory-approval-note">{!storeReady?'Storage locations unavailable. ':''}{!balanceReady?'Live balance counts unavailable; no missing value is treated as zero.':''}</div>}
 
     <nav className="store-inventory-tabs" aria-label="Manage Inventory">
-      {tabs.map(([key, icon, title]) => <button type="button" key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}><Icon name={icon} size={16} />{title}</button>)}
+      {tabs.map(([key, icon, title]) => <button type="button" key={key} className={tab === key ? 'active' : ''} aria-pressed={tab===key} disabled={busy||loading} onClick={() => switchTab(key)}><Icon name={icon} size={16} />{title}</button>)}
     </nav>
 
     {loading ? <Empty icon="progress_activity" title="Loading inventory sessions" text="Reading inventory sessions and counted receipts from Stores…" /> : <>
-      {tab === 'overview' && <Overview counts={orderedCounts} stores={storeById} select={(count) => { setSelectedId(id(count.id)); setTab('gather') }} />}
+      {tab === 'overview' && <Overview counts={orderedCounts} stores={storeById} select={(count) => chooseCount(id(count.id),'gather')} />}
       {tab === 'gather' && <Gather
         counts={orderedCounts}
         stores={stores}
@@ -222,22 +263,30 @@ export default function StoreInventory() {
         currentStore={currentStore}
         countableBalanceTotal={countableBalanceTotal}
         physical={physical}
-        busy={busy}
+        busy={busy||!registerReady}
+        storeReady={storeReady}
+        coverage={coverage}
         newStore={newStore}
         newNote={newNote}
         setNewStore={setNewStore}
         setNewNote={setNewNote}
-        setSelectedId={setSelectedId}
+        setSelectedId={(value)=>chooseCount(value)}
         setPhysical={setPhysical}
         createCount={createCount}
         savePhysical={savePhysical}
-        action={(action, success) => selected && void execute(() => runBackendAction('stock-counts', id(selected.id), action), success)}
+        action={(action, success) => {
+          if(!selected||!registerReady||dirty)return
+          if(action==='submit'&&(!editable||!coverage.total||coverage.remaining||coverage.invalid))return
+          if(action==='populate'&&!editable)return
+          if(action==='apply'&&(id(selected.status)!=='approved'||!window.confirm('Apply independently approved variances to live stock? Posted counts become read-only.')))return
+          void execute(() => runBackendAction('stock-counts', id(selected.id), action), success)
+        }}
       />}
       {tab === 'groups' && <ItemGroups rows={categoryRows} />}
-      {tab === 'locations' && <Locations rows={stores} branches={app.data.branches} balances={balances} />}
-      {tab === 'history' && <History counts={orderedCounts} stores={storeById} select={(count) => { setSelectedId(id(count.id)); setTab('receipts') }} />}
-      {tab === 'lists' && <TakingLists counts={orderedCounts} stores={storeById} items={countItems} print={printList} select={(count) => { setSelectedId(id(count.id)); setTab('gather') }} />}
-      {tab === 'receipts' && <Receipts selected={selected} lines={selectedItems} itemById={itemById} varianceLines={varianceLines} select={(count) => { setSelectedId(id(count.id)); setTab('gather') }} counts={orderedCounts} />}
+      {tab === 'locations' && <Locations rows={stores} branches={app.data.branches} balances={balances} balanceReady={balanceReady} />}
+      {tab === 'history' && <History counts={orderedCounts} stores={storeById} select={(count) => chooseCount(id(count.id),'receipts')} />}
+      {tab === 'lists' && <TakingLists counts={orderedCounts} stores={storeById} items={countItems} print={printList} select={(count) => chooseCount(id(count.id),'gather')} />}
+      {tab === 'receipts' && <Receipts selected={selected} lines={selectedItems} itemById={itemById} varianceLines={varianceLines} select={(count) => chooseCount(id(count.id),'gather')} counts={orderedCounts} />}
     </>}
   </div>
 }
@@ -246,20 +295,21 @@ function Overview({ counts, stores, select }: { counts: Row[]; stores: Map<strin
   return <section className="store-inventory-card"><div className="store-inventory-section-head"><div><small>Inventory</small><h2>Inventory overview</h2><p>Every stock count is a dated, auditable session.</p></div><span>{counts.length} session{counts.length === 1 ? '' : 's'}</span></div><div className="store-inventory-table-wrap"><table className="store-inventory-table"><thead><tr><th>Inventory</th><th>Cost Center / Store</th><th>Date</th><th>Time</th><th>Info</th><th>Inventory Type</th><th>Status</th></tr></thead><tbody>{counts.map((count) => <tr key={id(count.id)} onClick={() => select(count)}><td><strong>{id(count.count_no)}</strong></td><td>{id(stores.get(id(count.store))?.name) || 'Assigned store'}</td><td>{date(count.count_date)}</td><td>{time(count.created_at)}</td><td>{id(count.note) || '—'}</td><td>Full stock take</td><td><Status value={count.status} /></td></tr>)}</tbody></table></div>{!counts.length && <Empty icon="inventory" title="No inventory session yet" text="Open a stock-taking session from Gather Inventory." />}</section>
 }
 
-function Gather({ counts, stores, selected, items, currentStore, countableBalanceTotal, physical, busy, newStore, newNote, setNewStore, setNewNote, setSelectedId, setPhysical, createCount, savePhysical, action }: {
-  counts: Row[]; stores: Row[]; selected: Row | null; items: Row[]; currentStore?: Row; countableBalanceTotal: number; physical: Record<string, string>; busy: boolean; newStore: string; newNote: string; setNewStore: (value: string) => void; setNewNote: (value: string) => void; setSelectedId: (value: string) => void; setPhysical: (value: Record<string, string>) => void; createCount: () => Promise<void>; savePhysical: () => Promise<void>; action: (action: string, success: string) => void
+function Gather({ counts, stores, selected, items, currentStore, countableBalanceTotal, physical, busy, storeReady, coverage, newStore, newNote, setNewStore, setNewNote, setSelectedId, setPhysical, createCount, savePhysical, action }: {
+  counts: Row[]; stores: Row[]; selected: Row | null; items: Row[]; currentStore?: Row; countableBalanceTotal: number | null; physical: Record<string, string>; busy: boolean; storeReady:boolean; coverage:ReturnType<typeof stocktakeCoverage>; newStore: string; newNote: string; setNewStore: (value: string) => void; setNewNote: (value: string) => void; setSelectedId: (value: string) => void; setPhysical: (value: Record<string, string>) => void; createCount: () => Promise<void>; savePhysical: () => Promise<void>; action: (action: string, success: string) => void
 }) {
-  return <div className="store-inventory-gather-grid"><section className="store-inventory-card store-inventory-new"><div className="store-inventory-section-head"><div><small>New Inventory</small><h2>Gather Inventory</h2><p>Create a new store inventory session. Its date and time are system-recorded.</p></div></div><label>Cost Center / Store<select value={newStore} onChange={(event) => setNewStore(event.target.value)}><option value="">Choose assigned store</option>{stores.map((store) => <option key={id(store.id)} value={id(store.id)}>{id(store.name)}</option>)}</select></label><label>Info / count note<textarea value={newNote} onChange={(event) => setNewNote(event.target.value)} placeholder="e.g. October month-end count" /></label><button type="button" className="store-inventory-primary" disabled={busy || !newStore} onClick={() => void createCount()}><Icon name="add" size={16} />Open Inventory</button><div className="store-inventory-session-list"><small>Recent sessions</small>{counts.slice(0, 8).map((count) => <button type="button" key={id(count.id)} className={id(selected?.id) === id(count.id) ? 'active' : ''} onClick={() => setSelectedId(id(count.id))}><span><strong>{id(count.count_no)}</strong><em>{date(count.count_date)}</em></span><Status value={count.status} /></button>)}</div></section>
-    <section className="store-inventory-card store-inventory-count-sheet">{!selected ? <Empty icon="format_list_numbered" title="Select an inventory session" text="Choose an existing session or open a new one to gather physical quantities." /> : <><div className="store-inventory-section-head"><div><small>Counted Receipts</small><h2>{id(selected.count_no)}</h2><p>{id(currentStore?.name) || 'Assigned store'} · {date(selected.count_date)} · {id(selected.note) || 'No count note'}</p></div><Status value={selected.status} /></div><div className="store-inventory-count-actions"><span>{items.length ? `${items.length} Article${items.length === 1 ? '' : 's'} on the count sheet` : `${countableBalanceTotal} balance record${countableBalanceTotal === 1 ? '' : 's'} ready to populate`}</span>{!items.length && ['draft', 'in_progress'].includes(id(selected.status)) && <button type="button" className="store-inventory-secondary" disabled={busy} onClick={() => action('populate', 'Count sheet populated from live stock')}><Icon name="playlist_add" size={16} />Populate Count Sheet</button>}</div>{items.length > 0 && <><div className="store-inventory-table-wrap"><table className="store-inventory-table store-inventory-count-table"><thead><tr><th>Article</th><th>Count status</th><th>Physical Qty</th><th>Count note</th></tr></thead><tbody>{items.map((line) => { return <tr key={id(line.id)}><td><strong>{id(line.item_name) || id(line.item)}</strong><small>{id(line.item_sku)}</small></td><td>{line.physical_quantity == null ? "Not counted" : "Recorded"}</td><td><input aria-label={`Physical quantity for ${id(line.item_name) || id(line.item)}`} type="number" min="0" step="0.0001" disabled={!['draft', 'in_progress'].includes(id(selected.status))} value={physical[id(line.id)] ?? ''} onChange={(event) => setPhysical({ ...physical, [id(line.id)]: event.target.value })} /></td><td>{id(line.note) || "—"}</td></tr> })}</tbody></table></div><footer className="store-inventory-flow-actions">{['draft', 'in_progress'].includes(id(selected.status)) && <><button type="button" className="store-inventory-secondary" disabled={busy} onClick={() => void savePhysical()}><Icon name="save" size={16} />Save Counted Receipts</button><button type="button" className="store-inventory-primary" disabled={busy} onClick={() => action('submit', 'Inventory submitted for approval')}><Icon name="send" size={16} />Submit Inventory</button></>}{id(selected.status) === 'submitted' && <span role="status" className="store-inventory-approval-note">Submitted — awaiting independent Financial Manager approval.</span>}{id(selected.status) === 'approved' && <button type="button" className="store-inventory-primary" disabled={busy} onClick={() => action('apply', 'Approved inventory variances posted')}><Icon name="published_with_changes" size={16} />Apply Variances</button>}</footer></>}</>}</section></div>
+  const step=selected?stocktakeEntryStep(id(selected.status),coverage):null
+  return <div className="store-inventory-gather-grid"><section className="store-inventory-card store-inventory-new"><div className="store-inventory-section-head"><div><small>New Inventory</small><h2>Gather Inventory</h2><p>Create a new store inventory session. Its date and time are system-recorded.</p></div></div><label>Cost Center / Store<select value={newStore} onChange={(event) => setNewStore(event.target.value)}><option value="">Choose assigned store</option>{stores.map((store) => <option key={id(store.id)} value={id(store.id)}>{id(store.name)}</option>)}</select></label><label>Info / count note<textarea value={newNote} onChange={(event) => setNewNote(event.target.value)} placeholder="e.g. October month-end count" /></label><button type="button" className="store-inventory-primary" disabled={busy || !storeReady || !newStore || coverage.dirty>0} onClick={() => void createCount()}><Icon name="add" size={16} />Open Inventory</button><div className="store-inventory-session-list"><small>Recent sessions</small>{counts.slice(0, 8).map((count) => <button type="button" key={id(count.id)} className={id(selected?.id) === id(count.id) ? 'active' : ''} disabled={busy} aria-pressed={id(selected?.id)===id(count.id)} onClick={() => setSelectedId(id(count.id))}><span><strong>{id(count.count_no)}</strong><em>{date(count.count_date)}</em></span><Status value={count.status} /></button>)}</div></section>
+    <section className="store-inventory-card store-inventory-count-sheet">{!selected ? <Empty icon="format_list_numbered" title="Select an inventory session" text="Choose an existing session or open a new one to gather physical quantities." /> : <><div className="store-inventory-section-head"><div><small>Physical Count</small><h2>{id(selected.count_no)}</h2><p>{id(currentStore?.name) || 'Assigned store'} · {date(selected.count_date)} · {id(selected.note) || 'No count note'}</p></div><Status value={selected.status} /></div><div className="count-workflow-status" role="status"><strong>{step?.stage}</strong><p>{step?.next}</p><div className="count-workflow-metrics"><span><b>{coverage.recorded}</b> saved / {coverage.total} articles</span><span><b>{coverage.remaining}</b> not recorded</span>{coverage.dirty>0&&<span className="count-workflow-warning"><b>{coverage.dirty}</b> unsaved</span>}</div></div><div className="store-inventory-count-actions"><span>{items.length ? `${items.length} Article${items.length === 1 ? '' : 's'} on the count sheet` : countableBalanceTotal===null ? 'Balance count unavailable' : `${countableBalanceTotal} balance record${countableBalanceTotal === 1 ? '' : 's'} ready to populate`}</span>{!items.length && ['draft', 'in_progress'].includes(id(selected.status)) && <button type="button" className="store-inventory-secondary" disabled={busy} onClick={() => action('populate', 'Count sheet populated from live stock')}><Icon name="playlist_add" size={16} />Populate Count Sheet</button>}</div>{items.length > 0 && <><div className="store-inventory-table-wrap"><table className="store-inventory-table store-inventory-count-table"><thead><tr><th>Article</th><th>Unit</th><th>Count status</th><th>Physical Qty</th><th>Count note</th></tr></thead><tbody>{items.map((line) => { return <tr key={id(line.id)}><td><strong>{id(line.item_name) || id(line.item)}</strong><small>{id(line.item_sku)}</small></td><td>{id(line.unit_name)||'—'}</td><td>{normalCount(physical[id(line.id)])!==normalCount(line.physical_quantity)?'Unsaved':countedValue(line.physical_quantity)?'Recorded':'Not counted'}</td><td><input aria-label={`Physical quantity for ${id(line.item_name) || id(line.item)}`} type="number" min="0" step="0.0001" disabled={busy||!['draft', 'in_progress'].includes(id(selected.status))} value={physical[id(line.id)] ?? ''} onChange={(event) => setPhysical({ ...physical, [id(line.id)]: event.target.value })} /></td><td>{id(line.note) || "—"}</td></tr> })}</tbody></table></div><footer className="store-inventory-flow-actions">{['draft', 'in_progress'].includes(id(selected.status)) && <><button type="button" className="store-inventory-secondary" disabled={busy||!coverage.dirty||coverage.invalid>0} onClick={() => void savePhysical()}><Icon name="save" size={16} />Save physical quantities</button><button type="button" className="store-inventory-primary" disabled={busy||coverage.dirty>0||coverage.remaining>0||coverage.invalid>0||!coverage.total} onClick={() => action('submit', 'Inventory submitted for approval')}><Icon name="send" size={16} />Submit saved count</button></>}{id(selected.status) === 'submitted' && <span role="status" className="store-inventory-approval-note">Submitted — awaiting independent Financial Manager approval.</span>}{id(selected.status) === 'approved' && <button type="button" className="store-inventory-primary" disabled={busy} onClick={() => action('apply', 'Approved inventory variances posted')}><Icon name="published_with_changes" size={16} />Apply Variances</button>}</footer></>}</>}</section></div>
 }
 
 function ItemGroups({ rows }: { rows: Row[] }) {
   const majorGroups = rows.filter((row) => !id(row.parentId))
-  return <section className="store-inventory-card"><div className="store-inventory-section-head"><div><small>Catalogue</small><h2>Item Groups</h2><p>Major Group → Item Group classification used when gathering and analysing inventory.</p></div></div><div className="store-inventory-groups">{majorGroups.map((major) => <article key={id(major.id)}><header><Icon name="folder" size={17} /><strong>{id(major.name)}</strong><span>Major Group</span></header><div>{rows.filter((row) => id(row.parentId) === id(major.id)).map((group) => <p key={id(group.id)}><Icon name="subdirectory_arrow_right" size={15} /><span>{id(group.name)}</span><small>{number(group.itemsCount)} article{number(group.itemsCount) === 1 ? '' : 's'}</small></p>)}{!rows.some((row) => id(row.parentId) === id(major.id)) && <p className="empty">No Item Groups configured.</p>}</div></article>)}</div>{!rows.length && <Empty icon="account_tree" title="No item groups visible" text="Item Groups are maintained in the catalogue and appear here when available to the Store Keeper." />}</section>
+  return <section className="store-inventory-card"><div className="store-inventory-section-head"><div><small>Catalogue</small><h2>Item Groups</h2><p>Major Group → Item Group classification used when gathering and analysing inventory.</p></div></div><div className="store-inventory-groups">{majorGroups.map((major) => <article key={id(major.id)}><header><Icon name="folder" size={17} /><strong>{id(major.name)}</strong><span>Major Group</span></header><div>{rows.filter((row) => id(row.parentId) === id(major.id)).map((group) => <p key={id(group.id)}><Icon name="subdirectory_arrow_right" size={15} /><span>{id(group.name)}</span><small>{number(group.itemsCount)} article{number(group.itemsCount) === 1 ? '' : 's'}</small></p>)}{!rows.some((row) => id(row.parentId) === id(major.id)) && <p className="empty">No Item Groups configured.</p>}</div></article>)}</div>{!rows.length && <Empty icon="account_tree" title="No item groups visible" text="Item Groups are maintained in the catalogue and appear here when available to Cost Control." />}</section>
 }
 
-function Locations({ rows, branches, balances }: { rows: Row[]; branches: Row[]; balances: Row[] }) {
-  return <section className="store-inventory-card"><div className="store-inventory-section-head"><div><small>Store Setup</small><h2>Storage Locations</h2><p>Assigned store locations used for stock balances and inventory sessions.</p></div></div><div className="store-inventory-table-wrap"><table className="store-inventory-table"><thead><tr><th>Storage Location</th><th>Cost Center / Branch</th><th>Address</th><th>Articles Stored</th><th>Status</th></tr></thead><tbody>{rows.map((store) => <tr key={id(store.id)}><td><strong>{id(store.name)}</strong>{store.is_default && <small>Default issuing store</small>}</td><td>{id(branches.find((branch) => id(branch.id) === id(store.branch))?.name) || '—'}</td><td>{id(store.address) || '—'}</td><td>{balances.filter((balance) => id(balance.store) === id(store.id)).length}</td><td><Status value={store.is_active === false ? 'inactive' : 'active'} /></td></tr>)}</tbody></table></div>{!rows.length && <Empty icon="warehouse" title="No assigned storage locations" text="A Store Keeper only sees the locations explicitly assigned to their account." />}</section>
+function Locations({ rows, branches, balances,balanceReady }: { rows: Row[]; branches: Row[]; balances: Row[];balanceReady:boolean }) {
+  return <section className="store-inventory-card"><div className="store-inventory-section-head"><div><small>Store Setup</small><h2>Storage Locations</h2><p>Assigned store locations used for stock balances and inventory sessions.</p></div></div><div className="store-inventory-table-wrap"><table className="store-inventory-table"><thead><tr><th>Storage Location</th><th>Cost Center / Branch</th><th>Address</th><th>Articles Stored</th><th>Status</th></tr></thead><tbody>{rows.map((store) => <tr key={id(store.id)}><td><strong>{id(store.name)}</strong>{store.is_default && <small>Default issuing store</small>}</td><td>{id(branches.find((branch) => id(branch.id) === id(store.branch))?.name) || '—'}</td><td>{id(store.address) || '—'}</td><td>{balanceReady?balances.filter((balance) => id(balance.store) === id(store.id)).length:'Unavailable'}</td><td><Status value={store.is_active === false ? 'inactive' : 'active'} /></td></tr>)}</tbody></table></div>{!rows.length && <Empty icon="warehouse" title="No assigned storage locations" text="Storage locations are restricted to the Cost Controller’s assigned property." />}</section>
 }
 
 function History({ counts, stores, select }: { counts: Row[]; stores: Map<string, Row>; select: (count: Row) => void }) {
@@ -279,9 +329,8 @@ function Receipts({ selected, lines, itemById, varianceLines, counts, select }: 
   counts: Row[]
   select: (count: Row) => void
 }) {
-  // Store Keepers receive no theoretical quantity from Django: never turn a
-  // missing field into a fake zero or display a fabricated stock variance.
-  const canShowTheoretical = lines.length > 0 && lines.every((line) => line.system_quantity != null)
+  // The count remains blind until submit, even if a stale endpoint returns values.
+  const canShowTheoretical = ['submitted','approved','applied'].includes(id(selected?.status)) && lines.some((line) => line.system_quantity != null)
   return <div className="store-inventory-receipts-grid">
     <section className="store-inventory-card">
       <div className="store-inventory-section-head">
@@ -304,7 +353,7 @@ function Receipts({ selected, lines, itemById, varianceLines, counts, select }: 
           <div>
             <small>{canShowTheoretical && varianceLines.length ? 'Variance detected' : 'Counted quantity'}</small>
             <h2>{id(selected.count_no)}</h2>
-            <p>{lines.length} counted article{lines.length === 1 ? '' : 's'}{canShowTheoretical ? ` · ${varianceLines.length} variance${varianceLines.length === 1 ? '' : 's'}` : ' · variance review restricted to Finance'}</p>
+            <p>{lines.filter(line=>countedValue(line.physical_quantity)).length} of {lines.length} articles recorded{canShowTheoretical ? ` · ${varianceLines.length} variance${varianceLines.length === 1 ? '' : 's'}` : ' · theoretical quantities hidden until submission'}</p>
           </div>
           <Status value={selected.status} />
         </div>
@@ -314,16 +363,16 @@ function Receipts({ selected, lines, itemById, varianceLines, counts, select }: 
               <th>Article</th>
               {canShowTheoretical && <th>System Qty</th>}
               <th>Physical Qty</th>
-              {canShowTheoretical && <th>Variance</th>}
+              {canShowTheoretical && <><th>Variance</th><th>Unit cost snapshot</th><th>Variance value</th></>}
               <th>Note</th>
             </tr></thead>
             <tbody>{lines.map((line) => {
-              const variance = canShowTheoretical ? number(line.physical_quantity) - number(line.system_quantity) : 0
+              const variance = canShowTheoretical && countedValue(line.physical_quantity) && line.system_quantity != null ? recordedNumber(line.variance) : null
               return <tr key={id(line.id)}>
                 <td><strong>{id(line.item_name) || id(itemById.get(id(line.item))?.name) || 'Article'}</strong></td>
                 {canShowTheoretical && <td>{quantity(line.system_quantity)}</td>}
                 <td>{line.physical_quantity == null ? 'Not counted' : quantity(line.physical_quantity)}</td>
-                {canShowTheoretical && <td className={variance === 0 ? '' : variance < 0 ? 'variance-negative' : 'variance-positive'}>{variance > 0 ? '+' : ''}{quantity(variance)}</td>}
+                {canShowTheoretical && <><td className={variance === null || variance === 0 ? '' : variance < 0 ? 'variance-negative' : 'variance-positive'}>{variance!==null&&variance>0 ? '+' : ''}{quantity(variance)}</td><td>{quantity(line.unit_cost)}</td><td>{quantity(line.variance_value)}</td></>}
                 <td>{id(line.note) || '—'}</td>
               </tr>
             })}</tbody>
