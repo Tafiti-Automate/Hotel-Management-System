@@ -69,3 +69,33 @@ for suffix, allocated in (("READY", True), ("REVIEW", False)):
     RequisitionItem.objects.create(requisition=req, item=article, unit=unit, quantity=Decimal("8"),
                                   approved_quantity=Decimal("8"), estimated_unit_cost=Decimal("2500"),
                                   destination_store=store, **kwargs)
+
+# Historical purchase commitments for the intelligence browser exercise. The
+# article and supplier above are synthetic and only exist in disposable CI.
+from apps.procurement.models import PurchaseOrder, PurchaseOrderItem
+from core.constants.choices import POStatus
+
+for suffix, days, cost in (("OLD", 14, "1000"), ("RECENT", 5, "2000")):
+    history_request = PurchaseRequisition.objects.create(
+        requisition_number="QA-INTEL-"+suffix, branch=buyer.branch,
+        department=department, requester=buyer, request_type=RequisitionType.HOTEL_PURCHASE,
+        procurement_source=ProcurementSource.STORE_PURCHASE,
+        status=PRStatus.APPROVED, reason="Fictional historical purchasing commitment",
+        currency="UGX", submitted_at=timezone.now()-timedelta(days=days+2),
+        approved_at=timezone.now()-timedelta(days=days+1),
+    )
+    history_line = RequisitionItem.objects.create(
+        requisition=history_request, item=article, unit=unit, quantity=Decimal("8"),
+        approved_quantity=Decimal("8"), destination_store=store, estimated_unit_cost=Decimal(cost),
+    )
+    order = PurchaseOrder.objects.create(
+        requisition=history_request, supplier=supplier, ordered_by=buyer, store=store,
+        expected_date=timezone.localdate()-timedelta(days=days-2),
+    )
+    PurchaseOrderItem.objects.create(
+        purchase_order=order, requisition_item=history_line, item=article, unit=unit,
+        quantity=Decimal("8"), unit_cost=Decimal(cost), destination_store=store,
+    )
+    # Match historical issued evidence from the synthetic supplier-report test.
+    PurchaseOrder.objects.filter(pk=order.pk).update(status=POStatus.ISSUED, sent_at=timezone.now()-timedelta(days=days))
+    PurchaseRequisition.objects.filter(pk=history_request.pk).update(status=PRStatus.ORDERED)

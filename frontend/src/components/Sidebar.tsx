@@ -107,7 +107,7 @@ const roleNavigation: Record<string, NavGroup[]> = {
       { route: 'items', label: 'Articles', icon: 'category' },
       { route: 'uoms', label: 'Units & conversions', icon: 'straighten' },
     ] },
-    { heading: 'Insights', items: [{ route: 'store-usage', label: 'Usage', icon: 'monitoring' }, { route: 'store-analysis', label: 'Stock analysis', icon: 'bar_chart' }, { route: 'reports', label: 'All reports', icon: 'bar_chart' }] },
+    { heading: 'Insights', items: [{ route: 'store-usage', label: 'Usage', icon: 'monitoring' }, { route: 'store-analysis', label: 'Stock analysis', icon: 'bar_chart' }, { route: 'procurement-intelligence', label: 'Procurement Intelligence Centre', icon:'monitoring' }, { route: 'reports', label: 'All reports', icon: 'bar_chart' }] },
   ],
   'procurement manager': [
     { heading: 'Procurement', items: [
@@ -116,7 +116,7 @@ const roleNavigation: Record<string, NavGroup[]> = {
       { route: 'purchasing-quotes', label: 'Supplier quotes', icon: 'request_quote' },
       { route: 'workflow-procure', label: 'Procurement workflow', icon: 'account_tree' },
     ] },
-    { heading: 'Insights', items: [{ route: 'reports', label: 'Reports', icon: 'bar_chart' }] },
+    { heading: 'Insights', items: [{ route: 'procurement-intelligence', label: 'Procurement Intelligence Centre', icon: 'monitoring' }, { route: 'reports', label: 'Reports', icon: 'bar_chart' }] },
   ],
   'procurement officer': [
     { heading: 'Procurement', items: [

@@ -26,6 +26,8 @@ export async function authorizeWorkspace(pathname: string): Promise<void> {
     permissions?: string[]
     is_superuser?: boolean
     id?: string
+    branch_id?: string
+    employee_id?: string
     deployment_profile?: IndustryAccess['deploymentProfile']
     industry_modules?: IndustryModule[] | null
   } | null = null
@@ -46,6 +48,8 @@ export async function authorizeWorkspace(pathname: string): Promise<void> {
   if (!route) redirect('/dashboard')
   const allowed = canAccessRoute({
     role: identity.role,
+    branchId: identity.branch_id,
+    employeeId: identity.employee_id,
     permissions: Array.isArray(identity.permissions) ? identity.permissions : [],
     isSuperuser: Boolean(identity.is_superuser),
     deploymentProfile: identity.deployment_profile,

@@ -1,5 +1,8 @@
 from django.urls import path
 
+from apps.reports.procurement_supplier_intelligence import ProcurementSupplierIntelligenceView
+from apps.reports.procurement_workflow_intelligence import ProcurementWorkflowIntelligenceView
+
 from apps.reports.views import (
     ConsumptionReportView,
     DepartmentRequestRegisterReportView,
@@ -19,6 +22,8 @@ from apps.reports.views import (
 
 
 urlpatterns = [
+    path("reports/procurement-intelligence/suppliers/", ProcurementSupplierIntelligenceView.as_view(), name="procurement-intelligence-suppliers"),
+    path("reports/procurement-intelligence/workflow/", ProcurementWorkflowIntelligenceView.as_view(), name="procurement-intelligence-workflow"),
     path("reports/return-reconciliation/", ReturnReconciliationRegisterReportView.as_view(), name="report-return-reconciliation"),
     path("reports/department-requests/", DepartmentRequestRegisterReportView.as_view(), name="report-department-requests"),
     path("reports/store-issues/", StoreIssueRegisterReportView.as_view(), name="report-store-issues"),
