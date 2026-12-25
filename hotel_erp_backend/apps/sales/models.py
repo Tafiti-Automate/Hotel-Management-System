@@ -5,6 +5,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
+from django.db.models.functions import Round
 from django.utils import timezone
 
 from core.constants.choices import (
@@ -373,7 +374,17 @@ class RetailCashSale(models.Model):
 
     class Meta:
         constraints=[models.UniqueConstraint(fields=('till','request_key'),name='retail_cash_request_unique'),
-                     models.CheckConstraint(condition=models.Q(gross__gt=0,net__gte=0,tax__gte=0,cogs__gt=0,gross=models.F('net')+models.F('tax'),change=models.F('tendered')-models.F('gross'),change__gte=0),name='retail_cash_balanced')]
+                     # PostgreSQL NUMERIC is exact; SQLite performs decimal-field arithmetic
+                     # using binary floats. Compare at the declared two-cent scale and
+                     # explicitly reject sub-cent values rather than allowing a tolerance.
+                     models.CheckConstraint(
+                         condition=models.Q(gross__gt=0,net__gte=0,tax__gte=0,cogs__gt=0,change__gte=0,
+                             gross=Round(models.F('net')+models.F('tax'), precision=2),
+                             change=Round(models.F('tendered')-models.F('gross'), precision=2))
+                         & models.Q(gross=Round(models.F('gross'), precision=2),
+                             net=Round(models.F('net'), precision=2),tax=Round(models.F('tax'), precision=2),
+                             change=Round(models.F('change'), precision=2),tendered=Round(models.F('tendered'), precision=2)),
+                         name='retail_cash_balanced')]
 
     def save(self,*args,**kwargs):
         if not self._state.adding:raise ValidationError('Retail receipt is immutable.')
