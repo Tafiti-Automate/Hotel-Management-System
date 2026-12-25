@@ -245,7 +245,8 @@ try {
      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(payload)})
     })
     await page.goto(base)
-    await page.locator('.neo-workspace[data-route="'+expected+'"]').waitFor()
+    if(role==='System Administrator')await page.getByRole('button',{name:/Business Operations/}).click()
+    try{await page.locator('.neo-workspace[data-route="'+expected+'"]').waitFor()}catch(error){console.error('Role landing failed',role,'expected',expected,'path',new URL(page.url()).pathname);await page.screenshot({path:out+'/role-landing-error-'+identity.id+'-'+viewport.label+'.png',fullPage:true});throw error}
     const independentlyLoaded=['front-desk-reservations','front-office-dashboard','bar-pos','housekeeping-centre','maintenance-centre','laundry-centre','minibar-centre','events-centre','recreation-centre','kitchen-display','pos-operations-management'].includes(expected)
     await page.locator('.neo-workspace[data-snapshot-mode="'+(independentlyLoaded?'core':'full')+'"]').waitFor({state:'attached'})
     await page.locator('.neo-route-skeleton').waitFor({state:'hidden'})

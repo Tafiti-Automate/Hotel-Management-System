@@ -49,7 +49,8 @@ try{
  const fb=current.page
  await fb.locator('.neo-workspace[data-route="pos-operations-management"]').waitFor()
  await fb.getByRole('heading',{name:'POS Membership, Reservations & Tables'}).waitFor()
- await fb.getByRole('option',{name:'Synthetic QA Restaurant',exact:true}).waitFor({state:'attached'})
+ await fb.getByRole('option',{name:'Synthetic QA Restaurant',exact:true}).first().waitFor({state:'attached'})
+ assert.equal(await fb.getByRole('option',{name:'Synthetic QA Restaurant',exact:true}).count(),2,'Assigned outlet appears in table and reservation selects')
  assert.equal(await fb.getByRole('option',{name:'Synthetic Unassigned Restaurant',exact:true}).count(),0)
  await fb.getByText('QA-ASSIGNED',{exact:true}).waitFor()
  assert.equal(await fb.getByText('QA-UNASSIGNED',{exact:true}).count(),0)
