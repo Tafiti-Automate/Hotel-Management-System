@@ -8,6 +8,7 @@ import { HelpLabel } from '../components/HelpLabel'
 import LpoPreviewModal from '../components/LpoPreviewModal'
 import GrnReferenceDocument from '../components/GrnReferenceDocument'
 import { WorkflowPath } from '../components/WorkflowPath'
+import ProcurementProgress from '../components/ProcurementProgress'
 import { createBackendRecord, downloadControlledPurchaseOrder, downloadProcurementAttachment, errorMessage, fetchHotels, readBackendPayload, readBackendRecords, runBackendAction, uploadProcurementAttachment, type HotelRecord } from '../lib/api'
 import type { Row } from '../lib/data'
 import { chipStyleFor, money } from '../lib/theme'
@@ -156,6 +157,7 @@ export default function ProcurementWorkbench() {
   const [data, setData] = useState<Datasets>(empty)
   const [form, setForm] = useState<Row>({})
   const [loading, setLoading] = useState(true)
+  const [loadedStage, setLoadedStage] = useState<Stage | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [selectedRecord, setSelectedRecord] = useState<Row | null>(null)
@@ -206,7 +208,10 @@ export default function ProcurementWorkbench() {
           }
         }
       }
-      if(generation===loadGeneration.current)setData((current) => ({ ...current, ...payload }))
+      if (generation === loadGeneration.current) {
+        setData((current) => ({ ...current, ...payload }))
+        setLoadedStage(stage)
+      }
     } catch (error) {
       if(generation===loadGeneration.current)setMessage(errorMessage(error))
     } finally {
@@ -337,6 +342,11 @@ export default function ProcurementWorkbench() {
 
   const selectWorkspaceRecord = (row: Row) => {
     if (stage === 'quote') {
+      if (id(row.__workspace_kind) === 'ready_requisition' && isProcurementRole && can(stagePermissions.lpo.view)) {
+        setSelectedRecord(null)
+        setStage('lpo'); setLpoQueue('prepare'); setForm({ requisition: id(row.id) })
+        return
+      }
       const lines = scopedData.requisitionItems.filter((line) => id(line.requisition) === id(row.id))
       const firstLine = lines.find((line) => !line.procurement_supplier_price) || lines[0]
       setSelectedRecord(null)
@@ -488,6 +498,23 @@ export default function ProcurementWorkbench() {
     if(next&&!form.order)setForm({order:next})
   }, [stage,loading,busy,role,lpoQueue,isProcurementRole,roleApprovalQueueOrders,scopedData.orders,form.order,form.requisition])
 
+  // The selected request may already have a draft or an authorized order from
+  // another session. Open the matching order after the authoritative LPO queue
+  // returns; never create anything automatically or pick an unrelated record.
+  useEffect(() => {
+    if (stage !== 'lpo' || loadedStage !== 'lpo' || loading || busy || !form.requisition || lpoQueue !== 'prepare' || !isProcurementRole) return
+    const source = id(form.requisition)
+    const linked = scopedData.orders.filter(row => id(row.status) !== 'cancelled' &&
+      (id(row.requisition) === source || (Array.isArray(row.source_requisitions) && row.source_requisitions.some(value => id(value) === source))))
+    const existing = linked.find(row => id(row.status) === 'draft') || linked[0]
+    if (!existing) return
+    if (id(existing.status) === 'draft') setLpoQueue('prepare')
+    else if (id(existing.status) === 'pending_approval' && role === 'procurement manager' && isPurchasingApproval(existing)) setLpoQueue('purchasing')
+    else if (id(existing.status) === 'approved') setLpoQueue('approved')
+    else setLpoQueue('history')
+    setForm({ order: id(existing.id) })
+  }, [stage, loadedStage, loading, busy, form.requisition, lpoQueue, isProcurementRole, scopedData.orders, role])
+
   const managementHistoryOrders = useMemo(() => {
     if (Array.isArray(scopedData.decisionHistoryOrders)) return scopedData.decisionHistoryOrders
     return scopedData.orders.filter((row) => hasManagementDecision(row))
@@ -603,17 +630,17 @@ export default function ProcurementWorkbench() {
       />}
 
       {message && <div style={{ ...card, padding: 13, marginBottom: 14, borderColor: 'rgba(220,38,38,.3)', color: 'var(--bad)', fontSize: 12.5, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}><span>{message}</span><button type="button" onClick={() => void load()} style={secondary}>Retry</button></div>}
-      {loading ? <div style={{ ...card, padding: 50, textAlign: 'center', color: 'var(--text-faint)' }}>Loading procurement records…</div> : (
+      {loading || (loadedStage !== stage && !message) ? <div style={{ ...card, padding: 50, textAlign: 'center', color: 'var(--text-faint)' }}>Loading procurement records…</div> : loadedStage !== stage ? null : (
         <div className={`workbench-grid procurement-workbench-grid${isPurchaseRequestReview ? ' is-review-page' : ''}`} style={{ display: 'grid', gridTemplateColumns: isPurchaseRequestReview || (role === 'general manager' && !form.order) ? 'minmax(0,1fr)' : stage === 'lpo' && form.order ? 'minmax(0,.9fr) minmax(460px,1.1fr)' : 'minmax(0,1.45fr) minmax(340px,.75fr)', gap: 16, alignItems: 'start' }}>
           {!isPurchaseRequestReview && <section className="procurement-queue-card" style={{ ...card, overflow: 'hidden' }}>
-            <StageTable stage={stage} lpoQueue={lpoQueue} data={scopedData} names={names} role={role} onSelect={selectWorkspaceRecord} />
+            <StageTable stage={stage} lpoQueue={lpoQueue} data={scopedData} names={names} role={role} onSelect={selectWorkspaceRecord} canOpenLpo={isProcurementRole && can(stagePermissions.lpo.view)} />
           </section>}
           {!(role === 'general manager' && !form.order) && <aside className={`procurement-detail-panel${isPurchaseRequestReview ? ' procurement-review-page' : ''}`} style={{ ...card, padding: 18 }}>
             {isPurchaseRequestReview && <button type="button" onClick={() => setForm({})} style={{ ...secondary, marginBottom: 16 }}><Icon name="arrow_back" size={17} />Back to purchase requests</button>}
             {!canChangeStage && stage !== 'lpo' && <ReadOnlyStage />}
             {canChangeStage && stage === 'request' && <RequestPanel {...{ data: scopedData, form, setForm, busy, run, requisitionLabel }} items={app.data.items} stores={app.data.locations} departments={app.data.departments} />}
             {canChangeStage && stage === 'quote' && <QuotePanel {...{ data: scopedData, form, setForm, busy, run, requisitionLabel, names }} suppliers={app.data.suppliers} supplierItems={(scopedData.supplierItems || app.data.supplierItems || []).map(normalizeSupplierPrice)} items={app.data.items} itemUnits={app.data.itemUnits} onContinueToLpo={(requisitionId: string) => { setSelectedRecord(null);setStage('lpo'); setLpoQueue('prepare'); setForm({ requisition: requisitionId }) }} />}
-            {stage === 'lpo' && <LpoPanel {...{ data: scopedData, form, setForm, busy, run, requisitionLabel, orderLabel, names, lpoQueue, setLpoQueue }} role={role} canManage={canManageLpo} userName={app.user.name} suppliers={app.data.suppliers} items={app.data.items} itemUnits={app.data.itemUnits} />}
+            {stage === 'lpo' && <LpoPanel {...{ data: scopedData, form, setForm, busy, run, requisitionLabel, orderLabel, names, lpoQueue, setLpoQueue }} role={role} canManage={canManageLpo} userName={app.user.name} suppliers={app.data.suppliers} items={app.data.items} itemUnits={app.data.itemUnits} onBackToQuotation={isProcurementRole && can(stagePermissions.quote.view) ? (requisitionId: string) => { setStage('quote'); setForm({ requisition: requisitionId }); setSelectedRecord(null) } : undefined} />}
             {canChangeStage && stage === 'receipt' && <ReceiptPanel {...{ data: scopedData, form, setForm, busy, run, orderLabel, receiptLabel, names }} employees={app.data.employees} stores={app.data.locations} items={app.data.items} />}
             {canChangeStage && stage === 'inspect' && <InspectionPanel {...{ data: scopedData, form, setForm, busy, run, receiptLabel, names }} employees={app.data.employees} />}
             {canChangeStage && stage === 'return' && <ReturnPanel {...{ data: scopedData, form, setForm, busy, run, receiptLabel, names }} stores={app.data.locations} />}
@@ -964,6 +991,7 @@ function RequestPanel({ data, form, setForm, requisitionLabel, items }: any) {
   return <Panel title="Incoming purchase requests" note="Select a purchase request to review its articles, quantities and destination.">
     <Field label="Purchase request"><Select value={form.requisition} onChange={(v) => setForm({ requisition: v })} rows={incoming} label={requisitionLabel} /></Field>
     {!incoming.length && <Hint>No purchase requests are waiting for Procurement.</Hint>}
+    {selected && <ProcurementProgress kind="requisition" record={selected} />}
     {selected && <section style={{ margin: '10px 0 12px', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
       <div style={{ padding: '10px 12px', background: 'var(--surface-2)', borderBottom: '1px solid var(--border)', color: 'var(--text)', fontSize: 11.5, fontWeight: 800 }}>Inherited demand · read only</div>
       {lines.map((line: Row) => <div key={id(line.id)} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.5fr) .7fr minmax(120px,1fr)', gap: 10, padding: '10px 12px', borderBottom: '1px solid var(--border)', fontSize: 11.5 }}>
@@ -1147,7 +1175,7 @@ function QuickAllocationReview({ requisition, lines, supplierItems, names, busy,
     <div style={{ padding: 12, display: 'flex', gap: 9, justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
       <span style={{ fontSize: 11, color: valid ? 'var(--text-muted)' : 'var(--warn)' }}>{valid ? `${active.length} article(s) ready for review` : 'Complete supplier offers, quantities and required reduction reasons.'}</span>
       <div style={{ display: 'flex', gap: 8 }}>
-        <Action tone="good" disabled={busy || !valid} onClick={async () => { const saved = await run(
+        {(!allAllocated || dirty) && <Action tone="good" disabled={busy || !valid} onClick={async () => { const saved = await run(
           () => runBackendAction('requisitions', id(requisition.id), 'review-and-allocate', {
             lines: entries.map(({line, choice}) => ({
               line_id: id(line.id), approved_quantity: choice?.approved,
@@ -1158,8 +1186,8 @@ function QuickAllocationReview({ requisition, lines, supplierItems, names, busy,
           }),
           'All article quantities and supplier allocations saved',
           { requisition: id(requisition.id) },
-        ); if(saved) onContinueToLpo(id(requisition.id)) }}>Save & prepare LPO</Action>
-        {allAllocated && !dirty && <Action tone="good" disabled={busy} onClick={() => onContinueToLpo(id(requisition.id))}>Prepare LPO</Action>}
+        ); if(saved) onContinueToLpo(id(requisition.id)) }}>Save & prepare LPO</Action>}
+        {allAllocated && !dirty && <Action tone="good" disabled={busy} onClick={() => onContinueToLpo(id(requisition.id))}>Continue to LPO preparation</Action>}
       </div>
     </div>
   </section>
@@ -1218,6 +1246,7 @@ function QuotePanel({ data, form, setForm, busy, run, names, suppliers, supplier
   </Panel>
 
   return <Panel title={`Store Requisition · ${id(selectedRequisition.source_store_requisition_no) || id(selectedRequisition.requisition_number)}`} note="">
+    <ProcurementProgress kind="requisition" record={selectedRequisition} />
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
       <div style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>{reqLines.length} item{reqLines.length === 1 ? '' : 's'}</div>
       <span style={{ padding: '5px 8px', borderRadius: 999, background: allAllocated ? 'var(--good-soft)' : 'var(--warn-soft)', color: allAllocated ? 'var(--good)' : 'var(--warn)', fontSize: 10.5, fontWeight: 750 }}>{allocatedCount}/{activeReqLines.length} active items allocated</span>
@@ -1301,14 +1330,10 @@ function QuotePanel({ data, form, setForm, busy, run, names, suppliers, supplier
       </div>
     </details>
 
-    {allAllocated && <>
-      <SectionLabel>3. LPO preparation</SectionLabel>
-      <Action tone="good" disabled={busy} onClick={() => onContinueToLpo(id(selectedRequisition.id))}>Continue to LPO preparation</Action>
-    </>}
   </Panel>
 }
 
-function LpoPanel({ data, form, setForm, busy, run, names, suppliers, items, itemUnits, canManage, role, userName, lpoQueue, setLpoQueue }: any) {
+function LpoPanel({ data, form, setForm, busy, run, names, suppliers, items, itemUnits, canManage, role, userName, lpoQueue, setLpoQueue, onBackToQuotation }: any) {
   const [previewOpen, setPreviewOpen] = useState(false)
   const [confirmedSupplierEmailOrder, setConfirmedSupplierEmailOrder] = useState('')
   const activeOrderRequisitions = new Set(
@@ -1439,8 +1464,11 @@ function LpoPanel({ data, form, setForm, busy, run, names, suppliers, items, ite
   </Panel>
 
   return <Panel title={panelTitle} note="">
+    {order && <ProcurementProgress kind="order" record={order} requisitions={data.requisitions} />}
+    {!order && selectedRequisition && <ProcurementProgress kind="requisition" record={selectedRequisition} />}
     {order && <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}><Action onClick={() => setPreviewOpen(true)}><Icon name="description" size={17} />View LPO in system</Action></div>}
     {lpoQueue === 'prepare' && selectedRequisition && canManage && <>
+      {onBackToQuotation && <button type="button" style={{ ...secondary, marginBottom: 12 }} disabled={busy} onClick={() => onBackToQuotation(id(selectedRequisition.id))}><Icon name="arrow_back" size={16} />Back to supplier review</button>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 8, marginBottom: 13 }}>
         <ReadOnlyValue label="Store Requisition" value={id(selectedRequisition.source_store_requisition_no) || id(selectedRequisition.requisition_number)} />
         <ReadOnlyValue label="Prepared by" value={userName} />
@@ -1729,7 +1757,7 @@ function ReturnPanel({ data, form, setForm, busy, run, receiptLabel, names, stor
   </Panel>
 }
 
-function StageTable({ stage, lpoQueue, data, names, role, onSelect }: { stage: Stage; lpoQueue: LpoQueue; data: Datasets; names: Record<string, Map<string, string>>; role: string; onSelect: (row: Row) => void }) {
+function StageTable({ stage, lpoQueue, data, names, role, onSelect, canOpenLpo }: { stage: Stage; lpoQueue: LpoQueue; data: Datasets; names: Record<string, Map<string, string>>; role: string; onSelect: (row: Row) => void; canOpenLpo: boolean }) {
   const [query,setQuery]=useState('')
   const [page,setPage]=useState(1)
   useEffect(()=>{setQuery('');setPage(1)},[stage,lpoQueue])
@@ -1745,20 +1773,35 @@ function StageTable({ stage, lpoQueue, data, names, role, onSelect }: { stage: S
       const lines = (requisitionLines.get(id(row.id))||[]).filter((line)=>num(line.approved_quantity ?? line.quantity)>0&&!id(line.rejection_stage))
       return lines.some((line) => !line.procurement_supplier_price || num(line.procurement_quantity) <= 0 || num(line.procurement_unit_cost) <= 0)
     })
+    const ready = canOpenLpo ? data.requisitions.filter(row => {
+      if (!isProcurementHandoffSource(row.procurement_source) || !['approved','partially_ordered'].includes(id(row.status))) return false
+      const lines = (requisitionLines.get(id(row.id)) || []).filter(line => num(line.approved_quantity ?? line.quantity) > 0 && !id(line.rejection_stage))
+      return Boolean(lines.length) && lines.every(line => Boolean(line.procurement_supplier_price) && num(line.procurement_quantity) > 0 && num(line.procurement_unit_cost) > 0)
+    }) : []
     return <div>
-      <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}><strong style={{ fontSize: 12.8 }}>New Purchase Requests</strong><span style={{ color: 'var(--text-faint)', fontSize: 10.5 }}>{requisitions.length} pending</span></div>
+      <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}><strong style={{ fontSize: 12.8 }}>New Purchase Requests</strong><span style={{ color: 'var(--text-faint)', fontSize: 10.5 }}>{requisitions.length} pending supplier review</span></div>
       {requisitions.map((requisition) => {
         const lines = (requisitionLines.get(id(requisition.id))||[])
         const allocated = lines.filter((line) => line.procurement_supplier_price && num(line.procurement_quantity) > 0 && num(line.procurement_unit_cost) > 0).length
         const preview = lines.slice(0, 2).map((line) => names.items.get(id(line.item)) || id(line.item)).join(', ')
-        return <button key={id(requisition.id)} type="button" className="procurement-record-row procurement-allocation-row" onClick={() => onSelect(requisition)} style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr .65fr 1.2fr auto', alignItems: 'center', gap: 12, padding: '13px 16px', border: 0, borderBottom: '1px solid var(--border)', background: 'var(--surface)', textAlign: 'left', cursor: 'pointer', font: 'inherit' }}>
+        return <button key={id(requisition.id)} type="button" className="procurement-record-row procurement-allocation-row" aria-label={`Review purchase request ${id(requisition.source_store_requisition_no) || id(requisition.requisition_number)}`} onClick={() => onSelect(requisition)} style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr .65fr 1.2fr auto', alignItems: 'center', gap: 12, padding: '13px 16px', border: 0, borderBottom: '1px solid var(--border)', background: 'var(--surface)', textAlign: 'left', cursor: 'pointer', font: 'inherit' }}>
           <span><strong style={{ display: 'block', color: 'var(--text)', fontSize: 12.2 }}>{id(requisition.source_store_requisition_no) || id(requisition.requisition_number)}</strong><small style={{ color: 'var(--text-muted)' }}>{names.departments.get(id(requisition.department)) || 'Department'} · {lines.length} item{lines.length === 1 ? '' : 's'}</small></span>
           <span style={{ color: allocated === lines.length ? 'var(--good)' : 'var(--warn)', fontSize: 10.8, fontWeight: 750 }}>{allocated}/{lines.length} allocated</span>
           <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-muted)', fontSize: 11.2 }}>{preview}{lines.length > 2 ? ` +${lines.length - 2}` : ''}</span>
           <span style={{ color: 'var(--accent)', fontSize: 10.8, fontWeight: 800 }}>Review</span>
         </button>
       })}
-      {!requisitions.length && <div style={{ padding: 42, textAlign: 'center', color: 'var(--text-faint)', fontSize: 12 }}>No new purchase requests are waiting for Procurement.</div>}
+      {!requisitions.length && <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-faint)', fontSize: 12 }}>No new purchase requests are waiting for supplier review.</div>}
+      {ready.length > 0 && <div style={{ padding: '12px 16px', borderBlock: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--text)', fontSize: 12, fontWeight: 750 }}>Supplier selection saved · continue to local purchase order</div>}
+      {ready.map(requisition => {
+        const reference = id(requisition.source_store_requisition_no) || id(requisition.requisition_number)
+        return <button type="button" key={id(requisition.id)} aria-label={'Prepare LPO for ' + reference} className="procurement-record-row procurement-allocation-row" onClick={() => onSelect({ ...requisition, __workspace_kind: 'ready_requisition' })} style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr .65fr 1.2fr auto', alignItems: 'center', gap: 12, padding: '13px 16px', border: 0, borderBottom: '1px solid var(--border)', background: 'var(--surface)', textAlign: 'left', cursor: 'pointer', font: 'inherit' }}>
+          <strong style={{ color: 'var(--text)', fontSize: 12 }}>{reference}</strong>
+          <span style={{ color: 'var(--good)', fontWeight: 700, fontSize: 11 }}>Suppliers selected</span>
+          <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>Continue with this request</span>
+          <span style={{ color: 'var(--accent)', fontWeight: 800, fontSize: 11 }}>Prepare LPO <Icon name="chevron_right" size={14} /></span>
+        </button>
+      })}
     </div>
   }
 
@@ -2017,6 +2060,8 @@ function ProcurementRecordDrawer({ stage, row, data, names, canAttach, onClose, 
         <button type="button" onClick={onClose} aria-label="Close details" style={{ width: 32, height: 32, display: 'grid', placeItems: 'center', border: 0, borderRadius: 6, background: 'var(--surface-2)', color: 'var(--text-muted)', cursor: 'pointer' }}><Icon name="close" size={18} /></button>
       </header>
       <div className="screen-document-view" style={{ flex: 1, overflowY: 'auto', padding: 22 }}>
+        {requisition && <ProcurementProgress kind="requisition" record={requisition} />}
+        {stage === 'lpo' && <ProcurementProgress kind="order" record={row} requisitions={data.requisitions} />}
         <section>
           <h3 style={drawerHeading}>Document details</h3>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>

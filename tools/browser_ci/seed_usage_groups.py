@@ -27,3 +27,45 @@ for sector, username in (("hospitality", "qa-hotel-controller"), ("retail", "qa-
                             department=department, designation="Cost Controller")
 call_command("manager_workspace_link", hotel="qa-hotel-controller",
              retail="qa-retail-controller", confirm_same_person=True)
+
+# Synthetic procurement role and two real scoped purchase requests.
+# The already-migrated disposable database is the only write target.
+from datetime import timedelta
+from decimal import Decimal
+from django.utils import timezone
+from apps.inventory.models import Category, Item, StoreLocation, SupplierItemPrice, UnitOfMeasure
+from apps.procurement.models import PurchaseRequisition, RequisitionItem
+from apps.vendors.models import Supplier
+from core.constants.choices import PRStatus, ProcurementSource, RequisitionType
+
+buyer_user = get_user_model().objects.create_user(
+    username="qa-hotel-procurement", employee_code="QA-BUYER", password=password,
+    first_name="Synthetic", last_name="Buyer",
+)
+buyer_user.groups.add(Group.objects.get(name="Procurement Manager"))
+buyer = Employee.objects.create(user=buyer_user, branch=branch_by_sector["hospitality"],
+                                department=department, designation="Procurement Manager", is_active=True)
+store = StoreLocation.objects.create(branch=buyer.branch, name="Synthetic Purchasing Store", is_active=True)
+unit = UnitOfMeasure.objects.create(name="Synthetic procurement unit", abbreviation="qa-unit")
+category = Category.objects.create(name="Synthetic procurement category")
+article = Item.objects.create(category=category, name="Synthetic procurement article",
+                              sku="QA-PR-ARTICLE", unit="qa-unit", base_unit=unit)
+supplier = Supplier.objects.create(name="Synthetic procurement supplier",
+                                   email="supplier@example.invalid", phone="000",
+                                   address="Fictional address", tin_number="QA-SUPPLIER")
+price = SupplierItemPrice.objects.create(supplier=supplier, item=article, unit=unit,
+                                         unit_price=Decimal("2500"), quotation_valid_until=timezone.localdate()+timedelta(days=30))
+for suffix, allocated in (("READY", True), ("REVIEW", False)):
+    req = PurchaseRequisition.objects.create(
+        requisition_number="QA-PR-"+suffix, branch=buyer.branch, department=department, requester=buyer,
+        request_type=RequisitionType.HOTEL_PURCHASE, procurement_source=ProcurementSource.STORE_PURCHASE,
+        status=PRStatus.APPROVED, reason="Fictional procurement UX acceptance "+suffix,
+        submitted_at=timezone.now()-timedelta(days=2), approved_at=timezone.now()-timedelta(days=1),
+    )
+    kwargs = dict(procurement_supplier_price=price, procurement_supplier=supplier,
+                  procurement_quantity=Decimal("8"), procurement_unit=unit,
+                  procurement_unit_cost=Decimal("2500"),
+                  procurement_allocated_at=timezone.now(), procurement_allocated_by=buyer_user) if allocated else {}
+    RequisitionItem.objects.create(requisition=req, item=article, unit=unit, quantity=Decimal("8"),
+                                  approved_quantity=Decimal("8"), estimated_unit_cost=Decimal("2500"),
+                                  destination_store=store, **kwargs)

@@ -401,6 +401,7 @@ def test_store_keeper_can_read_only_assigned_store_lpo_without_commercial_data()
     assert "supplier" not in response.data["orders"][0]
     assert "total_amount" not in response.data["orders"][0]
     assert "unit_cost" not in response.data["orderItems"][0]
+    assert "requisitionItems" not in response.data
 
 
 @pytest.mark.django_db
@@ -475,7 +476,8 @@ def test_procurement_lpo_workspace_includes_approved_requisition_before_order_ex
 
     procurement_group, _ = Group.objects.get_or_create(name="Procurement Manager")
     procurement_group.permissions.add(
-        Permission.objects.get(codename="view_purchaseorder")
+        Permission.objects.get(codename="view_purchaseorder"),
+        Permission.objects.get(codename="view_requisitionitem"),
     )
     employee.user.groups.add(procurement_group)
     requisition = PurchaseRequisition.objects.create(
@@ -484,13 +486,20 @@ def test_procurement_lpo_workspace_includes_approved_requisition_before_order_ex
         reason="Ready for first LPO",
         status=PRStatus.APPROVED,
     )
-    RequisitionItem.objects.create(
+    line = RequisitionItem.objects.create(
         requisition=requisition,
         item=item,
         quantity=Decimal("2.00"),
         approved_quantity=Decimal("2.00"),
     )
 
+    other_branch = Branch.objects.create(name="Unrelated LPO branch")
+    other_request = PurchaseRequisition.objects.create(
+        branch=other_branch, department=department, reason="Must not appear", status=PRStatus.APPROVED,
+    )
+    foreign_line = RequisitionItem.objects.create(
+        requisition=other_request, item=item, quantity=Decimal("1.00"), approved_quantity=Decimal("1.00"),
+    )
     client = APIClient()
     client.force_authenticate(employee.user)
     response = client.get("/api/v1/requisitions/workspace/?stage=lpo")
@@ -498,6 +507,9 @@ def test_procurement_lpo_workspace_includes_approved_requisition_before_order_ex
     assert response.status_code == 200
     assert str(requisition.pk) in {row["id"] for row in response.data["requisitions"]}
     assert response.data["orders"] == []
+    assert str(line.pk) in {row["id"] for row in response.data["requisitionItems"]}
+    assert str(foreign_line.pk) not in {row["id"] for row in response.data["requisitionItems"]}
+    assert str(other_request.pk) not in {row["id"] for row in response.data["requisitions"]}
 
 
 @pytest.mark.django_db

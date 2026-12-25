@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Icon } from '../components/Icon'
+import ProcurementProgress from '../components/ProcurementProgress'
 import {
   createBackendRecord,
   deleteBackendPath,
@@ -487,6 +488,7 @@ export default function DepartmentRequisitions() {
               </header>
 
               <div className="hod-detail-scroll">
+                <ProcurementProgress kind="store" record={selected} />
                 {legacyPending ? (
                   <LegacyApproval
                     request={selected}
@@ -694,7 +696,6 @@ function RequestDetails({ request, lines, data }: { request: Row; lines: Row[]; 
           {!lines.length && <div className="hod-line-empty">No Articles recorded.</div>}
         </div>
       </section>
-      <Progress status={id(request.status)} />
     </div>
   )
 }
@@ -742,22 +743,6 @@ function LegacyApproval({
       <div className="hod-legacy-reject"><label><span>Reject entire requisition</span><textarea rows={2} value={rejectReason} onChange={(event) => setRejectReason(event.target.value)} placeholder="Reason required" /></label><button type="button" className="erp-secondary danger-text" disabled={busy || !rejectReason.trim()} onClick={reject}>Reject requisition</button></div>
     </div>
   )
-}
-
-function Progress({ status }: { status: string }) {
-  const state = key(status)
-  const steps = [
-    ['submitted', 'Stores'],
-    ['awaiting_procurement', 'Procurement'],
-    ['completed', 'Completed'],
-  ]
-  const rank: Record<string, number> = {
-    draft: 0, rejected: 0, pending_department_approval: 0,
-    submitted: 1, approved: 1, partially_approved: 1, partially_issued: 1,
-    awaiting_procurement: 2, issued: 3, completed: 3,
-  }
-  const current = rank[state] ?? 0
-  return <section className="hod-progress-card"><div className="hod-section-heading"><div><strong>Workflow progress</strong><span>The page follows the same record from department request to completion.</span></div></div><div className="hod-progress-steps"><span className="done"><Icon name="edit_note" size={16} /><b>Department Head</b></span>{steps.map(([value, label], index) => <span key={value} className={current >= index + 1 ? 'done' : ''}><Icon name={current >= index + 1 ? 'check_circle' : 'radio_button_unchecked'} size={16} /><b>{label}</b></span>)}</div></section>
 }
 
 function Kpi({ icon, label, value }: { icon: string; label: string; value: number }) {

@@ -1,4 +1,5 @@
 import FinancialOverview from '../components/FinancialOverview'
+import ProcurementNextActions from '../components/ProcurementNextActions'
 import ValueAnalytics from '../components/ValueAnalytics'
 import OverviewAnalytics from '../components/OverviewAnalytics'
 import { useState } from 'react'
@@ -81,6 +82,7 @@ export default function DashboardV2() {
       </div>
     </section>
 
+    <ProcurementNextActions />
     <section className="neo-metric-grid" aria-label="Key metrics">
       {metrics.map((metric) => <button type="button" key={metric.label} className={`neo-metric-card tone-${metric.tone}`} aria-pressed={metric.records !== undefined ? selected?.label === metric.label : undefined} onClick={() => { if(metric.records !== undefined){setSelection({scope,label:metric.label});setLimit(7)}else app.navTo(metric.route, metric.routeLabel) }}>
         <span className="neo-metric-icon"><Icon name={metric.icon} size={19} /></span>
@@ -223,8 +225,8 @@ function buildDashboard(role: string, data: any): DashboardView {
   }
 
   if (role === 'procurement_manager' || role === 'procurement_officer') {
-    const openReq = requisitions.filter((row: any) => !['completed','cancelled','rejected'].includes(key(row.status)))
-    const openOrders = orders.filter((row: any) => !['completed','cancelled','closed'].includes(key(row.status)))
+    const openReq = requisitions.filter((row: any) => !['fulfilled','closed','ordered','partially_received','completed','cancelled','rejected'].includes(key(row.statusCode || row.status)))
+    const openOrders = orders.filter((row: any) => !['received','rejected','completed','cancelled','closed'].includes(key(row.statusCode || row.status)))
     const total = orders.reduce((sum: number, row: any) => sum + Number(row.total || row.total_amount || 0), 0)
     return {
       eyebrow: 'Procurement', title: 'Procurement overview', description: 'Purchase requisitions, orders and deliveries.',
@@ -236,12 +238,12 @@ function buildDashboard(role: string, data: any): DashboardView {
   }
 
   if (role === 'financial_manager') {
-    const pending = orders.filter((row: any) => ['pending','pending_approval','submitted','approved'].includes(key(row.status)))
+    const pending = orders.filter((row: any) => key(row.statusCode || row.status) === 'pending_approval')
     const total = orders.reduce((sum: number, row: any) => sum + Number(row.total || row.total_amount || 0), 0)
     return {
       eyebrow: 'Financial approvals', title: 'Financial approvals', description: 'Purchase orders awaiting financial review.',
-      metrics: [metric('Approval queue', pending.length, 'LPOs requiring financial review', 'approval', 'amber', 'workflow-procure', 'LPO approvals', activity(pending, 'workflow-procure', 'LPO approvals', 'LPO')), metric('LPO value', money(total), 'Visible purchase commitments', 'payments', 'blue', 'workflow-procure', 'LPO approvals'), metric('Goods receipts', grns.length, 'Receipts available for review', 'local_shipping', 'green', 'reports', 'Reports'), metric('Suppliers', suppliers.length, 'Supplier exposure context', 'business', 'purple', 'reports', 'Reports')],
-      activities: activity(orders, 'workflow-procure', 'LPO approvals', 'LPO'), queueTitle: 'Financial approval queue', queueHint: 'Purchase orders awaiting review or recently processed.', queueRoute: 'workflow-procure', queueLabel: 'LPO approvals',
+      metrics: [metric('Open LPOs', pending.length, 'Visible pending LPOs across approval levels', 'approval', 'amber', 'workflow-procure', 'LPO approvals', activity(pending, 'workflow-procure', 'LPO approvals', 'LPO')), metric('LPO value', money(total), 'Visible purchase commitments', 'payments', 'blue', 'workflow-procure', 'LPO approvals'), metric('Goods receipts', grns.length, 'Receipts available for review', 'local_shipping', 'green', 'reports', 'Reports'), metric('Suppliers', suppliers.length, 'Supplier exposure context', 'business', 'purple', 'reports', 'Reports')],
+      activities: activity(orders, 'workflow-procure', 'LPO approvals', 'LPO'), queueTitle: 'Financial approval queue', queueHint: 'Visible purchase orders; your assigned decisions are in Your next action.', queueRoute: 'workflow-procure', queueLabel: 'LPO approvals',
       quickLinks: [quick('LPO approvals', 'Review pending purchase commitments', 'approval', 'workflow-procure', 'LPO approvals'), quick('Invoices & payments', 'Review AP documents', 'payments', 'workflow-pay', 'Invoices & payments'), quick('Budgets & close', 'Control commitments and periods', 'account_balance', 'finance-governance', 'Budgets & period close'), quick('Reports', 'Review procurement commitments', 'bar_chart', 'reports', 'Reports')],
       context: [{ label: 'Open requisitions', value: String(requisitions.length) }],
     }
@@ -260,7 +262,7 @@ function buildDashboard(role: string, data: any): DashboardView {
   }
 
   if (role === 'general_manager') {
-    const pending = orders.filter((row: any) => !['completed','rejected','cancelled','closed'].includes(key(row.status)))
+    const pending = orders.filter((row: any) => !['received','completed','rejected','cancelled','closed'].includes(key(row.statusCode || row.status)))
     const total = orders.reduce((sum: number, row: any) => sum + Number(row.total || row.total_amount || 0), 0)
     return {
       eyebrow: 'Management approvals', title: 'Management overview', description: 'Purchasing commitments and final approvals.',
@@ -272,7 +274,7 @@ function buildDashboard(role: string, data: any): DashboardView {
   }
 
   if (role === 'receiving_clerk') {
-    const openOrders = orders.filter((row: any) => !['completed','cancelled','closed'].includes(key(row.status)))
+    const openOrders = orders.filter((row: any) => ['issued','partially_received'].includes(key(row.statusCode || row.status)))
     const pendingInspections = inspections.filter((row: any) => !['completed','accepted','posted'].includes(key(row.status)))
     return {
       eyebrow: 'Receiving', title: 'Receiving overview', description: 'Purchase orders, deliveries and inspections.',

@@ -1,4 +1,5 @@
 import {useEffect,useState,useRef} from 'react'
+import ProcurementNextActions from '../components/ProcurementNextActions'
 import {Banknote, RotateCcw, TrendingUp, Percent, ReceiptText, ShoppingBasket, Boxes, Wallet, CalendarDays, TriangleAlert, ChartNoAxesColumnIncreasing} from 'lucide-react'
 import {readBackendPayload,captureSessionGuard,errorMessage} from '../lib/api'
 import './retail-preview.css'
@@ -31,6 +32,7 @@ export default function RetailPerformance(){
  const categoryMax=Math.max(1,...(data?.categories||[]).map(c=>Number(c.gross)))
  return <section className="retail-preview retail-live retail-performance">
   <header className="rp-pagehead"><div><h1>Sales dashboard</h1><p>Trading performance, gross margin and stock health</p></div><span className="rp-status is-neutral"><CalendarDays size={15}/>{data?data.start+' – '+data.end:'Reporting period'}</span></header>
+  <ProcurementNextActions />
   <form className="rp-panel" onSubmit={e=>{e.preventDefault();void load()}}><div className="rc-toolbar"><label>Outlet<select value={store} onChange={e=>setStore(e.target.value)}><option value="">All assigned property outlets</option>{data?.stores.map(s=><option value={s.id} key={s.id}>{s.name}</option>)}</select></label><label>From<input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label><label>To<input type="date" value={end} onChange={e=>setEnd(e.target.value)}/></label><button className="rp-primary" disabled={loading}>Apply filters</button></div></form>
   {error&&<p role="alert" className="rc-error">{error}</p>}{loading&&<p role="status" className="rp-alert">Loading authorized retail data…</p>}
   {data&&!loading&&<>

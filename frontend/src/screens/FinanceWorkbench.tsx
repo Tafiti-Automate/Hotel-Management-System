@@ -1,4 +1,5 @@
 import {browserProductBrand} from '../lib/productBrand'
+import ProcurementNextActions from '../components/ProcurementNextActions'
 import ValueAnalytics from '../components/ValueAnalytics'
 import { invoiceDueSignal, operationalStatus, signalStyle, invoiceAgeBuckets, invoiceAgeBucket, recordedNumber, calendarDateInKampala } from '../lib/operationalSignals'
 import SearchableSelect from '../components/SearchableSelect'
@@ -126,6 +127,7 @@ export default function FinanceWorkbench() {
       <div><div style={eyebrow}>Procure to pay</div><h1 style={{ margin: '3px 0', fontSize: 23 }}>Finance control centre</h1><div style={subtle}>Supplier invoices, matching, payment approval and settlement.</div></div>
       <button onClick={() => void load()} style={{ ...secondary, marginLeft: 'auto' }}><Icon name="refresh" size={17} />Refresh</button>
     </section>
+    {isAccountsPayable&&<ProcurementNextActions financeData={{data:{invoices:scopedData.invoices,payments:scopedData.payments},loading,error:!!error}} onRefreshFinance={()=>void load()} onOpenFinance={group=>openPaymentStep(group==='paymentDraft'?'payment':group==='invoiceApproval'?'approve':'match')}/>}
     {!isGeneralManager && <WorkflowPath
       title="Supplier invoice to payment"
       summary="Invoices, matching, payments and expenses."
