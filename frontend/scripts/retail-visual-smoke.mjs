@@ -340,8 +340,16 @@ try {
    const stored=await page.evaluate(()=>JSON.parse(localStorage.getItem('axis-retail-pending-v1:qa-cashier-recovery')||'null'))
    assert.deepEqual(stored.payload,requestBody)
    assert.ok(await page.getByRole('button',{name:/Confirm cash sale/}).isDisabled())
-   await page.reload()
-   // The saved evidence survives a refresh; look up rather than collecting again.
+   // The workspace's deep URL performs server-side cookie/DRF authorization.
+   // Playwright intercepts browser requests only; this fixture deliberately
+   // has no real server token. Load a fresh root document in the same browser
+   // context and let the authenticated cashier landing route remount the POS.
+   // This exercises persisted browser recovery without bypassing a server guard.
+   const restarted=await page.goto(base)
+   assert.ok(restarted?.ok(),'Synthetic cashier root document must reload successfully.')
+   await page.locator('.neo-workspace[data-route="retail-checkout"]').waitFor()
+   const recovered=await page.evaluate(()=>JSON.parse(localStorage.getItem('axis-retail-pending-v1:qa-cashier-recovery')||'null'))
+   assert.deepEqual(recovered.payload,requestBody,'A fresh document must retain the exact unresolved payment.')
    await page.getByRole('heading',{name:'Payment status unresolved'}).waitFor()
    await page.getByRole('button',{name:'Recover receipt',exact:true}).click()
    await page.locator('.rc-receipt').getByText('SYNTHETIC-001',{exact:true}).waitFor()
