@@ -16,7 +16,7 @@ from django.utils import timezone
 from apps.departments.models import Branch, Department
 from apps.employees.models import Employee
 from apps.hospitality.models import Room
-from apps.inventory.models import Item, ItemUnitPrice, StoreLocation, SupplierItemPrice, SupplierItemPriceHistory
+from apps.inventory.models import Item, ItemUnitPrice, StoreLocation, SupplierItemPrice, SupplierItemPriceHistory, UnitOfMeasure
 from apps.vendors.models import Supplier
 
 from .test_combined_workspace import MODULES, token_client
@@ -63,17 +63,17 @@ def test_cost_control_master_forms_create_and_save(combined_form_context, sector
     root = post(api, "categories", {"name": "Audit goods", "code": "", "parent": None, "description": "", "is_active": True})
     category = post(api, "categories", {"name": "Audit dry goods", "code": "", "parent": str(root["id"]), "description": "", "is_active": True})
     patch(api, "categories", category["id"], {"name": "Audit dry goods revised", "code": "", "parent": str(root["id"]), "description": "Dry supplies", "is_active": True})
-    base = post(api, "units", {"name": "Audit piece", "abbreviation": "apc", "is_active": True})
-    carton = post(api, "units", {"name": "Audit carton", "abbreviation": "actn", "is_active": True})
-    patch(api, "units", carton["id"], {"name": "Audit carton pack", "abbreviation": "actn", "is_active": True})
+    base = post(api, "units", {"name": "Audit piece", "abbreviation": "apc"})
+    carton = post(api, "units", {"name": "Audit carton", "abbreviation": "actn"})
+    patch(api, "units", carton["id"], {"name": "Audit carton pack", "abbreviation": "actn"})
     payload = {
         "category": str(category["id"]), "name": "Audit cereal",
         "unit": "Audit piece", "base_unit": str(base["id"]), "reorder_level": 5,
         "vat_applicable": True, "batch_tracking": True, "expiry_tracking": True,
         "requires_delivery_temperature": False, "business_type": "resale_revenue" if sector == "supermarket" else "consumable_expense",
-        "is_active": True,
     }
     article = post(api, "items", payload)
+    assert article["is_active"] is True
     patch(api, "items", article["id"], dict(payload, name="Audit cereal revised", reorder_level=8))
     conversion_payload = {
         "item": str(article["id"]), "unit": str(carton["id"]), "role": "purchase",
@@ -113,7 +113,7 @@ def test_cost_control_master_forms_create_and_save(combined_form_context, sector
     assert SupplierItemPrice.objects.get(pk=quote_id).unit_price == Decimal("1800")
     # Unconfigured units and reversed dates must be friendly 400 errors, not
     # Django uncaught ValidationError / HTTP 500.
-    wrong = post(api, "units", {"name": "Unconfigured unit", "abbreviation": "bad", "is_active": True})
+    wrong = post(api, "units", {"name": "Unconfigured unit", "abbreviation": "bad"})
     invalid = api.patch(API + "supplier-item-prices/" + str(quote_id) + "/", dict(quote_payload, unit=str(wrong["id"])), format="json")
     assert invalid.status_code == 400 and "unit" in invalid.data
     invalid_date = api.patch(API + "supplier-item-prices/" + str(quote_id) + "/", dict(quote_payload, quotation_valid_until=str(today - timedelta(days=1))), format="json")
@@ -148,6 +148,13 @@ def test_cost_control_master_forms_create_and_save(combined_form_context, sector
     }
     duplicate = api.post(API + "supplier-item-prices/", quote_payload, format="json")
     assert duplicate.status_code == 400, duplicate.data
+
+    # Synthetic setup of inactive state; the ordinary editor has no status
+    # input, so PATCH must not silently reactivate an inactive record.
+    Item.objects.filter(pk=article["id"]).update(is_active=False)
+    UnitOfMeasure.objects.filter(pk=wrong["id"]).update(is_active=False)
+    assert patch(api, "items", article["id"], payload)["is_active"] is False
+    assert patch(api, "units", wrong["id"], {"name": "Unconfigured unit revised", "abbreviation": "bad"})["is_active"] is False
 
     store_payload = {"name": "Audit store", "branch": str(branch.pk), "address": "Synthetic", "is_default": False, "is_active": True}
     store = post(api, "stores", store_payload)

@@ -876,10 +876,11 @@ export function toBackendPayload(entity: EntityKey, values: Row, data: Record<En
   }
 
   if (entity === 'uoms') {
+    // No status control exists on this editor. Let create use the backend
+    // default and never reactivate an inactive unit through an ordinary edit.
     return {
       name: text(values.name),
       abbreviation: text(values.abbr),
-      is_active: true,
     }
   }
 
@@ -1015,8 +1016,9 @@ export function toBackendPayload(entity: EntityKey, values: Row, data: Record<En
       batch_tracking: text(values.batchTracking, 'No') === 'Yes',
       expiry_tracking: text(values.expiryTracking, 'No') === 'Yes',
       requires_delivery_temperature: text(values.requiresDeliveryTemperature, 'No') === 'Yes',
+      // This editor has no status control. Omit is_active so a PATCH
+      // preserves the existing state while a POST uses the model default.
       business_type: toBackendBusinessType(values.businessType),
-      is_active: true,
     }
   }
 

@@ -10,8 +10,8 @@ Scope: role-scoped routine master records, employee registration and hotel room 
 | Form / control | Actual UI path | Role & sector | Form submission, validation and persistence evidence |
 |---|---|---|---|
 | Major / Item Group | ArticleManagement / FormDrawer | Cost Controller, both | Register hierarchy, edit child, deny Cashier group write |
-| Unit | UnitManagement / FormDrawer | Cost Controller, both | Register base and carton units, edit carton, deny Cashier |
-| Article | ArticleManagement / FormDrawer | Cost Controller, both | Actual VAT/classification/base-UOM flags, edit name/reorder |
+| Unit | UnitManagement / FormDrawer | Cost Controller, both | Register base and carton units, edit carton, preserve inactive state, deny Cashier |
+| Article | ArticleManagement / FormDrawer | Cost Controller, both | Actual VAT/classification/base-UOM flags, edit name/reorder, preserve inactive state |
 | Unit conversion | UnitManagement / FormDrawer | Cost Controller, both | Carton conversion 12 → 24, reload exact factor |
 | Supplier | SupplierManagement / FormDrawer | Cost Controller, both | Phone, address, email, optional registration, payment terms edit; deny Cashier |
 | Supplier quotation | SupplierQuotationOptionOne / FormDrawer | Cost Controller, both | Actual payload create/edit, duplicate guard, invalid unit/date friendly HTTP 400, original price and audit actor preserved |
@@ -29,6 +29,8 @@ The tenant catalogue (categories, units, articles, conversions, suppliers, quota
 1. Supplier quote validation wrote new fields onto the serializer's persisted instance before `update()` examined old values. That prevented a revision from producing the prior-price history required by the on-screen comparison. Validate a copy, row-lock the current quotation, snapshot its old commercial terms and actor, save atomically.
 2. CSV imports previously invoked `.first()` twice when trying to set historical source, and would attempt to relabel even a pre-existing snapshot after an unchanged import. Pass a server-controlled source to the creation of the history record instead.
 3. The quotation model's field ValidationError was passed straight out of serializer validation, unlike other guarded serializers. Map it to DRF field-level HTTP 400, so invalid units or expiry dates are actionable rather than an HTTP 500.
+
+4. The UOM and Article editors expose no status control, but their payloads previously always sent is_active=true. Saving an inactive record silently reactivated it. The form payloads now omit the field; POST uses backend defaults and PATCH preserves status. Mapping tests plus API persistence assertions cover this.
 
 No new migrations, production deployment, external supplier messages, or financial postings.
 
