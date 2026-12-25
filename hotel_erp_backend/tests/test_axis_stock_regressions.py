@@ -138,11 +138,13 @@ def test_actual_supervisor_can_edit_own_draft_line_but_cannot_move_or_claim_post
     client = token_client(employee)
     endpoint = "/api/v1/store-requisition-items/"
     response = client.post(endpoint, {"requisition": str(request.pk), "item": str(c["item"].pk),
-                                     "unit": str(c["unit"].pk), "quantity_requested": "2"}, format="json")
+                                     "unit": str(c["unit"].pk), "quantity_requested": "3"}, format="json")
     assert response.status_code == 201, response.data
     line_id = response.data["id"]
     url = endpoint + f"{line_id}/"
-    good = client.patch(url, {"quantity_requested": "3"}, format="json")
+    increase = client.patch(url, {"quantity_requested": "4"}, format="json")
+    assert increase.status_code == 400, increase.data
+    good = client.patch(url, {"quantity_requested": "2"}, format="json")
     assert good.status_code == 200, good.data
     rejected = client.patch(url, {"requisition": str(other_request.pk)}, format="json")
     assert rejected.status_code == 400, rejected.data
@@ -153,6 +155,6 @@ def test_actual_supervisor_can_edit_own_draft_line_but_cannot_move_or_claim_post
     assert response.status_code == 200, response.data
     line = StoreRequisitionItem.objects.get(pk=line_id)
     assert line.requisition_id == request.pk
-    assert line.quantity_requested == Decimal("3")
+    assert line.quantity_requested == Decimal("2")
     assert line.quantity_approved == line.quantity_issued == Decimal("0")
     assert token_client(foreign).get(url).status_code == 404
