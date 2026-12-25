@@ -320,6 +320,9 @@ export function BarPosWorkspace() {
   const [posReservation, setPosReservation] = useState('')
   const [tableRef, setTableRef] = useState('')
   const [reference, setReference] = useState('')
+  const openingCheckLock=useRef(false)
+  const openingCheckDraft=useRef<Row|null>(null)
+  const [openingUncertain,setOpeningUncertain]=useState(false)
   const [notes, setNotes] = useState('')
   const [selectedCheck, setSelectedCheck] = useState('')
   const [posPane,setPosPane]=useState<'selling'|'tabs'|'bill'|'settle'|'options'|'cashier'|'analytics'>('tabs')
@@ -345,8 +348,8 @@ export function BarPosWorkspace() {
   orderContext.current={check:selectedCheck,outlet}
   const clearPendingDraft=()=>{pendingAdd.current=null;setPendingDraft(null);setDraftUncertain(false)}
   useEffect(()=>{
-    const guard=(event:Event)=>{if(pendingAdd.current||addLock.current)event.preventDefault()}
-    const unload=(event:BeforeUnloadEvent)=>{if(pendingAdd.current||addLock.current){event.preventDefault();event.returnValue=''}}
+    const guard=(event:Event)=>{if(pendingAdd.current||addLock.current||openingCheckDraft.current||openingCheckLock.current)event.preventDefault()}
+    const unload=(event:BeforeUnloadEvent)=>{if(pendingAdd.current||addLock.current||openingCheckDraft.current||openingCheckLock.current){event.preventDefault();event.returnValue=''}}
     window.addEventListener('hotel:before-navigation',guard)
     window.addEventListener('beforeunload',unload)
     return()=>{window.removeEventListener('hotel:before-navigation',guard);window.removeEventListener('beforeunload',unload)}
@@ -422,19 +425,44 @@ export function BarPosWorkspace() {
   useEffect(() => { void load() }, [load])
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!canCreate || !propertyId || !outlet) return
-    setSaving(true); setError(''); setSuccess('')
+    if (!canCreate || !propertyId || !outlet || openingCheckLock.current || saving || pendingAdd.current) return
+    openingCheckLock.current=true
+    const retry=Boolean(openingCheckDraft.current)
+    const payload=openingCheckDraft.current||{
+      branch: propertyId, outlet, table: selectedTable || null, membership: membership || null,
+      pos_reservation: posReservation || null, table_reference: tableRef,
+      reference: reference.trim() || generateRef('POS'), notes, pax:pax?Number(pax):null,
+    }
+    openingCheckDraft.current=payload
+    setReference(val(payload.reference));setSaving(true);setError('');setSuccess('')
     try {
-      const check = await createBackendRecord('hospitality-pos-checks', {
-        branch: propertyId, outlet, table: selectedTable || null, membership: membership || null,
-        pos_reservation: posReservation || null, table_reference: tableRef,
-        reference: reference.trim() || generateRef('POS'), notes, pax:pax?Number(pax):null,
-      })
-      setSuccess('Check ' + val(check.reference) + ' opened. No payment or inventory movement has been posted.')
+      let check:Row|undefined
+      if(retry){
+        const rows=await readBackendRecords('hospitality-pos-checks')
+        const found=rows.find(r=>val(r.reference)===val(payload.reference))
+        if(found){
+          const sameScope=val(found.branch)===val(payload.branch)&&val(found.outlet)===val(payload.outlet)
+          const sameForm=['table','membership','pos_reservation','notes'].every(key=>val(found[key])===val(payload[key]))
+            &&(!payload.table_reference||val(found.table_reference)===val(payload.table_reference))
+            &&(payload.pax==null||val(found.pax)===val(payload.pax))
+          if(!sameScope||!sameForm||(app.user.employeeId&&val(found.opened_by)!==app.user.employeeId))throw new Error('The existing reference differs from this check. Contact a supervisor; do not open a replacement.')
+          check=found
+        }
+      }
+      if(!check)check=await createBackendRecord('hospitality-pos-checks',payload)
+      if(!val(check.id)||val(check.reference)!==val(payload.reference))throw new Error('Unexpected check confirmation.')
+      openingCheckDraft.current=null;setOpeningUncertain(false)
+      setSuccess(retry?'Original check '+val(check.reference)+' recovered. Verify its recorded status.':'Check ' + val(check.reference) + ' opened. No payment or inventory movement has been posted.')
       setReference(''); setTableRef(''); setSelectedTable(''); setMembership(''); setPosReservation(''); setNotes('');setPax('')
-      await load();setSelectedCheck(val(check.id));setPosPane('selling')
-    } catch (e) { setError(errorMessage(e)) }
-    finally { setSaving(false) }
+      await load();setSelectedCheck(val(check.id));setPosPane(check.status==='settled'?'settle':'selling')
+    } catch (e) {
+      if(!retry&&e instanceof ApiHttpError&&[400,403,404,422].includes(e.status)){
+        openingCheckDraft.current=null;setOpeningUncertain(false);setError(errorMessage(e))
+      }else{
+        setOpeningUncertain(true);setPosPane('tabs');setError('POS check opening not confirmed. Retry the original reference '+val(payload.reference)+'; do not open a replacement. '+errorMessage(e))
+      }
+    }
+    finally { openingCheckLock.current=false;setSaving(false) }
   }
   useEffect(() => {
     setLoadedOutlet('');setMenu([]);setSelectedRecipe('');setMenuCategory('')
@@ -912,8 +940,8 @@ export function BarPosWorkspace() {
   const canSendKot = app.user.permissions.includes('hospitality.add_kitchenorderticket')
   const currentCheck=selectedChecks.find(row=>val(row.id)===selectedCheck&&val(row.outlet)===outlet)
   const readyCheck=Boolean(currentCheck&&loadedCheck===selectedCheck)
-  const canOrder=readyCheck&&currentCheck?.status==='open'&&!roomOrder?.room_service_delivered_at&&canAddLine&&loadedOutlet===outlet&&!saving&&!billBusy&&!pendingDraft
-  const canDispatch=readyCheck&&currentCheck?.status==='open'&&canSendKot&&!roomOrder?.room_service_delivered_at&&!saving&&!billBusy&&!pendingDraft&&orderLines.some(row=>!row.voided_at&&!row.kitchen_ticket)
+  const canOrder=!openingUncertain&&readyCheck&&currentCheck?.status==='open'&&!roomOrder?.room_service_delivered_at&&canAddLine&&loadedOutlet===outlet&&!saving&&!billBusy&&!pendingDraft
+  const canDispatch=!openingUncertain&&readyCheck&&currentCheck?.status==='open'&&canSendKot&&!roomOrder?.room_service_delivered_at&&!saving&&!billBusy&&!pendingDraft&&orderLines.some(row=>!row.voided_at&&!row.kitchen_ticket)
   const menuCategories=Array.from(new Set(menu.map(row=>val(row.category)||'Uncategorized'))).sort()
   const menuResults=loadedOutlet===outlet?menu.filter(row=>(!menuCategory||(val(row.category)||'Uncategorized')===menuCategory)&&val(row.name).toLowerCase().includes(menuSearch.trim().toLowerCase())):[]
   const navigateBill=(pane:'bill'|'settle'|'options')=>{if(pendingAdd.current||addLock.current)return;setPosPane(pane);if(currentCheck?.status==='open'&&readyCheck)void previewBill()}
@@ -932,17 +960,17 @@ export function BarPosWorkspace() {
       subtitle="Select a table, tap menu items and review the order." refresh={() => void refreshSelling()} busy={busy || saving || billBusy}/>
     <Notice message={error}/><Notice message={success} kind="success"/><Notice message={billError}/>
     <section className="hs-panel hs-selling-top">
-      <div className="hs-selling-context">          <label>Assigned outlet<select value={outlet} disabled={busy || saving || billBusy || Boolean(pendingDraft) || !outlets.length} onChange={e => {setOutlet(e.target.value);setPosPane('tabs');setLoadedOutlet('');setLoadedCheck('');setSelectedCheck('');setSelectedTable('');setTableRef('');setPosReservation('');setSelectedRecipe('');setMenuSearch('')}}><option value="">Choose an outlet</option>{outlets.map(r => <option key={val(r.id)} value={val(r.id)}>{val(r.name)}</option>)}</select></label>
-        <label>Current check<select value={currentCheck?selectedCheck:''} disabled={saving||billBusy||busy||Boolean(pendingDraft)||!outlet} onChange={e=>{setSelectedCheck(e.target.value);setPosPane(selectedChecks.find(row=>val(row.id)===e.target.value)?.status==='settled'?'settle':'selling')}}><option value="">Choose a check</option>{selectedChecks.filter(row=>val(row.outlet)===outlet).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.table_reference)||'Walk-in'} · {val(row.reference)} · {val(row.status)}</option>)}</select></label>
+      <div className="hs-selling-context">          <label>Assigned outlet<select value={outlet} disabled={busy || saving || billBusy || openingUncertain || Boolean(pendingDraft) || !outlets.length} onChange={e => {setOutlet(e.target.value);setPosPane('tabs');setLoadedOutlet('');setLoadedCheck('');setSelectedCheck('');setSelectedTable('');setTableRef('');setPosReservation('');setSelectedRecipe('');setMenuSearch('')}}><option value="">Choose an outlet</option>{outlets.map(r => <option key={val(r.id)} value={val(r.id)}>{val(r.name)}</option>)}</select></label>
+        <label>Current check<select value={currentCheck?selectedCheck:''} disabled={saving||billBusy||busy||openingUncertain||Boolean(pendingDraft)||!outlet} onChange={e=>{setSelectedCheck(e.target.value);setPosPane(selectedChecks.find(row=>val(row.id)===e.target.value)?.status==='settled'?'settle':'selling')}}><option value="">Choose a check</option>{selectedChecks.filter(row=>val(row.outlet)===outlet).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.table_reference)||'Walk-in'} · {val(row.reference)} · {val(row.status)}</option>)}</select></label>
         <div className="hs-selling-context-status"><span>{currentCheck?val(currentCheck.status):'No check selected'}</span><strong>{currentCheck?val(currentCheck.table_reference)||'Walk-in':'Select or open a tab'}</strong></div>
       </div>
       <nav className="hs-selling-actions" aria-label="POS selling actions">
-        <button type="button" aria-pressed={posPane==='selling'} disabled={saving||billBusy} onClick={()=>setPosPane('selling')}>SELL<span>Menu & current order</span></button>
+        <button type="button" aria-pressed={posPane==='selling'} disabled={saving||billBusy||openingUncertain} onClick={()=>setPosPane('selling')}>SELL<span>Menu & current order</span></button>
         <button type="button" disabled={!canDispatch} onClick={()=>void sendKot()}>KOT<span>Dispatch to kitchen</span></button>
-        <button type="button" aria-pressed={posPane==='bill'} disabled={!readyCheck||currentCheck?.status!=='open'||saving||billBusy||Boolean(pendingDraft)} onClick={()=>navigateBill('bill')}>BILL<span>Review & print</span></button>
+        <button type="button" aria-pressed={posPane==='bill'} disabled={openingUncertain||!readyCheck||currentCheck?.status!=='open'||saving||billBusy||Boolean(pendingDraft)} onClick={()=>navigateBill('bill')}>BILL<span>Review & print</span></button>
         <button type="button" aria-pressed={posPane==='tabs'} disabled={saving||billBusy||Boolean(pendingDraft)} onClick={()=>setPosPane('tabs')}>TABS<span>Tables & checks</span></button>
-        {canOpenSession&&<button type="button" aria-pressed={posPane==='settle'} disabled={!readyCheck||saving||billBusy||Boolean(pendingDraft)} onClick={()=>navigateBill('settle')}>SETTLE<span>Authorized settlement</span></button>}
-        <button type="button" aria-pressed={posPane==='options'} disabled={saving||billBusy||Boolean(pendingDraft)} onClick={()=>navigateBill('options')}>OPTIONS<span>Operations & reports</span></button>
+        {canOpenSession&&<button type="button" aria-pressed={posPane==='settle'} disabled={openingUncertain||!readyCheck||saving||billBusy||Boolean(pendingDraft)} onClick={()=>navigateBill('settle')}>SETTLE<span>Authorized settlement</span></button>}
+        <button type="button" aria-pressed={posPane==='options'} disabled={openingUncertain||saving||billBusy||Boolean(pendingDraft)} onClick={()=>navigateBill('options')}>OPTIONS<span>Operations & reports</span></button>
       </nav>
     </section>
     <div hidden={posPane!=='tabs'} className="hs-selling-pane">
@@ -951,7 +979,7 @@ export function BarPosWorkspace() {
       <div className="hs-pos-table-grid">{outletTables.map(table => {
         const open = selectedChecks.find(check => val(check.table) === val(table.id) && val(check.status) === 'open')
         const selected = selectedTable === val(table.id) || selectedCheck === val(open?.id)
-        return <button type="button" key={val(table.id)} className={`hs-pos-table ${open ? 'is-occupied' : 'is-available'} ${selected ? 'is-selected' : ''}`} disabled={saving||billBusy} onClick={() => chooseTable(table)}>
+        return <button type="button" key={val(table.id)} className={`hs-pos-table ${open ? 'is-occupied' : 'is-available'} ${selected ? 'is-selected' : ''}`} disabled={saving||billBusy||openingUncertain} onClick={() => chooseTable(table)}>
           <strong>{val(table.code)}</strong><span>{open ? `Open · ${val(open.reference)}` : `Available · ${val(table.seats)} seats`}</span>
         </button>
       })}{!outletTables.length && <div className="hs-empty">No active tables for this outlet. A Bar Supervisor or F&amp;B Manager can add them in POS management.</div>}</div>
@@ -962,21 +990,21 @@ export function BarPosWorkspace() {
         <div className="hs-panel-head"><h2>Outlet and new check</h2><span>Assignment required</span></div>
         <form className="hs-panel-body hs-booking-form" onSubmit={e => void submit(e)}>
 
-          <label>Number of Pax<input type="number" min="1" max="255" step="1" value={pax} disabled={!canCreate||saving} onChange={e=>setPax(e.target.value)} placeholder="Optional; booking party size used if available"/></label>
-          <label>Check reference (optional)<input value={reference} maxLength={60} disabled={!canCreate || saving} onChange={e => setReference(e.target.value)} placeholder="Generated when empty"/></label>
-          <label>Table / walk-in reference<input value={tableRef} maxLength={30} disabled={!canCreate || saving} onChange={e => {setTableRef(e.target.value);setSelectedTable('');setPosReservation('')}} placeholder="Select a table above or enter Walk-in"/></label>
-          <label>POS member (optional)<select value={membership} disabled={!canCreate || saving} onChange={e => setMembership(e.target.value)}><option value="">Walk-in customer</option>{memberships.filter(row=>row.is_active!==false).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.membership_number)} · {val(row.name)}</option>)}</select></label>
-          <label>Restaurant reservation (optional)<select value={posReservation} disabled={!canCreate || saving} onChange={e => {const id=e.target.value;setPosReservation(id);const booking=reservations.find(row=>val(row.id)===id);if(booking?.table){setSelectedTable(val(booking.table));setTableRef(val(booking.table_code))}}}><option value="">None</option>{reservations.filter(row=>val(row.outlet)===outlet&&val(row.status)==='reserved').map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.reference)} · {val(row.guest_name)}{row.table_code?` · ${val(row.table_code)}`:''}</option>)}</select></label>
-          <label>Internal notes<textarea value={notes} rows={2} disabled={!canCreate || saving} onChange={e => setNotes(e.target.value)}/></label>
-          <button className="hs-button hs-button-primary" disabled={!canCreate || !outlet || !propertyId || busy || saving} type="submit"><Icon name="add" size={16}/>{saving ? 'Opening…' : 'Open POS check'}</button>
+          <label>Number of Pax<input type="number" min="1" max="255" step="1" value={pax} disabled={!canCreate||saving||openingUncertain} onChange={e=>setPax(e.target.value)} placeholder="Optional; booking party size used if available"/></label>
+          <label>Check reference (optional)<input value={reference} maxLength={60} disabled={!canCreate || saving || openingUncertain} onChange={e => setReference(e.target.value)} placeholder="Generated when empty"/></label>
+          <label>Table / walk-in reference<input value={tableRef} maxLength={30} disabled={!canCreate || saving || openingUncertain} onChange={e => {setTableRef(e.target.value);setSelectedTable('');setPosReservation('')}} placeholder="Select a table above or enter Walk-in"/></label>
+          <label>POS member (optional)<select value={membership} disabled={!canCreate || saving || openingUncertain} onChange={e => setMembership(e.target.value)}><option value="">Walk-in customer</option>{memberships.filter(row=>row.is_active!==false).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.membership_number)} · {val(row.name)}</option>)}</select></label>
+          <label>Restaurant reservation (optional)<select value={posReservation} disabled={!canCreate || saving || openingUncertain} onChange={e => {const id=e.target.value;setPosReservation(id);const booking=reservations.find(row=>val(row.id)===id);if(booking?.table){setSelectedTable(val(booking.table));setTableRef(val(booking.table_code))}}}><option value="">None</option>{reservations.filter(row=>val(row.outlet)===outlet&&val(row.status)==='reserved').map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.reference)} · {val(row.guest_name)}{row.table_code?` · ${val(row.table_code)}`:''}</option>)}</select></label>
+          <label>Internal notes<textarea value={notes} rows={2} disabled={!canCreate || saving || openingUncertain} onChange={e => setNotes(e.target.value)}/></label>
+          <button className="hs-button hs-button-primary" disabled={!canCreate || !outlet || !propertyId || busy || saving} type="submit"><Icon name="add" size={16}/>{saving ? 'Opening…' : openingUncertain ? 'Recover original check' : 'Open POS check'}</button>
           {!canCreate && <Notice message="This role can view assigned checks but cannot open new ones." kind="info"/>}
           {!outlets.length && !busy && <Notice message="No assigned outlets. Ask the system administrator to assign your employee to a bar or restaurant outlet." kind="info"/>}
         </form>
-        {canCreate&&<div className="hs-panel-body"><h3>Room Service</h3><button className="hs-button" type="button" disabled={!outlet||saving} onClick={()=>void loadRooms()}>Load occupied rooms</button>
+        {canCreate&&<div className="hs-panel-body"><h3>Room Service</h3><button className="hs-button" type="button" disabled={openingUncertain||!outlet||saving} onClick={()=>void loadRooms()}>Load occupied rooms</button>
           <form className="hs-booking-form" onSubmit={e=>void openRoomService(e)}>
             <label>Occupied guest room<select value={roomFolio} disabled={saving} onChange={e=>{setRoomFolio(e.target.value);setRoomRequest('')}}><option value="">Choose room with open folio</option>{roomOptions.map(row=><option key={val(row.id)} value={val(row.id)}>Room {val(row.room)}{row.open_check?' · Open order':''}</option>)}</select></label>
             <label>Room service note<input maxLength={250} value={roomNote} onChange={e=>{setRoomNote(e.target.value);setRoomRequest('')}} disabled={saving}/></label>
-            <button className="hs-button hs-button-primary" disabled={!roomFolio||saving}>{roomOptions.find(row=>val(row.id)===roomFolio)?.open_check?'Resume room order':'Open room service order'}</button>
+            <button className="hs-button hs-button-primary" disabled={openingUncertain||!roomFolio||saving}>{roomOptions.find(row=>val(row.id)===roomFolio)?.open_check?'Resume room order':'Open room service order'}</button>
           </form><Notice message="Delivery confirmation does not post payment. Matching approved guest folio settlement remains required." kind="info"/></div>}
       </section>
 

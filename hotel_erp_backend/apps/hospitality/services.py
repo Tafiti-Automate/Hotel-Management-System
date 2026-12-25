@@ -13,7 +13,7 @@ from apps.materials_control.models import OutletAssignment
 def assigned_employee(user):
     if not user or not user.is_authenticated or not user.is_active:
         raise PermissionDenied("An active operational account is required.")
-    employee = Employee.objects.filter(user=user, is_active=True, branch__is_active=True).first()
+    employee = Employee.objects.filter(user=user, is_active=True, branch__is_active=True, department__is_active=True).first()
     if not employee or not employee.branch_id:
         raise PermissionDenied("An active employee property assignment is required.")
     return employee

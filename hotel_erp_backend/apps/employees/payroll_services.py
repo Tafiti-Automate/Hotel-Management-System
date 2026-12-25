@@ -125,7 +125,7 @@ def attendance_coverage(period):
     ).filter(
         employee__branch=period.branch,
         employee__is_active=True, is_active=True,
-    )
+    ).filter(Q(employee__date_joined__isnull=True) | Q(employee__date_joined__lte=last_day))
     rows = []
     for profile in profiles:
         employee = profile.employee
@@ -176,7 +176,7 @@ def calculate_period(period, actor):
         employee__branch=period.branch,
         employee__is_active=True,
         is_active=True,
-    )
+    ).filter(Q(employee__date_joined__isnull=True) | Q(employee__date_joined__lte=month_end))
     profile_ids = list(profiles.values_list("employee_id", flat=True))
     affectors = list(PayrollAffector.objects.select_related("employee", "department").filter(
         branch=period.branch,
@@ -329,11 +329,39 @@ def calculate_period(period, actor):
     return period
 
 
+def _advance_repayment_plans(entry):
+    """Validate a frozen deduction against the current approved advance."""
+    plans = entry.calculation_detail.get("advance_repayments", [])
+    total = Decimal("0.00")
+    seen = set()
+    validated = []
+    for plan in plans:
+        amount = money(plan["amount"])
+        advance = SalaryAdvance.objects.select_for_update().filter(
+            pk=plan["advance_id"], employee=entry.employee,
+        ).first()
+        if (not advance or advance.status != SalaryAdvance.STATUS_APPROVED
+                or advance.pk in seen or amount <= 0
+                or amount != money(min(advance.balance, advance.monthly_installment))):
+            raise ValidationError("A salary advance changed after calculation. Recalculate payroll.")
+        seen.add(advance.pk)
+        validated.append((advance, amount))
+        total += amount
+    if money(total) != entry.salary_advance:
+        raise ValidationError("Salary advance deductions do not match the frozen repayment plan. Recalculate payroll.")
+    return validated
+
+
 @transaction.atomic
 def submit_period(period, actor, note=""):
+    from apps.departments.models import Branch
+    # Serialize submission against cancellation of an included salary advance.
+    Branch.objects.select_for_update().get(pk=period.branch_id)
     period = PayrollPeriod.objects.select_for_update().get(pk=period.pk)
     if period.status != PayrollPeriod.STATUS_CALCULATED or not period.entries.exists():
         raise ValidationError("Calculate at least one employee before submitting payroll.")
+    for entry in period.entries.all():
+        _advance_repayment_plans(entry)
     period.status = PayrollPeriod.STATUS_SUBMITTED
     period.submitted_by = actor
     period.submitted_at = timezone.now()
@@ -375,14 +403,7 @@ def post_period(period, actor):
     if not entries:
         raise ValidationError("This payroll has no employee entries.")
     for entry in entries:
-        plans = entry.calculation_detail.get("advance_repayments", [])
-        for plan in plans:
-            advance = SalaryAdvance.objects.select_for_update().get(
-                pk=plan["advance_id"], employee=entry.employee,
-            )
-            amount = money(plan["amount"])
-            if amount <= 0 or amount > advance.balance:
-                raise ValidationError("A salary advance balance changed after calculation. Recalculate payroll.")
+        for advance, amount in _advance_repayment_plans(entry):
             SalaryAdvanceRepayment.objects.create(
                 advance=advance, payroll_entry=entry, amount=amount, created_by=actor,
             )

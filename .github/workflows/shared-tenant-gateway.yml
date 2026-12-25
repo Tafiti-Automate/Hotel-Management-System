@@ -3,6 +3,15 @@ on:
   push:
     branches:
       - 'back$front'
+      - 'audit/axis-system-regression-20261225'
+    paths:
+      - 'tools/tenant_platform/**'
+      - 'hotel_erp_backend/**'
+      - 'frontend/**'
+      - 'deploy/retail-lan/Dockerfile.*'
+      - '.github/workflows/shared-tenant-gateway.yml'
+  pull_request:
+    branches: ['back$front']
     paths:
       - 'tools/tenant_platform/**'
       - 'hotel_erp_backend/**'

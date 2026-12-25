@@ -703,3 +703,29 @@
    transition-duration:.01ms!important;animation-duration:.01ms!important;
  }
 }
+
+/* Procurement queue labels remain legible and the selected queue is explicit. */
+.application-root.screen-app[data-ui-version="hotel-inventory-control-v1"] .neo-workspace .procurement-queue-tabs {
+  display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))!important;
+  gap:8px!important;padding:4px 0 8px!important;overflow:visible!important;align-items:stretch!important;
+}
+.application-root.screen-app[data-ui-version="hotel-inventory-control-v1"] .neo-workspace .procurement-queue-tabs .procurement-queue-tab {
+  min-width:0!important;min-height:52px!important;padding:8px 10px!important;
+  white-space:normal!important;border:1px solid var(--border)!important;border-radius:8px!important;
+  background:var(--surface)!important;color:var(--text-muted)!important;
+}
+.application-root.screen-app[data-ui-version="hotel-inventory-control-v1"] .neo-workspace .procurement-queue-tabs .procurement-queue-tab > div:first-child {
+  white-space:normal!important;overflow:visible!important;text-overflow:clip!important;overflow-wrap:anywhere;
+}
+.application-root.screen-app[data-ui-version="hotel-inventory-control-v1"] .neo-workspace .procurement-queue-tabs .procurement-queue-tab[aria-pressed="true"] {
+  background:var(--accent-soft)!important;border-color:var(--accent)!important;color:var(--accent)!important;
+}
+.application-root.screen-app[data-ui-version="hotel-inventory-control-v1"] .neo-workspace .procurement-queue-tabs .procurement-queue-tab:focus-visible {
+  outline:2px solid var(--accent)!important;outline-offset:2px;
+}
+@media(max-width:680px) {
+ .application-root.screen-app[data-ui-version="hotel-inventory-control-v1"] .neo-workspace .procurement-queue-tabs {
+   grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:7px!important;
+ }
+ .application-root.screen-app[data-ui-version="hotel-inventory-control-v1"] .neo-workspace .procurement-queue-tabs .procurement-queue-tab:last-child:nth-child(odd) {grid-column:1/-1}
+}

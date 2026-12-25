@@ -27,7 +27,7 @@ try {
     await context.addInitScript(({identity,mode})=>{
      localStorage.setItem('hms_user',JSON.stringify(identity));localStorage.setItem('hms_token','q'.repeat(40));localStorage.setItem('hms_last_activity',String(Date.now()));localStorage.setItem('hms_appearance',JSON.stringify({mode,accentName:'Emerald',density:'Airy'}))
     },{identity,mode:viewport.mode})
-    const page=await context.newPage();let cashWrites=0,browserDialogs=0
+    const page=await context.newPage();let cashWrites=0,browserDialogs=0,failNextQuote=false
     page.on('dialog',async dialog=>{browserDialogs++;await dialog.dismiss()})
     await page.route('**/api/**',async route=>{
      const req=route.request(),url=new URL(req.url()),path=url.pathname.replace(/\/$/,'')
@@ -44,6 +44,7 @@ try {
       payload={store:store.name,width_mm:50,height_mm:30,total:body.labels.reduce((n,r)=>n+r.quantity,0),labels:body.labels.map(r=>{const p=products.find(p=>p.id===r.offer);return {...r,name:p.name,sku:p.sku,unit:p.unit,price:null,modules:88,width_mm:33.528,bars:[{x:10,width:2},{x:13,width:1},{x:16,width:1},{x:76,width:2}]}})}
      }else if(path.endsWith('/retail-checkout/tills'))payload={pilot_enabled:true,fictional_demo:false,tills:[till]}
      else if(path.endsWith('/retail-checkout/quote')){
+      if(failNextQuote){failNextQuote=false;await route.abort('internetdisconnected');return}
       const body=req.postDataJSON(),lines=body.lines.map(l=>{const p=products.find(p=>p.id===l.offer);return {offer:l.offer,item:p.id,name:p.name,unit:p.unit,quantity:l.quantity,unit_price:p.price.retail_price,gross:(Number(l.quantity)*Number(p.price.retail_price)).toFixed(2),tax:'0'}})
       const gross=lines.reduce((v,l)=>v+Number(l.gross),0).toFixed(2)
       // Exercise the physical lot gate without any live stock or receipt write.
@@ -96,7 +97,13 @@ try {
       await page.waitForFunction(()=>{const a=document.querySelector('.neo-sidebar').getBoundingClientRect(),b=document.querySelector('.neo-app-main').getBoundingClientRect();return a.width>200&&Math.abs(a.right-b.left)<=2})
      }
      assert.ok(await page.getByRole('button',{name:/fresh milk 500 ml/i}).isDisabled(),'Uncontrolled expiry offer must not be selectable')
+     failNextQuote=true
      await page.locator('.rc-product').filter({hasText:'Rice 1 kg'}).click()
+     await page.locator('.rc-quote-status, .rc-error').filter({hasText:'Connection interrupted'}).waitFor()
+     assert.ok(await page.getByRole('button',{name:/Confirm cash sale/}).isDisabled())
+     await page.getByRole('button',{name:'Refresh',exact:true}).click()
+     // Refresh must recover a quote for the unchanged basket after a lost connection.
+     await page.locator('.rp-total strong').filter({hasText:'4,500.00'}).waitFor()
      await page.getByRole('button',{name:'Increase Rice 1 kg'}).click()
      await page.locator('.rp-total strong').filter({hasText:'9,000.00'}).waitFor()
      const basket=page.locator('.rc-basket')
@@ -278,6 +285,81 @@ try {
    assert.equal(await page.locator('.application-root.axis-retail-shell').count(),0)
   }finally{await context.close()}
  }
+
+ // A synthetic receipt can be committed while its HTTP response is lost. The
+ // mobile cashier must resolve the browser's saved exact request, not take
+ // money a second time. UUIDs and the quote fingerprint match the real schema.
+ {
+  const context=await browser.newContext({viewport:{width:390,height:844}})
+  try{
+   const identity={id:'qa-cashier-recovery',username:'qa-cashier',name:'Recovery QA',role:'Cashier',branch_id:'qa-property',branch_name:'Test Retail Property',is_staff:true,is_superuser:false,deployment_profile:'retail_preview',industry_modules:modules,permissions:['inventory.view_item','inventory.view_category']}
+   await context.addInitScript(identity=>{
+    localStorage.setItem('hms_user',JSON.stringify(identity));localStorage.setItem('hms_token','q'.repeat(40));localStorage.setItem('hms_last_activity',String(Date.now()))
+   },identity)
+   const page=await context.newPage()
+   const realStore={id:'10000000-0000-4000-8000-000000000001',name:'Recovery outlet'}
+   const realTill={...till,id:'10000000-0000-4000-8000-000000000002',store:realStore.id}
+   const realProduct={...products[0],id:'10000000-0000-4000-8000-000000000003'}
+   const quote={lines:[{offer:realProduct.id,item:realProduct.id,name:realProduct.name,unit:realProduct.unit,quantity:'1',unit_price:'4500.00',gross:'4500.00',tax:'0'}],lots:[],gross:'4500.00',net:'4500.00',tax:'0',fingerprint:'a'.repeat(64)}
+   let requestBody=null,receipt=null,writes=0,lookups=0
+   await page.route('**/api/**',async route=>{
+    const req=route.request(),url=new URL(req.url()),path=url.pathname.replace(/\/$/,'')
+    let payload=[]
+    if(path.endsWith('/auth/me'))payload=identity
+    else if(path.endsWith('/api/session'))payload={authenticated:true}
+    else if(path.endsWith('/branches'))payload=[{id:'qa-property',name:'Test Retail Property'}]
+    else if(path.endsWith('/retail-catalogue'))payload={stores:[realStore],results:url.searchParams.get('store')?[realProduct]:[],count:1}
+    else if(path.endsWith('/retail-checkout/tills'))payload={pilot_enabled:true,fictional_demo:false,tills:[realTill]}
+    else if(path.endsWith('/retail-checkout/quote'))payload=quote
+    else if(path.endsWith('/retail-checkout/cash')){
+     writes++
+     const body=req.postDataJSON()
+     if(writes===1){
+      requestBody=body
+      receipt={...quote,id:'receipt-1',request_key:body.request_key,receipt_number:'SYNTHETIC-001',business_date:date,tendered:'5000',change:'500',journal_status:'posted',notice:'Synthetic only'}
+      await route.abort('internetdisconnected');return
+     }
+     assert.deepEqual(body,requestBody,'A retry must be byte-equivalent to the original recorded request.')
+     payload=receipt
+    }else if(path.includes('/receipts/')){lookups++;assert.ok(receipt);assert.ok(path.endsWith(requestBody.request_key));payload=receipt}
+    else if(path.endsWith('/receipts'))payload={results:receipt?[receipt]:[],count:receipt?1:0}
+    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(payload)})
+   })
+   await page.goto(base)
+   await page.locator('.rc-product').first().click()
+   await page.locator('.rp-total strong').filter({hasText:'4,500.00'}).waitFor()
+   await page.getByRole('button',{name:/View basket/}).click()
+   await page.getByLabel('Cash received (UGX)').fill('5000')
+   await page.getByRole('button',{name:/Confirm cash sale/}).click()
+   const payment=page.getByRole('alertdialog',{name:'Confirm cash sale'})
+   await payment.waitFor()
+   await payment.getByRole('button',{name:'Record sale',exact:true}).evaluate(button=>{button.click();button.click()})
+   await page.getByRole('heading',{name:'Payment status unresolved'}).waitFor()
+   await page.getByText('Connection interrupted.',{exact:false}).waitFor()
+   assert.equal(writes,1,'Double-click must send just one cash request.')
+   const stored=await page.evaluate(()=>JSON.parse(localStorage.getItem('axis-retail-pending-v1:qa-cashier-recovery')||'null'))
+   assert.deepEqual(stored.payload,requestBody)
+   assert.ok(await page.getByRole('button',{name:/Confirm cash sale/}).isDisabled())
+   // The workspace's deep URL performs server-side cookie/DRF authorization.
+   // Playwright intercepts browser requests only; this fixture deliberately
+   // has no real server token. Load a fresh root document in the same browser
+   // context and let the authenticated cashier landing route remount the POS.
+   // This exercises persisted browser recovery without bypassing a server guard.
+   const restarted=await page.goto(base)
+   assert.ok(restarted?.ok(),'Synthetic cashier root document must reload successfully.')
+   await page.locator('.neo-workspace[data-route="retail-checkout"]').waitFor()
+   const recovered=await page.evaluate(()=>JSON.parse(localStorage.getItem('axis-retail-pending-v1:qa-cashier-recovery')||'null'))
+   assert.deepEqual(recovered.payload,requestBody,'A fresh document must retain the exact unresolved payment.')
+   await page.getByRole('heading',{name:'Payment status unresolved'}).waitFor()
+   await page.getByRole('button',{name:'Recover receipt',exact:true}).click()
+   await page.locator('.rc-receipt').getByText('SYNTHETIC-001',{exact:true}).waitFor()
+   assert.equal(lookups,1);assert.equal(writes,1)
+   assert.equal(await page.evaluate(()=>localStorage.getItem('axis-retail-pending-v1:qa-cashier-recovery')),null)
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Recovered mobile POS must fit viewport.')
+  }finally{await context.close()}
+ }
+ console.log('Retail mobile lost-response and double-click receipt recovery passed.')
+
  console.log('Combined hotel / supermarket manager switch verified in desktop and mobile layouts.')
  console.log('Retail: authenticated cashier, management, catalogue editor, expiry protection, quote, hold/recall and mobile layout checks passed.')
 }finally{await browser.close()}

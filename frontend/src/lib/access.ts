@@ -1,9 +1,11 @@
-import {industryRouteAllowed,isRetailWorkspace,type IndustryModule} from './industryModules'
+import {hasIndustryModule,industryRouteAllowed,isRetailWorkspace,type IndustryModule} from './industryModules'
 
 export interface AccessUser {
   industryModules?: IndustryModule[]|null
   deploymentProfile?: 'hospitality' | 'retail_preview' | 'combined'
   role: string
+  branchId?: string
+  employeeId?: string
   isSuperuser: boolean
   permissions: string[]
 }
@@ -245,6 +247,7 @@ const hospitalityOnly = new Set(['bar-pos','front-desk-reservations','front-desk
 export function canAccessRoute(user: AccessUser, route: string): boolean {
   if((user.industryModules!=null||user.deploymentProfile==='combined')&&!industryRouteAllowed(user,route))return false
   const role = roleKey(user)
+  if(route==='procurement-intelligence')return !user.isSuperuser && Boolean(user.branchId&&user.employeeId) && hasIndustryModule(user,'core') && ['cost controller','procurement manager'].includes(role)
   if (route === 'retail-devices') return isRetailWorkspace(user) && (user.isSuperuser || retailPreviewRoles.has(role))
   if (route === 'retail-performance') return isRetailWorkspace(user) && !user.isSuperuser && ['general manager','financial manager','cost controller'].includes(role)
   if (route === 'retail-returns') return isRetailWorkspace(user) && !user.isSuperuser && ['cashier','general manager','cost controller'].includes(role)

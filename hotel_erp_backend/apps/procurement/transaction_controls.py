@@ -1,9 +1,9 @@
 """Cross-role procurement controls that must hold regardless of the client UI.
 
 This module keeps operational quantity decisions monotonic, aligns Finance / General
-Management approval authority with hotel-wide visibility, and moves final GRN stock
-posting to Store Keeper verification. Receiving records the physical delivery; Stores
-verifies the GRN and only then posts accepted quantities into Stock on Hand.
+Management approval authority with hotel-wide visibility, and keeps the legacy
+unposted GRN verification path restricted to assigned Stores. Normal LPO receiving
+locks the physical count, inspects and automatically posts accepted stock.
 """
 
 from decimal import Decimal
@@ -173,16 +173,30 @@ class PurchaseOrderViewSet(BasePurchaseOrderViewSet):
                     from apps.notifications.services import notify_roles
 
                     branch = receipt.purchase_order.store.branch
+                    reference = receipt.purchase_order.lpo_number or receipt.purchase_order.po_number
+                    if receipt.status == GoodsReceiptStatus.POSTED:
+                        title = f"GRN {receipt.grn_number} posted to Stock on Hand"
+                        message = (
+                            f"Receiving confirmed supplier delivery against LPO {reference}. "
+                            "Accepted stock has already been posted. Review the locked GRN if needed; "
+                            "no second posting is required."
+                        )
+                    elif receipt.status in (GoodsReceiptStatus.RECEIVED, GoodsReceiptStatus.INSPECTED):
+                        title = f"GRN {receipt.grn_number} needs Stores verification"
+                        message = (
+                            f"Receiving recorded supplier delivery against LPO {reference}. "
+                            "Compare the GRN with the LPO and post accepted quantities to Stock on Hand."
+                        )
+                    else:
+                        return response
+                    # Unlike hotel-wide management approvals, stock receiving
+                    # belongs to the destination branch. Do not alert another
+                    # hotel's or branch's storekeepers about this delivery.
                     notify_roles(
                         ("Store Keeper",),
-                        title=f"GRN {receipt.grn_number} needs Stores verification",
-                        message=(
-                            f"Receiving recorded supplier delivery against LPO "
-                            f"{receipt.purchase_order.lpo_number or receipt.purchase_order.po_number}. "
-                            "Compare the GRN with the LPO and post accepted quantities to Stock on Hand."
-                        ),
-                        hotel=getattr(branch, "hotel", None) if getattr(branch, "hotel_id", None) else None,
-                        branch=None if getattr(branch, "hotel_id", None) else branch,
+                        title=title,
+                        message=message,
+                        branch=branch,
                         created_by=request.user,
                     )
                 except Exception:
@@ -223,7 +237,7 @@ def _store_keeper_receipt_scope(queryset, user, *, receipt_path="purchase_order"
 
 
 class GoodsReceiptNoteViewSet(BaseGoodsReceiptNoteViewSet):
-    """Receiving records a GRN; Store Keeper verifies and posts it to SOH."""
+    """Assigned Stores may verify/post legacy GRNs that remain unposted."""
 
     def get_permissions(self):
         if self.action in ("verification", "post_to_inventory", "blind_reconciliation", "variance_note"):

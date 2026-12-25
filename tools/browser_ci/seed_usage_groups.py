@@ -1,0 +1,101 @@
+"""Seed two *synthetic* linked Cost Controller accounts for loopback browser CI."""
+import os
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
+from django.core.management import call_command
+from apps.departments.models import Branch, Department
+from apps.employees.models import Employee
+
+if os.environ.get("AXIS_DISPOSABLE_BROWSER_CI") != "1" or settings.SETTINGS_MODULE != "core.settings.browser_ci":
+    raise RuntimeError("Refusing fixture seed outside disposable browser CI")
+
+password = os.environ["AXIS_BROWSER_CI_PASSWORD"]
+call_command("setup_hotel_roles", verbosity=0)
+branch_by_sector = {
+    sector: Branch.objects.create(id=branch_id, name=f"Synthetic {'Hotel' if sector == 'hospitality' else 'Market'}")
+    for branch_id, sector in settings.AXIS_COMBINED_BRANCH_SECTORS.items()
+}
+department = Department.objects.create(name="Synthetic Cost Control")
+for sector, username in (("hospitality", "qa-hotel-controller"), ("retail", "qa-retail-controller")):
+    user = get_user_model().objects.create_user(
+        username=username, employee_code=f"QA-{sector}", password=password,
+        first_name="Synthetic", last_name="Controller",
+    )
+    user.groups.add(Group.objects.get(name="Cost Controller"))
+    Employee.objects.create(user=user, branch=branch_by_sector[sector],
+                            department=department, designation="Cost Controller")
+call_command("manager_workspace_link", hotel="qa-hotel-controller",
+             retail="qa-retail-controller", confirm_same_person=True)
+
+# Synthetic procurement role and two real scoped purchase requests.
+# The already-migrated disposable database is the only write target.
+from datetime import timedelta
+from decimal import Decimal
+from django.utils import timezone
+from apps.inventory.models import Category, Item, StoreLocation, SupplierItemPrice, UnitOfMeasure
+from apps.procurement.models import PurchaseRequisition, RequisitionItem
+from apps.vendors.models import Supplier
+from core.constants.choices import PRStatus, ProcurementSource, RequisitionType
+
+buyer_user = get_user_model().objects.create_user(
+    username="qa-hotel-procurement", employee_code="QA-BUYER", password=password,
+    first_name="Synthetic", last_name="Buyer",
+)
+buyer_user.groups.add(Group.objects.get(name="Procurement Manager"))
+buyer = Employee.objects.create(user=buyer_user, branch=branch_by_sector["hospitality"],
+                                department=department, designation="Procurement Manager", is_active=True)
+store = StoreLocation.objects.create(branch=buyer.branch, name="Synthetic Purchasing Store", is_active=True)
+unit = UnitOfMeasure.objects.create(name="Synthetic procurement unit", abbreviation="qa-unit")
+category = Category.objects.create(name="Synthetic procurement category")
+article = Item.objects.create(category=category, name="Synthetic procurement article",
+                              sku="QA-PR-ARTICLE", unit="qa-unit", base_unit=unit, reorder_level=Decimal("2"))
+supplier = Supplier.objects.create(name="Synthetic procurement supplier",
+                                   email="supplier@example.invalid", phone="000",
+                                   address="Fictional address", tin_number="QA-SUPPLIER")
+price = SupplierItemPrice.objects.create(supplier=supplier, item=article, unit=unit,
+                                         unit_price=Decimal("2500"), quotation_valid_until=timezone.localdate()+timedelta(days=30))
+for suffix, allocated in (("READY", True), ("REVIEW", False)):
+    req = PurchaseRequisition.objects.create(
+        requisition_number="QA-PR-"+suffix, branch=buyer.branch, department=department, requester=buyer,
+        request_type=RequisitionType.HOTEL_PURCHASE, procurement_source=ProcurementSource.STORE_PURCHASE,
+        status=PRStatus.APPROVED, reason="Fictional procurement UX acceptance "+suffix,
+        submitted_at=timezone.now()-timedelta(days=2), approved_at=timezone.now()-timedelta(days=1),
+    )
+    kwargs = dict(procurement_supplier_price=price, procurement_supplier=supplier,
+                  procurement_quantity=Decimal("8"), procurement_unit=unit,
+                  procurement_unit_cost=Decimal("2500"),
+                  procurement_allocated_at=timezone.now(), procurement_allocated_by=buyer_user) if allocated else {}
+    RequisitionItem.objects.create(requisition=req, item=article, unit=unit, quantity=Decimal("8"),
+                                  approved_quantity=Decimal("8"), estimated_unit_cost=Decimal("2500"),
+                                  destination_store=store, **kwargs)
+
+# Historical purchase commitments for the intelligence browser exercise. The
+# article and supplier above are synthetic and only exist in disposable CI.
+from apps.procurement.models import PurchaseOrder, PurchaseOrderItem
+from core.constants.choices import POStatus
+
+for suffix, days, cost in (("OLD", 14, "1000"), ("RECENT", 5, "2000")):
+    history_request = PurchaseRequisition.objects.create(
+        requisition_number="QA-INTEL-"+suffix, branch=buyer.branch,
+        department=department, requester=buyer, request_type=RequisitionType.HOTEL_PURCHASE,
+        procurement_source=ProcurementSource.STORE_PURCHASE,
+        status=PRStatus.APPROVED, reason="Fictional historical purchasing commitment",
+        currency="UGX", submitted_at=timezone.now()-timedelta(days=days+2),
+        approved_at=timezone.now()-timedelta(days=days+1),
+    )
+    history_line = RequisitionItem.objects.create(
+        requisition=history_request, item=article, unit=unit, quantity=Decimal("8"),
+        approved_quantity=Decimal("8"), destination_store=store, estimated_unit_cost=Decimal(cost),
+    )
+    order = PurchaseOrder.objects.create(
+        requisition=history_request, supplier=supplier, ordered_by=buyer, store=store,
+        expected_date=timezone.localdate()-timedelta(days=days-2),
+    )
+    PurchaseOrderItem.objects.create(
+        purchase_order=order, requisition_item=history_line, item=article, unit=unit,
+        quantity=Decimal("8"), unit_cost=Decimal(cost), destination_store=store,
+    )
+    # Match historical issued evidence from the synthetic supplier-report test.
+    PurchaseOrder.objects.filter(pk=order.pk).update(status=POStatus.ISSUED, sent_at=timezone.now()-timedelta(days=days))
+    PurchaseRequisition.objects.filter(pk=history_request.pk).update(status=PRStatus.ORDERED)

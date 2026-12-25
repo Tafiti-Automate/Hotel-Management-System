@@ -232,6 +232,53 @@ try {
    }finally{await ctx.close()}
   }
  }
+
+ // Lost opening response for a walk-in check must not create a second check
+ // when the bartender double-clicks or recovers the original reference.
+ {
+  const identity={...user,id:'qa-bartender-recovery',employee_id:'employee-qa',name:'Synthetic bartender',role:'Bartender',permissions:['hospitality.view_poscheck','hospitality.add_poscheck']}
+  const ctx=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'})
+  try{
+   await ctx.addInitScript(({identity})=>{
+    localStorage.setItem('hms_user',JSON.stringify(identity));localStorage.setItem('hms_token','q'.repeat(40));localStorage.setItem('hms_last_activity',String(Date.now()))
+   },{identity})
+   const page=await ctx.newPage()
+   const outlet={id:'qa-outlet',name:'Recovery bar'}
+   let writes=0,original=null
+   await page.route('**/api/**',async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname.replace(/\/$/,'')
+    let payload=[]
+    if(path.endsWith('/auth/me'))payload=identity
+    else if(path.endsWith('/api/session'))payload={authenticated:true}
+    else if(path.endsWith('/branches'))payload=[{id:'qa-property',name:'Test Property'}]
+    else if(path.endsWith('/hospitality-pos-checks/outlets'))payload=[outlet]
+    else if(path.endsWith('/hospitality-pos-checks')){
+     if(req.method()==='POST'){
+      writes++
+      original={...req.postDataJSON(),id:'qa-check',status:'open',opened_by:'employee-qa'}
+      await route.abort('internetdisconnected');return
+     }
+     payload=original?[original]:[]
+    }else if(path.endsWith('/hospitality-pos-checks/document-options'))payload={footer_note:'',kot_notes:[]}
+    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(payload)})
+   })
+   await page.goto(base)
+   await page.locator('.neo-workspace[data-route="bar-pos"]').waitFor()
+   await page.getByLabel('Table / walk-in reference').fill('Walk-in')
+   const open=page.getByRole('button',{name:'Open POS check',exact:true})
+   await open.waitFor();await page.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(b=>b.textContent.includes('Open POS check')&&!b.disabled))
+   await open.evaluate(button=>{button.click();button.click()})
+   await page.getByRole('alert').filter({hasText:'POS check opening not confirmed'}).waitFor()
+   assert.equal(writes,1)
+   assert.ok(original.reference.startsWith('POS-'))
+   assert.equal(await page.getByLabel('Check reference (optional)').inputValue(),original.reference)
+   assert.ok(await page.getByLabel('Check reference (optional)').isDisabled())
+   await page.getByRole('button',{name:'Recover original check',exact:true}).click()
+   await page.getByRole('status').filter({hasText:'Original check '+original.reference+' recovered'}).waitFor()
+   assert.equal(writes,1,'Known original check is recovered without another write.')
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Recovered hotel POS should fit mobile')
+  }finally{await ctx.close()}
+ }
 }finally{
  await writeFile(out+'/ux-evidence.json',JSON.stringify({environment:'Synthetic mocked API; headless Chromium; reduced motion; CI hardware',collectedAt:new Date().toISOString(),scenarios:evidence,summary:summarizeEvidence(evidence)},null,2))
  await browser.close()

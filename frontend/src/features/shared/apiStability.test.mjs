@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {fetchAccounts,fetchCurrentUser,TOKEN_KEY} from '../../lib/api.ts'
+import {createBackendRecord,runBackendAction,errorMessage,fetchAccounts,fetchCurrentUser,TOKEN_KEY} from '../../lib/api.ts'
 
 const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r});return{promise,resolve}}
 const storage=()=>{const data=new Map();return{getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,String(v)),removeItem:k=>data.delete(k)}}
@@ -74,4 +74,43 @@ test('a new cross-tab credential does not join old identity verification',async 
  await rejected
  assert.equal(calls.filter(c=>c.input.endsWith('/auth/me/')).length,2)
  assert.equal(JSON.parse(local.getItem('hms_user')).id,'new-user')
+})
+
+test('shared form creation explains branch assignment and nested validation without a raw field error', async t => {
+ browser(t, () => json({branch:['This field cannot be null.'], lines:[{quantity_received:['This field is required.']}]},400))
+ await assert.rejects(createBackendRecord('usage-groups',{name:'Bottles'}), error => {
+  assert.equal(error.status, 400)
+  assert.match(errorMessage(error), /Branch: select a branch, or ask your administrator to confirm your branch assignment/)
+  assert.match(errorMessage(error), /Lines line 1 · Received quantity: enter or select a value/)
+  assert.doesNotMatch(errorMessage(error), /cannot be null|quantity_received/)
+  return true
+ })
+})
+
+test('duplicate submission retains the backend business reason and HTTP status', async t => {
+ browser(t, () => json({non_field_errors:['This supplier delivery reference already exists. Check the original GRN.']},400))
+ await assert.rejects(runBackendAction('purchase-orders','order-1','receive-delivery',{delivery_note_no:'DN-1'}), error => {
+  assert.equal(error.status,400)
+  assert.match(errorMessage(error), /delivery reference already exists. Check the original GRN/)
+  return true
+ })
+})
+
+test('expired sessions and denied permissions remain distinct errors', async t => {
+ let status=401
+ browser(t, () => json({detail:'Authentication credentials were not provided.'},status))
+ await assert.rejects(createBackendRecord('usage-groups',{name:'A'}), error => error.status===401 && /session has expired.*Sign in again/.test(error.message))
+ status=403
+ await assert.rejects(createBackendRecord('usage-groups',{name:'B'}), error => error.status===403 && /review your permissions/.test(error.message))
+})
+
+test('unknown mutation outcome hides server details and warns against automatic retry', async t => {
+ browser(t, () => json({detail:'Traceback (most recent call last): database password=secret'},503,{'X-Request-ID':'save-503'}))
+ await assert.rejects(runBackendAction('purchase-orders','order-1','receive-delivery',{}), error => {
+  assert.equal(error.status,503)
+  assert.match(errorMessage(error), /Check the original record before retrying/)
+  assert.match(errorMessage(error), /Support reference: save-503/)
+  assert.doesNotMatch(errorMessage(error), /Traceback|database|password|secret/)
+  return true
+ })
 })

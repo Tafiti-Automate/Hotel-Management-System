@@ -1,3 +1,4 @@
+from copy import copy
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -604,11 +605,21 @@ class SupplierItemPriceSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({
                     "item": "This supplier already has a quotation for this article. Edit the existing quotation instead."
                 })
-        instance = self.instance or SupplierItemPrice(**attrs)
-        for field, value in attrs.items():
-            setattr(instance, field, value)
-        instance.clean()
+        self._validate_candidate(self.instance, attrs)
         return attrs
+
+    @staticmethod
+    def _validate_candidate(instance, attrs):
+        # Validation must not mutate the persisted instance. Otherwise update()
+        # sees the new price as the old price and loses the historical snapshot.
+        candidate = copy(instance) if instance is not None else SupplierItemPrice()
+        for field, value in attrs.items():
+            setattr(candidate, field, value)
+        try:
+            candidate.clean()
+        except DjangoValidationError as error:
+            detail = getattr(error, "message_dict", None) or getattr(error, "messages", None) or str(error)
+            raise serializers.ValidationError(detail) from error
 
     def get_is_lowest(self, obj):
         today = timezone.localdate()
@@ -633,10 +644,14 @@ class SupplierItemPriceSerializer(serializers.ModelSerializer):
 
     @transaction.atomic
     def update(self, instance, validated_data):
+        # Lock the authoritative current quotation, then validate against it
+        # and snapshot the previous commercial terms in the same transaction.
+        instance = SupplierItemPrice.objects.select_for_update().get(pk=instance.pk)
+        self._validate_candidate(instance, validated_data)
         old_price = instance.unit_price
-        price_changed = (
-            ("unit_price" in validated_data and validated_data["unit_price"] != old_price)
-            or ("discount_percent" in validated_data and validated_data["discount_percent"] != instance.discount_percent)
+        price_changed = any(
+            field in validated_data and validated_data[field] != getattr(instance, field)
+            for field in ("unit_price", "discount_percent", "unit", "currency")
         )
         if price_changed:
             request = self.context.get("request")
@@ -651,6 +666,7 @@ class SupplierItemPriceSerializer(serializers.ModelSerializer):
                 effective_from=instance.effective_from,
                 effective_to=timezone.localdate(),
                 changed_by=request.user if request and request.user.is_authenticated else None,
+                source=self.context.get("quotation_history_source", "manual"),
             )
             validated_data.setdefault("effective_from", timezone.localdate())
         return super().update(instance, validated_data)
@@ -905,6 +921,7 @@ class StoreRequisitionItemSerializer(serializers.ModelSerializer):
             "id",
             "base_quantity_requested",
             "hod_approved_quantity",
+            "quantity_issued",
             "rejection_stage",
             "rejection_reason",
             "rejected_at",
@@ -916,6 +933,8 @@ class StoreRequisitionItemSerializer(serializers.ModelSerializer):
         )
 
     def validate(self, attrs):
+        if self.instance and "requisition" in attrs and attrs["requisition"].pk != self.instance.requisition_id:
+            raise serializers.ValidationError({"requisition": "A store request line cannot be reassigned to another document."})
         requisition = attrs.get("requisition") or getattr(self.instance, "requisition", None)
         item = attrs.get("item") or getattr(self.instance, "item", None)
         validate_configured_item_unit(
@@ -960,6 +979,9 @@ class StoreRequisitionItemSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 "Store request lines can only be changed while draft or during submitted line approval."
             )
+        if requisition.status in (StoreRequisitionStatus.DRAFT, StoreRequisitionStatus.REJECTED):
+            if attrs.get("quantity_approved", Decimal("0.00")) != Decimal("0.00") or attrs.get("storekeeper_comment"):
+                raise serializers.ValidationError("Draft requester lines cannot set Stores approval quantities or comments.")
         duplicate = StoreRequisitionItem.objects.filter(
             requisition=requisition, item=item, unit=attrs.get("unit", getattr(self.instance, "unit", None))
         )

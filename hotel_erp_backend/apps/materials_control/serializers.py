@@ -79,6 +79,7 @@ class WasteRecordSerializer(CleanModelSerializer):
         read_only_fields = (
             "id",
             "base_quantity",
+            "department",
             "status",
             "reported_by",
             "submitted_at",
@@ -92,10 +93,8 @@ class WasteRecordSerializer(CleanModelSerializer):
         )
 
     def validate(self, attrs):
-        if self.instance and self.instance.status != WasteRecord.STATUS_DRAFT:
-            mutable = {"review_note"}
-            if any(field not in mutable for field in attrs):
-                raise serializers.ValidationError("Submitted waste is immutable; use the review action.")
+        if self.instance and (self.instance.status != WasteRecord.STATUS_DRAFT or self.instance.inventory_changes_applied):
+            raise serializers.ValidationError("Submitted waste is immutable; use the review action.")
         return super().validate(attrs)
 
 

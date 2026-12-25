@@ -104,3 +104,47 @@
   max-height: none !important;
   overflow: visible !important;
 }
+
+
+/* Persisted document progress, shared by department requests and procurement. */
+.axis-procurement-progress {
+  margin: 0 0 14px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  min-width: 0;
+}
+.axis-procurement-progress-heading {
+  display: flex; justify-content: space-between; align-items: baseline;
+  flex-wrap: wrap; gap: 3px 10px; color: var(--text);
+  font-size: 13px;
+}
+.axis-procurement-progress-heading > span { font-size: 11px; color: var(--text-muted); }
+.axis-procurement-progress-steps {
+  display: flex; flex-wrap: wrap; gap: 5px; margin: 10px 0 8px;
+  padding: 0; list-style: none;
+}
+.axis-procurement-progress-step {
+  display: flex; align-items: center; gap: 5px; min-width: 86px;
+  flex: 1 1 86px; padding: 7px 5px; color: var(--text-muted);
+  border: 1px solid var(--border); border-radius: 6px;
+}
+.axis-procurement-progress-step > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.axis-procurement-progress-step strong { display: block; font-size: 11px; font-weight: 750; line-height: 1.25; }
+.axis-procurement-progress-step small { display: block; font-size: 10px; margin-top: 2px; line-height: 1.25; }
+.axis-procurement-progress-number {
+  flex: none; width: 22px; height: 22px; display: grid; place-items: center;
+  border-radius: 50%; background: var(--surface-2); color: inherit;
+  font-size: 11px; font-weight: 800;
+}
+.axis-procurement-progress-step.is-done { color: var(--good); background: var(--good-soft); border-color: var(--good-soft); }
+.axis-procurement-progress-step.is-current { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+.axis-procurement-progress-step.is-current .axis-procurement-progress-number { color: #fff; background: var(--accent); }
+.axis-procurement-progress-step.is-stopped { color: var(--bad); background: var(--bad-soft); border-color: var(--bad); }
+.axis-procurement-progress-step.is-skipped .axis-procurement-progress-number { border: 1px dashed var(--border); }
+.axis-procurement-progress-message { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text); }
+@media (max-width: 680px) {
+  .axis-procurement-progress { padding: 10px; }
+  .axis-procurement-progress-step { flex-basis: 90px; }
+}

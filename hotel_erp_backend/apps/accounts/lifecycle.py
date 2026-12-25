@@ -7,7 +7,10 @@ from apps.audit_logs.services import record_audit
 
 def employment_allows_access(user):
     employee=getattr(user,"employee_profile",None)
-    return employee is None or (employee.is_active and (employee.branch_id is None or employee.branch.is_active))
+    return employee is None or (
+        employee.is_active and employee.department.is_active
+        and (employee.branch_id is None or employee.branch.is_active)
+    )
 
 def revoke_access(user,actor=None,action="account_access_changed"):
     from apps.accounts.workspace_access import revoke_linked_sessions

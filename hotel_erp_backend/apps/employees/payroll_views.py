@@ -213,15 +213,34 @@ class SalaryAdvanceViewSet(CreatedByModelMixin, ModelViewSet):
             advance.save(update_fields=("status", "approved_by", "approved_at", "updated_at"))
         return Response(self.get_serializer(advance).data)
 
+    def perform_destroy(self, instance):
+        self._require_hr()
+        with transaction.atomic():
+            advance = SalaryAdvance.objects.select_for_update().get(pk=instance.pk)
+            if advance.status != SalaryAdvance.STATUS_DRAFT or advance.repayments.exists():
+                raise ValidationError("Only a draft salary advance can be deleted.")
+            advance.delete()
+
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
         require_role(request.user, HR_ROLES | FINANCE_ROLES, "Human Resources or Finance approval is required.")
+        from apps.departments.models import Branch
+        target = self.get_object()
         with transaction.atomic():
-            advance = SalaryAdvance.objects.select_for_update().get(pk=self.get_object().pk)
+            # Same branch lock as payroll submission/posting, so cancellation
+            # cannot invalidate a submitted or approved repayment snapshot.
+            if target.employee.branch_id:
+                Branch.objects.select_for_update().get(pk=target.employee.branch_id)
+            advance = SalaryAdvance.objects.select_for_update().get(pk=target.pk)
             if advance.status not in (SalaryAdvance.STATUS_DRAFT, SalaryAdvance.STATUS_APPROVED):
                 raise ValidationError("Only a draft or approved unpaid advance can be cancelled.")
             if advance.balance != advance.principal_amount:
                 raise ValidationError("An advance with posted repayments cannot be cancelled.")
+            planned = PayrollEntry.objects.filter(employee_id=advance.employee_id,
+                period__status__in=(PayrollPeriod.STATUS_SUBMITTED, PayrollPeriod.STATUS_APPROVED))
+            if any(str(advance.pk) == plan.get("advance_id")
+                   for entry in planned for plan in entry.calculation_detail.get("advance_repayments", [])):
+                raise ValidationError("The advance is included in submitted or approved payroll; cancellation is blocked.")
             advance.status = SalaryAdvance.STATUS_CANCELLED
             advance.save(update_fields=("status", "updated_at"))
         return Response(self.get_serializer(advance).data)

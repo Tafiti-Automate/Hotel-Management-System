@@ -2,7 +2,7 @@ import csv
 import hashlib
 import io
 from decimal import Decimal, InvalidOperation
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.core.exceptions import ValidationError as DjangoValidationError
 from apps.departments.models import Branch
@@ -12,6 +12,7 @@ from django.http import HttpResponse
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
+from rest_framework import status
 from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
@@ -455,40 +456,128 @@ class WasteRecordViewSet(CreatedByModelMixin, ModelViewSet):
         queryset = super().get_queryset()
         user = self.request.user
         employee = employee_for(user)
+        if getattr(self, "action", None) in {"update", "partial_update", "destroy", "submit", "review"}:
+            # These methods run in transactions. Lock only the waste row, not
+            # nullable joins, to serialize edits/deletes with stock posting.
+            queryset = queryset.select_for_update(of=("self",))
         if user.is_superuser or has_role(user, "admin", "cost", "finance", "management"):
             return hotel_scope(queryset, user, "outlet__branch")
-        if has_role(user, "department") and employee:
+        if not employee or not employee.is_active or not employee.branch_id:
+            return queryset.none()
+        if has_role(user, "department"):
             return queryset.filter(department=employee.department, outlet__branch=employee.branch)
-        if has_role(user, "outlet") and employee:
+        if has_role(user, "outlet"):
             outlet_ids = OutletAssignment.objects.filter(
-                employee=employee, is_active=True
+                employee=employee, is_active=True, outlet__branch_id=employee.branch_id,
             ).values_list("outlet_id", flat=True)
             return queryset.filter(outlet_id__in=outlet_ids)
         return queryset.none()
 
+    def _reporter(self):
+        user = self.request.user
+        employee = employee_for(user)
+        if not (user.is_active and employee and employee.is_active and employee.branch_id
+                and has_role(user, "outlet")):
+            raise PermissionDenied("Only an active, assigned Outlet Supervisor can log waste.")
+        return employee
+
+    def _require_outlet(self, employee, outlet):
+        if (outlet.branch_id != employee.branch_id or not outlet.is_active or outlet.is_virtual_transit
+                or not OutletAssignment.objects.filter(employee=employee, outlet=outlet, is_active=True).exists()):
+            raise PermissionDenied("Choose an active outlet assigned to your account in your property.")
+
+    def _require_own_draft(self, waste):
+        employee = self._reporter()
+        if waste.reported_by_id != employee.pk:
+            raise PermissionDenied("You can only edit your own draft waste records.")
+        if waste.status != WasteRecord.STATUS_DRAFT or waste.inventory_changes_applied:
+            raise ValidationError("Submitted waste is immutable; use the review action.")
+        self._require_outlet(employee, waste.outlet)
+        return employee
+
     def perform_create(self, serializer):
-        employee = employee_for(self.request.user)
-        if not (employee and has_role(self.request.user, "outlet")):
-            raise PermissionDenied("Only an assigned Outlet Supervisor can log waste.")
-        outlet = serializer.validated_data["outlet"]
-        if not OutletAssignment.objects.filter(employee=employee, outlet=outlet, is_active=True).exists():
-            raise PermissionDenied("This outlet is not assigned to your account.")
+        employee = self._reporter()
+        self._require_outlet(employee, serializer.validated_data["outlet"])
         serializer.save(
             reported_by=employee,
             department=employee.department,
             created_by=self.request.user,
         )
 
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
     def perform_update(self, serializer):
-        if serializer.instance.reported_by_id != getattr(employee_for(self.request.user), "id", None):
-            raise PermissionDenied("You can only edit your own draft waste records.")
-        serializer.save()
+        employee = self._require_own_draft(serializer.instance)
+        self._require_outlet(employee, serializer.validated_data.get("outlet", serializer.instance.outlet))
+        serializer.save(department=employee.department)
+
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
+
+    def perform_destroy(self, instance):
+        self._require_own_draft(instance)
+        instance.delete()
+
+    @action(detail=False, methods=["post"])
+    @transaction.atomic
+    def record(self, request):
+        """Atomically create and submit once per client-generated operation UUID."""
+        employee = self._reporter()
+        if not request.user.has_perm("materials_control.add_wasterecord"):
+            raise PermissionDenied("Waste creation permission is required.")
+        try:
+            request_id = UUID(str(request.data.get("request_id", "")))
+            if request_id.version != 4:
+                raise ValueError()
+        except (ValueError, TypeError, AttributeError):
+            raise ValidationError({"request_id": "An operation UUID is required."})
+        # Serialize retries from this employee even before a record exists.
+        # The UUID is also the unique record ID, eliminating a schema change.
+        employee = type(employee).objects.select_for_update().get(pk=employee.pk)
+        if not employee.is_active or not employee.branch_id:
+            raise PermissionDenied("An active property assignment is required.")
+        if request.data.get("evidence"):
+            raise ValidationError({"evidence": "Upload evidence using the draft workflow."})
+        serializer = self.get_serializer(data=request.data)
+        existing = WasteRecord.objects.select_for_update().filter(pk=request_id).first()
+        if existing:
+            if (existing.reported_by_id != employee.pk or
+                    existing.created_by_id != request.user.pk or not existing.inventory_changes_applied):
+                raise ValidationError({"request_id": "This operation reference cannot be reused."})
+            self._require_outlet(employee, existing.outlet)
+            # Validate the submitted fields, but not mutable master-data rules
+            # (e.g. a usage group deactivated after the original posting).
+            values = serializer.to_internal_value(request.data)
+            for field, default in (("outlet", None), ("item", None), ("unit", None),
+                                   ("usage_group", None), ("quantity", None),
+                                   ("reason_code", None), ("note", "")):
+                if getattr(existing, field) != values.get(field, default):
+                    raise ValidationError({"request_id": "This operation reference belongs to different waste details."})
+            return Response(self.get_serializer(existing).data, status=status.HTTP_200_OK)
+        serializer.is_valid(raise_exception=True)
+        self._require_outlet(employee, serializer.validated_data["outlet"])
+        try:
+            with transaction.atomic():
+                waste = serializer.save(id=request_id, reported_by=employee,
+                                        department=employee.department, created_by=request.user)
+        except IntegrityError:
+            if WasteRecord.objects.filter(pk=request_id).exists():
+                raise ValidationError({"request_id": "This operation reference cannot be reused."})
+            raise
+        try:
+            waste.submit(request.user)
+        except DjangoValidationError as error:
+            raise_model_error(error)
+        return Response(self.get_serializer(waste).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["post"])
+    @transaction.atomic
     def submit(self, request, pk=None):
         waste = self.get_object()
-        if waste.reported_by_id != getattr(employee_for(request.user), "id", None):
-            raise PermissionDenied("Only the reporting Outlet Supervisor can submit this record.")
+        self._require_own_draft(waste)
         try:
             waste.submit(request.user)
         except DjangoValidationError as error:
@@ -496,19 +585,22 @@ class WasteRecordViewSet(CreatedByModelMixin, ModelViewSet):
         return Response(self.get_serializer(waste).data)
 
     @action(detail=True, methods=["post"])
+    @transaction.atomic
     def review(self, request, pk=None):
         if not has_role(request.user, "department", "cost"):
             raise PermissionDenied("Only the Department Head or Cost Controller can review waste.")
         reviewer = employee_for(request.user)
-        if not reviewer:
-            raise PermissionDenied("An employee profile is required to review waste.")
+        if not reviewer or not reviewer.is_active or not reviewer.branch_id:
+            raise PermissionDenied("An active employee profile is required to review waste.")
         waste = self.get_object()
+        if reviewer.branch_id != waste.outlet.branch_id or reviewer.pk == waste.reported_by_id:
+            raise PermissionDenied("Waste requires independent review in the reporting property.")
+        flagged = request.data.get("flagged", False)
+        note = request.data.get("note", "")
+        if not isinstance(flagged, bool) or not isinstance(note, str):
+            raise ValidationError("Provide a boolean flagged value and a text review note.")
         try:
-            waste.review(
-                reviewer,
-                flagged=bool(request.data.get("flagged")),
-                note=request.data.get("note", ""),
-            )
+            waste.review(reviewer, flagged=flagged, note=note)
         except DjangoValidationError as error:
             raise_model_error(error)
         return Response(self.get_serializer(waste).data)
