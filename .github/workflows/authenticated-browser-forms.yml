@@ -71,12 +71,12 @@ jobs:
       - name: Exercise real browser forms
         working-directory: frontend
         run: |
-          npm run start -- --hostname 127.0.0.1 --port 3000 > /tmp/axis-browser-frontend.log 2>&1 &
+          npm run start -- --hostname localhost --port 3000 > /tmp/axis-browser-frontend.log 2>&1 &
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:3000/login > /dev/null; then break; fi
+            if curl -fsS http://localhost:3000/login > /dev/null; then break; fi
             sleep 1
           done
-          curl -fsS http://127.0.0.1:3000/login > /dev/null
+          curl -fsS http://localhost:3000/login > /dev/null
           node scripts/authenticated-forms-smoke.mjs
       - name: Synthetic browser screenshots
         if: always()

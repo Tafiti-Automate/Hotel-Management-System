@@ -15,5 +15,5 @@ test('draft protection and unknown mutation outcome remain explicit',()=>{
  const api=readFileSync(new URL('../../lib/api.ts',import.meta.url),'utf8')
  assert.match(form,/seededTarget.current===f&&\(dirty.current\|\|saving.current\)/)
  assert.match(api,/operation outcome is unknown/)
- assert.match(api,/key=String\(sessionGeneration\)/)
+ assert.match(api,/key=JSON\.stringify\(\[sessionGeneration,getToken\(\),key\]\)/)
 })

@@ -7,7 +7,7 @@ import { mkdir } from 'node:fs/promises'
 if (process.env.AXIS_DISPOSABLE_BROWSER_CI !== '1' || !process.env.AXIS_BROWSER_CI_PASSWORD) {
   throw new Error('Run only against the disposable local browser CI fixture.')
 }
-const origin = 'http://127.0.0.1:3000'
+const origin = 'http://localhost:3000'
 const route = '/admin/usage-groups'
 const HOTEL = '22222222-2222-4222-8222-222222222222'
 const MARKET = '33333333-3333-4333-8333-333333333333'
@@ -54,7 +54,11 @@ try {
   await page.goto(origin + '/login')
   await page.getByLabel('Username or email', { exact: true }).fill('qa-hotel-controller')
   await page.getByLabel('Password', { exact: true }).fill(process.env.AXIS_BROWSER_CI_PASSWORD)
-  await page.getByRole('button', { name: 'LOGIN', exact: true }).click()
+  const [session] = await Promise.all([
+    page.waitForResponse(r => new URL(r.url()).pathname === '/api/session' && r.request().method() === 'POST'),
+    page.getByRole('button', { name: 'LOGIN', exact: true }).click(),
+  ])
+  assert.equal(session.status(), 200, await session.text())
   await chip().filter({ hasText: 'Hotel' }).waitFor()
   await openGroups()
   await create('Synthetic hotel waste', HOTEL)

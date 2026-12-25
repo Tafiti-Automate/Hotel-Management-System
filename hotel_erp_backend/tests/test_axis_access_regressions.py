@@ -174,7 +174,7 @@ def test_real_tokens_cannot_edit_checked_in_or_foreign_reservation(operational_c
         key = str(created.data["id"])
         detail = endpoint + key + "/"
         assert front.patch(detail, {
-            "branch": str(c["b"].pk), "room": str(c["room_b"].pk"),
+            "branch": str(c["b"].pk), "room": str(c["room_b"].pk),
         }, format="json").status_code == 403
         assert other_client.get(detail).status_code == 404
         assert other_client.patch(detail, {"notes": "foreign write"}, format="json").status_code == 404
