@@ -49,7 +49,7 @@ store = StoreLocation.objects.create(branch=buyer.branch, name="Synthetic Purcha
 unit = UnitOfMeasure.objects.create(name="Synthetic procurement unit", abbreviation="qa-unit")
 category = Category.objects.create(name="Synthetic procurement category")
 article = Item.objects.create(category=category, name="Synthetic procurement article",
-                              sku="QA-PR-ARTICLE", unit="qa-unit", base_unit=unit)
+                              sku="QA-PR-ARTICLE", unit="qa-unit", base_unit=unit, reorder_level=Decimal("2"))
 supplier = Supplier.objects.create(name="Synthetic procurement supplier",
                                    email="supplier@example.invalid", phone="000",
                                    address="Fictional address", tin_number="QA-SUPPLIER")
