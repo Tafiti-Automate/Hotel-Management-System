@@ -711,12 +711,12 @@ class SupplierItemPriceViewSet(CostControllerAuthorityMixin, CreatedByModelMixin
             "is_active": str(normalized.get("is_active") or "yes").strip().lower() not in {"no", "false", "0", "inactive"},
         }
         existing = SupplierItemPrice.objects.filter(supplier=supplier, item=item).first()
-        serializer = SupplierItemPriceSerializer(existing, data=payload, context={"request": request}) if existing else SupplierItemPriceSerializer(data=payload, context={"request": request})
+        serializer = SupplierItemPriceSerializer(
+            existing, data=payload,
+            context={"request": request, "quotation_history_source": "import"},
+        )
         serializer.is_valid(raise_exception=True)
         serializer.save(created_by=request.user if not existing else existing.created_by)
-        if existing and existing.price_history.exists():
-            existing.price_history.first().source = "import"
-            existing.price_history.first().save(update_fields=["source", "updated_at"])
         return "updated" if existing else "created"
 
 
