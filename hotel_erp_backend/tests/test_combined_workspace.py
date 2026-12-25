@@ -198,8 +198,8 @@ def test_usage_groups_follow_the_authenticated_workspace_and_reject_cross_branch
         client = token_client(hotel)
         first = client.post(endpoint, payload, format="json")
         assert first.status_code == 201, first.data
-        assert first.data["branch"] == str(hotel_branch.pk)
-        hotel_id = first.data["id"]
+        assert str(first.data["branch"]) == str(hotel_branch.pk)
+        hotel_id = str(first.data["id"])
 
         switched = client.post("/api/v1/auth/workspaces/", {"sector": "retail"}, format="json")
         assert switched.status_code == 200, switched.data
@@ -208,8 +208,8 @@ def test_usage_groups_follow_the_authenticated_workspace_and_reject_cross_branch
         # Exact payload used by the Usage groups screen: no branch supplied.
         second = client.post(endpoint, payload, format="json")
         assert second.status_code == 201, second.data
-        assert second.data["branch"] == str(market.pk)
-        retail_id = second.data["id"]
+        assert str(second.data["branch"]) == str(market.pk)
+        retail_id = str(second.data["id"])
         assert UsageGroup.objects.get(pk=retail_id).created_by_id == retail.user_id
 
         duplicate = client.post(endpoint, payload, format="json")
@@ -219,7 +219,7 @@ def test_usage_groups_follow_the_authenticated_workspace_and_reject_cross_branch
         forged = client.post(endpoint, dict(payload, name="Expired", branch=str(hotel_branch.pk),
                                            created_by=str(hotel.user_id)), format="json")
         assert forged.status_code == 201, forged.data
-        assert forged.data["branch"] == str(market.pk)
+        assert str(forged.data["branch"]) == str(market.pk)
         assert UsageGroup.objects.get(pk=forged.data["id"]).created_by_id == retail.user_id
         assert client.get(endpoint + hotel_id + "/").status_code == 404
         assert client.patch(endpoint + hotel_id + "/", {"is_active": False}, format="json").status_code == 404
@@ -233,7 +233,7 @@ def test_usage_groups_follow_the_authenticated_workspace_and_reject_cross_branch
         assert token_client(cashier).post(endpoint, payload, format="json").status_code == 403
         changed = client.patch(retail_url, {"is_active": False, "branch": str(hotel_branch.pk)}, format="json")
         assert changed.status_code == 200, changed.data
-        assert changed.data["branch"] == str(market.pk)
+        assert str(changed.data["branch"]) == str(market.pk)
         assert changed.data["is_active"] is False
         assert supervisor_client.get(endpoint).data["count"] == 1
         assert client.delete(retail_url).status_code == 400
