@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Icon } from '../components/Icon'
+import ProcurementProgress from '../components/ProcurementProgress'
 import { createBackendRecord, errorMessage, readBackendPayload, runBackendAction } from '../lib/api'
 import type { Row } from '../lib/data'
 import { useApp } from '../state/AppContext'
@@ -19,8 +20,10 @@ const newLine = (): LineDraft => ({ key: crypto.randomUUID(), item: '', quantity
 function statusPresentation(status: string) {
   const value = status.toLowerCase()
   if (value === 'approved') return { label: 'Ready for Procurement', color: 'var(--good)', background: 'var(--good-soft)' }
-  if (['partially_ordered', 'ordered', 'partially_received'].includes(value)) return { label: 'In Procurement', color: 'var(--accent)', background: 'var(--accent-soft)' }
-  if (value === 'fulfilled') return { label: 'Fulfilled', color: 'var(--good)', background: 'var(--good-soft)' }
+  if (value === 'partially_ordered') return { label: 'Partially ordered', color: 'var(--accent)', background: 'var(--accent-soft)' }
+  if (value === 'ordered') return { label: 'Waiting for delivery', color: 'var(--accent)', background: 'var(--accent-soft)' }
+  if (value === 'partially_received') return { label: 'Partial delivery', color: 'var(--warn)', background: 'var(--warn-soft)' }
+  if (value === 'fulfilled' || value === 'closed') return { label: 'Completed', color: 'var(--good)', background: 'var(--good-soft)' }
   if (value === 'cancelled') return { label: 'Cancelled', color: 'var(--text-muted)', background: 'var(--surface-3)' }
   if (value === 'rejected') return { label: 'Rejected', color: 'var(--bad)', background: 'var(--bad-soft)' }
   return { label: status.replace(/_/g, ' ') || 'Draft', color: 'var(--text-muted)', background: 'var(--surface-3)' }
@@ -219,6 +222,10 @@ export default function StorePurchaseRequests() {
                 <span style={{ padding: '4px 8px', borderRadius: 999, background: status.background, color: status.color, fontSize: 10.5, fontWeight: 750, whiteSpace: 'nowrap' }}>{status.label}</span>
               </div>
               <div style={{ marginTop: 8, color: 'var(--text-faint)', fontSize: 11.5, lineHeight: 1.45 }}>{id(request.item_summary) || id(request.reason)}</div>
+              <details style={{ marginTop: 9 }}>
+                <summary style={{ cursor: 'pointer', color: 'var(--accent)', fontSize: 12, fontWeight: 700, marginBottom: 8 }}>View request progress</summary>
+                <ProcurementProgress kind="requisition" record={request} />
+              </details>
               <div style={{ marginTop: 9, display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--text-faint)', fontSize: 11 }}>{id(request.created_at).slice(0, 10)}</span>
                 {Boolean(request.can_cancel) && <button type="button" onClick={() => void cancelRequest(request)} disabled={busy} style={linkButton}>Cancel request</button>}

@@ -641,7 +641,17 @@ class PurchaseRequisitionViewSet(CreatedByModelMixin, ModelViewSet):
             "requisitions": PurchaseRequisitionSerializer(requisitions, many=True, context={"request": request}).data,
         }
 
-        if stage in {"request", "quote"}:
+        # LPO preparation is a direct entry point, not a second tab dependent
+        # on a previously cached quotation workspace. Return the same scoped
+        # requisition lines for authorized Procurement operators only; other
+        # LPO reviewers and receiving roles do not gain requisition-line access.
+        lpo_preparation = stage == "lpo" and (
+            request.user.is_superuser or (
+                user_has_role(request.user, "Procurement Manager", "Procurement Officer")
+                and request.user.has_perm("procurement.view_requisitionitem")
+            )
+        )
+        if stage in {"request", "quote"} or lpo_preparation:
             lines = RequisitionItem.objects.filter(requisition_id__in=requisition_ids)
             payload["requisitionItems"] = RequisitionItemSerializer(lines, many=True, context={"request": request}).data
             if stage == "quote":
