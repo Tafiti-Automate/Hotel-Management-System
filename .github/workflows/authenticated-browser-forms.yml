@@ -1,0 +1,94 @@
+name: Authenticated browser form acceptance
+on:
+  push:
+    branches:
+      - 'back$front'
+      - 'audit/axis-system-regression-20261225'
+    paths:
+      - 'frontend/**'
+      - 'hotel_erp_backend/**'
+      - 'tools/browser_ci/**'
+      - '.github/workflows/authenticated-browser-forms.yml'
+  pull_request:
+    branches: ['back$front']
+    paths:
+      - 'frontend/**'
+      - 'hotel_erp_backend/**'
+      - 'tools/browser_ci/**'
+      - '.github/workflows/authenticated-browser-forms.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  real-form:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      AXIS_DISPOSABLE_BROWSER_CI: '1'
+      DJANGO_SETTINGS_MODULE: core.settings.browser_ci
+      PYTHONPATH: hotel_erp_backend
+      BACKEND_ORIGIN: http://127.0.0.1:8000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: hotel_erp_backend/requirements/dev.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Prepare dedicated local fixture
+        run: |
+          dir=$(mktemp -d /tmp/axis-browser-ci-XXXXXX)
+          password=$(python -c "import secrets; print(secrets.token_urlsafe(24))")
+          echo "::add-mask::$password"
+          echo "AXIS_BROWSER_CI_DB=$dir/axis.sqlite3" >> "$GITHUB_ENV"
+          echo "AXIS_BROWSER_CI_PASSWORD=$password" >> "$GITHUB_ENV"
+      - run: python -m pip install -r hotel_erp_backend/requirements/dev.txt
+      - name: Migrate and seed disposable local database
+        run: |
+          python hotel_erp_backend/manage.py migrate --noinput
+          python hotel_erp_backend/manage.py shell < tools/browser_ci/seed_usage_groups.py
+      - name: Start local authenticated API
+        run: |
+          python hotel_erp_backend/manage.py runserver 127.0.0.1:8000 --noreload > /tmp/axis-browser-backend.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/api/v1/ready/ > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          tail -n 100 /tmp/axis-browser-backend.log
+          exit 1
+      - name: Build real frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Exercise real browser forms
+        working-directory: frontend
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 3000 > /tmp/axis-browser-frontend.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/login > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3000/login > /dev/null
+          node scripts/authenticated-forms-smoke.mjs
+      - name: Synthetic browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: authenticated-form-screenshots
+          path: frontend/visual-artifacts/real-*.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Clean disposable database
+        if: always()
+        run: |
+          if [[ "${AXIS_BROWSER_CI_DB:-}" == /tmp/axis-browser-ci-*/axis.sqlite3 ]]; then
+            rm -rf -- "$(dirname "$AXIS_BROWSER_CI_DB")"
+          fi
