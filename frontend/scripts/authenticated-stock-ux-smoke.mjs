@@ -41,7 +41,7 @@ try{
  await keeper.getByRole('dialog',{name:'Stock balance details'}).waitFor()
  await keeper.screenshot({path:'visual-artifacts/real-stock-balance-detail.png',fullPage:true})
  await keeper.goto(origin+'/inventory/stock-on-hand')
- await keeper.getByRole('button',{name:'Batches & expiry',exact:true}).click()
+ await keeper.locator('#main-workspace').getByRole('button',{name:'Batches & expiry',exact:true}).click()
  await keeper.getByRole('heading',{name:'Inventory batches and expiry',exact:true}).waitFor()
  const expired=keeper.locator('.axis-batch-table tbody tr').filter({hasText:'QA-EXPIRED'})
  await expired.waitFor()
@@ -57,7 +57,7 @@ try{
  current=await login('qa-hotel-controller')
  const cc=current.page
  await stock(cc)
- await cc.getByRole('button',{name:'Batches & expiry',exact:true}).waitFor()
+ await cc.locator('#main-workspace').getByRole('button',{name:'Batches & expiry',exact:true}).waitFor()
  await cc.goto(origin+'/stocktake/control')
  await cc.getByRole('heading',{name:'Manage Inventory',exact:true}).waitFor()
  await cc.getByRole('cell',{name:'QA-STOCK-COUNT',exact:true}).click()
