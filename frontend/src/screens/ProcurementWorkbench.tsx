@@ -585,7 +585,7 @@ export default function ProcurementWorkbench() {
           <button onClick={() => void load()} style={{ ...secondary, marginLeft: 'auto' }}><Icon name="refresh" size={17} />Refresh</button>
         </div>
       </div>
-      {isProcurementRole ? <div className="procurement-queue-tabs" style={{ ...card, padding: 8, marginBottom: 16, display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 6 }}>
+      {isProcurementRole ? <div className="procurement-queue-tabs" role="group" aria-label="Procurement queues" style={{ ...card, padding: 8, marginBottom: 16, display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 6 }}>
         {([
           ['allocation', 'Review Purchase Requests', procurementQueues.allocation],
           ['prepare', 'Prepare LPO', procurementQueues.prepare],
@@ -594,7 +594,7 @@ export default function ProcurementWorkbench() {
           ['history', 'Tracking & History', procurementQueues.history + procurementQueues.finance + procurementQueues.management + (role==='procurement officer'?procurementQueues.purchasing:0)],
         ] as Array<['allocation' | LpoQueue, string, number]>).map(([key, label, count]) => {
           const active = key === 'allocation' ? stage === 'quote' : stage === 'lpo' && lpoQueue === key
-          return <button key={key} type="button" className={`procurement-queue-tab${active ? ' is-active' : ''}`} onClick={() => openProcurementQueue(key)} style={{ minWidth: 0, padding: '10px 9px', border: `1px solid ${active ? 'var(--accent)' : 'transparent'}`, borderRadius: 8, background: active ? 'var(--accent-soft)' : 'transparent', color: active ? 'var(--accent)' : 'var(--text-muted)', font: 'inherit', cursor: 'pointer', textAlign: 'left' }}>
+          return <button key={key} type="button" className={`procurement-queue-tab${active ? ' is-active' : ''}`} aria-pressed={active} onClick={() => openProcurementQueue(key)} style={{ minWidth: 0, padding: '10px 9px', border: `1px solid ${active ? 'var(--accent)' : 'transparent'}`, borderRadius: 8, background: active ? 'var(--accent-soft)' : 'transparent', color: active ? 'var(--accent)' : 'var(--text-muted)', font: 'inherit', cursor: 'pointer', textAlign: 'left' }}>
             <div style={{ fontSize: 10.5, fontWeight: 750, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</div>
             <div style={{ marginTop: 3, fontSize: 17, fontWeight: 850, color: active ? 'var(--accent)' : 'var(--text)' }}>{count}</div>
           </button>
