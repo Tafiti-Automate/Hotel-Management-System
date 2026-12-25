@@ -143,6 +143,7 @@ class KitchenOrderTicketLineSerializer(serializers.ModelSerializer):
 
 
 class KitchenOrderTicketSerializer(serializers.ModelSerializer):
+    outlet_name = serializers.CharField(source="outlet.name", read_only=True)
     lines = KitchenOrderTicketLineSerializer(many=True, read_only=True)
     check_reference = serializers.CharField(source="pos_check.reference", read_only=True)
     table_reference = serializers.SerializerMethodField()
@@ -151,7 +152,7 @@ class KitchenOrderTicketSerializer(serializers.ModelSerializer):
     class Meta:
         model = KitchenOrderTicket
         fields = (
-            "id", "ticket_number", "sequence", "branch", "outlet", "pos_check", "check_reference",
+            "id", "ticket_number", "sequence", "branch", "outlet", "outlet_name", "pos_check", "check_reference",
             "table_reference", "status", "sent_by", "sent_by_name", "status_changed_by",
             "seen_at", "processing_at", "ready_at", "created_at", "lines",
         )

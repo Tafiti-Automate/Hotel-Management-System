@@ -1,0 +1,36 @@
+/* Shared interaction polish; keep existing green/gold theme and transactional semantics. */
+.form-drawer .axis-form-label{display:flex;align-items:center;gap:4px;margin-bottom:7px;min-width:0}
+.form-drawer .axis-form-required-note{font-size:12px;line-height:1.4;color:var(--text-muted);margin:0}
+.axis-required-star,.axis-form-required-note span{color:var(--accent,#36514b);font-weight:850}
+.axis-field-error{font-size:12px!important;line-height:1.45!important;margin:5px 0 0!important;color:var(--danger,#a52d2d)!important;font-weight:650;overflow-wrap:anywhere}
+.axis-form-error-summary{display:flex;align-items:center;gap:8px;padding:11px 12px;border:1px solid var(--border);border-left:3px solid var(--danger,#a52d2d);border-radius:8px;background:var(--surface-2);font-size:12.5px;color:var(--text);line-height:1.45;margin:0}
+.form-drawer .axis-form-field [aria-invalid=true],.axis-search-select select[aria-invalid=true]{border-color:var(--danger,#a52d2d)!important}
+.form-drawer .axis-form-field :is(input,select,textarea):focus-visible,.axis-search-select :is(input,select,button):focus-visible,.axis-table-ux :is(input,select,button,[tabindex]):focus-visible,.axis-list-toolbar :is(input,select,button):focus-visible{outline:2px solid var(--accent,#36514b)!important;outline-offset:2px}
+.form-drawer .form-footer .axis-form-save-state{font-size:11.5px;color:var(--text-muted);align-self:center;margin-right:auto;line-height:1.35}
+.axis-table-ux .axis-table-search-tools{display:flex;gap:6px;align-items:center;min-width:0;flex-wrap:wrap}
+.axis-table-ux .axis-table-search-tools .mc-search-wrap{min-width:0;max-width:100%}
+.axis-table-ux .axis-table-search-tools input{min-width:0;max-width:100%}
+.axis-table-ux .mc-toolbar-end,.axis-table-ux .mc-table-footer{flex-wrap:wrap;gap:8px;min-width:0}
+.axis-table-ux .mc-dense-scroll{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
+.axis-table-ux .mc-dense-scroll:focus-visible{outline-offset:-2px}
+.axis-list-toolbar{flex-wrap:wrap!important;min-width:0}
+.axis-list-toolbar .list-search{min-width:0;max-width:100%}
+.axis-list-toolbar .list-search input{max-width:100%!important}
+.axis-register-match,.axis-selection-badge{font-size:12px;line-height:1.4;color:var(--text-muted)}
+.axis-selection-badge{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);padding:6px 9px;border-radius:7px;font:inherit;font-size:12px;font-weight:650}
+button.axis-selection-badge{cursor:pointer}
+@media(max-width:640px){
+ .form-drawer .form-page-header{padding:13px 16px!important;gap:8px;align-items:flex-start!important;flex-wrap:wrap}
+ .form-drawer .form-body{padding:16px!important;gap:14px!important}
+ .form-drawer .form-footer{padding:12px 16px!important;flex-wrap:wrap!important;gap:8px!important}
+ .form-drawer .form-footer .axis-form-save-state{flex:1 1 100%}
+ .form-drawer .axis-form-field :is(input,select,textarea){font-size:16px!important;min-height:44px}
+ .form-drawer .form-footer button,.axis-table-ux .mc-action,.axis-table-ux select,.axis-list-toolbar :is(button,select,input),.axis-search-select :is(select,button,input){min-height:44px!important}
+ .axis-search-select>div>div{flex-wrap:wrap!important}
+ .axis-search-select>div>div>input{flex:1 1 125px!important}
+ .axis-table-ux .axis-table-search-tools{width:100%}
+ .axis-table-ux .axis-table-search-tools .mc-search-wrap{flex:1 1 145px}
+ .axis-table-ux .mc-count{white-space:normal!important}
+ .axis-list-toolbar .list-search{flex:1 1 100%}
+ .axis-list-toolbar .list-search input{width:100%!important}
+}

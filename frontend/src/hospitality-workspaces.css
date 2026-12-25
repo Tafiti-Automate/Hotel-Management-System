@@ -251,3 +251,7 @@ html:not([data-theme="dark"]) .hs-selling-workspace .hs-menu-subtotal{background
  .application-root.screen-app .neo-workspace .hs-kitchen-workspace .hs-kot-card li{font-size:14px}
  .application-root.screen-app .neo-workspace .hs-kitchen-workspace .hs-kot-card p,.application-root.screen-app .neo-workspace .hs-kitchen-workspace .hs-kot-card small{font-size:12px}
 }
+
+.application-root.screen-app .neo-workspace .hs-pos-management-grid .hs-table{min-width:0!important;width:100%;table-layout:auto}
+.application-root.screen-app .neo-workspace .hs-pos-management-grid .hs-table :is(th,td){white-space:normal;overflow-wrap:anywhere}
+@media(max-width:620px){.application-root.screen-app .neo-workspace .hs-pos-management-grid .hs-table{min-width:360px!important}.application-root.screen-app .neo-workspace .hs-pos-management-grid .hs-table-wrap{overflow-x:auto}}

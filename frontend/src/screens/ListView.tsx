@@ -3,6 +3,7 @@ import { getSessionGeneration } from '../lib/api'
 import { readRegisterView, writeRegisterView, workspaceScope } from '../features/shared/registerContinuity'
 import { useApp } from '../state/AppContext'
 import { Icon } from '../components/Icon'
+import '../components/shared-form-table-ux.css'
 import { Avatar } from '../components/Avatar'
 import RecordDetailDrawer from '../components/RecordDetailDrawer'
 import { cfg, type ColumnDef, type EntityKey, type Row } from '../lib/data'
@@ -86,7 +87,7 @@ function RegisterView({viewKey}:{viewKey:string}) {
   if (route === 'approvals') {
     rows = rows.filter((row) => row.status === 'Pending' && Boolean(row.approvalActionable))
   }
-  const term = app.searchTerm.toLowerCase()
+  const term = app.searchTerm.trim().toLowerCase()
   if (term) rows = rows.filter((row) => config.cols.some((column) => String(row[column.key] ?? '').toLowerCase().includes(term)))
   if (statusFilter) rows = rows.filter((row) => String(row.status || '') === statusFilter)
   if (route === 'supplierItems' && supplierFilter) rows = rows.filter((row) => row.supplier === supplierFilter)
@@ -121,8 +122,12 @@ function RegisterView({viewKey}:{viewKey:string}) {
     rows.sort((left, right) => String(left.path || left.name).localeCompare(String(right.path || right.name), undefined, { numeric: true }))
   }
 
+  const hasFilters=Boolean(term||statusFilter||supplierFilter||articleFilter||categoryFilter||dateFrom||dateTo||app.itemCategoryFilter)
+  const invalidDateRange=Boolean(dateFrom&&dateTo&&dateFrom>dateTo)
+  const clearFilters=()=>{setStatusFilter('');setSupplierFilter('');setArticleFilter('');setCategoryFilter('');setDateFrom('');setDateTo('');app.setSearchTerm('');app.clearItemCategoryFilter()}
+  const selectedCount=rows.filter(row=>selected.has(row.id)).length
   const visibleColumns = config.cols.filter((column) => !hiddenColumns.has(column.key))
-  const columns = `36px ${visibleColumns.map((column) => column.w).join(' ')} 96px`
+  const columns = `36px ${visibleColumns.map((column) => column.w).join(' ')} 120px`
   const pageSize = 25
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize))
   const pageRows = rows.slice((page - 1) * pageSize, page * pageSize)
@@ -220,44 +225,47 @@ function RegisterView({viewKey}:{viewKey:string}) {
         </div>
         <div className="list-actions" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {route === 'supplierItems' && canAdd && <><input ref={importInput} type="file" accept=".csv,.xlsx" hidden onChange={(event) => void importFile(event.target.files?.[0])} /><button disabled={importing} onClick={() => importInput.current?.click()} style={secondaryAction}><Icon name="upload_file" size={17} />{importing ? 'Importing…' : 'Import Excel / CSV'}</button></>}
-          <button onClick={() => exportRows(rows)} style={secondaryAction}><Icon name="download" size={17} />Export CSV</button>
+          <button disabled={invalidDateRange} onClick={() => exportRows(rows)} style={secondaryAction}><Icon name="download" size={17} />Export CSV</button>
           {config.editable && canAdd && <button onClick={() => app.openCreate()} className="hover-accent" style={primaryAction}><Icon name="add" size={18} color="#fff" />{config.add}</button>}
         </div>
       </div>
 
       {route === 'categories' && <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12, padding: '10px 12px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface)', color: 'var(--text-muted)', fontSize: 12 }}><Icon name="account_tree" size={18} color="var(--accent)" /><span><strong style={{ color: 'var(--text)' }}>{app.data.categories.filter((category) => !category.parentId).length} major groups</strong> contain {app.data.categories.filter((category) => category.parentId).length} item groups. Add articles such as Water or Soda from Items and assign them to an item group.</span></div>}
 
-      <div className="table-command-bar" style={{ minHeight: 50, display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', background: 'var(--surface)', border: '1px solid var(--border)', borderBottom: 0, borderRadius: '8px 8px 0 0' }}>
+      <div className="table-command-bar axis-list-toolbar" style={{ minHeight: 50, display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', background: 'var(--surface)', border: '1px solid var(--border)', borderBottom: 0, borderRadius: '8px 8px 0 0' }}>
         <div className="list-search" style={{ position: 'relative' }}>
           <Icon name="search" size={18} color="var(--text-faint)" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }} />
-          <input value={app.searchTerm} onChange={(event) => app.setSearchTerm(event.target.value)} placeholder={`Search ${config.title.toLowerCase()}`} style={{ width: 280, height: 34, border: '1px solid var(--border)', borderRadius: 6, background: 'var(--surface)', padding: '0 11px 0 34px', color: 'var(--text)', fontSize: 12.5, outline: 'none' }} />
+          <input aria-label={'Search '+config.title} value={app.searchTerm} onChange={(event) => app.setSearchTerm(event.target.value)} placeholder={`Search ${config.title.toLowerCase()}`} style={{ width: 280, height: 34, border: '1px solid var(--border)', borderRadius: 6, background: 'var(--surface)', padding: '0 11px 0 34px', color: 'var(--text)', fontSize: 12.5, outline: 'none' }} />
         </div>
-        <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} style={{ height: 34, border: '1px solid var(--border)', borderRadius: 5, padding: '0 8px', background: 'var(--surface)', color: 'var(--text-muted)', fontSize: 12 }}><option value="">All statuses</option>{statuses.map((status) => <option key={status}>{status}</option>)}</select>
+        <select aria-label="Filter by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} style={{ height: 34, border: '1px solid var(--border)', borderRadius: 5, padding: '0 8px', background: 'var(--surface)', color: 'var(--text-muted)', fontSize: 12 }}><option value="">All statuses</option>{statuses.map((status) => <option key={status}>{status}</option>)}</select>
         {route === 'supplierItems' && <>
-          <select value={supplierFilter} onChange={(event) => setSupplierFilter(event.target.value)} style={filterSelect}><option value="">All suppliers</option>{catalogueValues('supplier').map((value) => <option key={value}>{value}</option>)}</select>
-          <select value={articleFilter} onChange={(event) => setArticleFilter(event.target.value)} style={filterSelect}><option value="">All articles</option>{catalogueValues('article').map((value) => <option key={value}>{value}</option>)}</select>
-          <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} style={filterSelect}><option value="">All categories</option>{catalogueValues('category').map((value) => <option key={value}>{value}</option>)}</select>
+          <select aria-label="Filter by supplier" value={supplierFilter} onChange={(event) => setSupplierFilter(event.target.value)} style={filterSelect}><option value="">All suppliers</option>{catalogueValues('supplier').map((value) => <option key={value}>{value}</option>)}</select>
+          <select aria-label="Filter by article" value={articleFilter} onChange={(event) => setArticleFilter(event.target.value)} style={filterSelect}><option value="">All articles</option>{catalogueValues('article').map((value) => <option key={value}>{value}</option>)}</select>
+          <select aria-label="Filter by category" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} style={filterSelect}><option value="">All categories</option>{catalogueValues('category').map((value) => <option key={value}>{value}</option>)}</select>
         </>}
         {route === 'items' && app.itemCategoryFilter && <span style={filterChip}><Icon name="category" size={15} />Category: {app.itemCategoryFilter.name}<button type="button" title="Clear category filter" aria-label="Clear category filter" onClick={app.clearItemCategoryFilter}><Icon name="close" size={14} /></button></span>}
         <label className="date-filter" title="From date"><span>From</span><input type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></label>
         <label className="date-filter" title="To date"><span>To</span><input type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></label>
-        {(statusFilter || supplierFilter || articleFilter || categoryFilter || dateFrom || dateTo || app.searchTerm || app.itemCategoryFilter) && <button onClick={() => { setStatusFilter(''); setSupplierFilter(''); setArticleFilter(''); setCategoryFilter(''); setDateFrom(''); setDateTo(''); app.setSearchTerm(''); app.clearItemCategoryFilter() }} className="hover-surface2" style={commandAction}><Icon name="filter_alt_off" size={17} />Clear</button>}
+        {hasFilters && <button type="button" onClick={clearFilters} className="hover-surface2" style={commandAction}><Icon name="filter_alt_off" size={17} />Clear</button>}
+        <span className="axis-register-match" role="status">{rows.length.toLocaleString()} of {unfilteredRows.length.toLocaleString()} records</span>
+        {selectedCount>0&&<button type="button" className="axis-selection-badge" onClick={()=>setSelected(new Set())}>{selectedCount} selected · clear</button>}
         <span style={{ flex: 1 }} />
-        <button title="Export selected records" disabled={!selected.size} onClick={() => exportRows(rows.filter((row) => selected.has(row.id)))} className="hover-surface2" style={{ ...iconCommand, opacity: selected.size ? 1 : .4 }}><Icon name="download_for_offline" size={19} /></button>
-        <div style={{ position: 'relative' }}><button title="Choose columns" onClick={() => setColumnsOpen((open) => !open)} className="hover-surface2" style={iconCommand}><Icon name="view_column" size={18} /></button>{columnsOpen && <div style={{ position: 'absolute', right: 0, top: 36, zIndex: 10, width: 210, padding: 8, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 7, boxShadow: 'var(--shadow)' }}>{config.cols.map((column) => <label key={column.key} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 7, fontSize: 12, color: 'var(--text-muted)' }}><input type="checkbox" checked={!hiddenColumns.has(column.key)} onChange={() => setHiddenColumns((current) => { const next = new Set(current); next.has(column.key) ? next.delete(column.key) : next.add(column.key); return next })} />{column.label}</label>)}</div>}</div>
-        <button title="Refresh" onClick={app.refreshData} className="hover-surface2" style={iconCommand}><Icon name="refresh" size={18} /></button>
+        <button aria-label="Export selected records" title="Export selected records" disabled={!selectedCount||invalidDateRange} onClick={() => exportRows(rows.filter((row) => selected.has(row.id)))} className="hover-surface2" style={{ ...iconCommand, opacity: selected.size ? 1 : .4 }}><Icon name="download_for_offline" size={19} /></button>
+        <div style={{ position: 'relative' }}><button aria-label="Choose columns" aria-expanded={columnsOpen} title="Choose columns" onClick={() => setColumnsOpen((open) => !open)} className="hover-surface2" style={iconCommand}><Icon name="view_column" size={18} /></button>{columnsOpen && <div style={{ position: 'absolute', right: 0, top: 36, zIndex: 10, width: 210, padding: 8, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 7, boxShadow: 'var(--shadow)' }}>{config.cols.map((column) => <label key={column.key} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 7, fontSize: 12, color: 'var(--text-muted)' }}><input type="checkbox" checked={!hiddenColumns.has(column.key)} onChange={() => setHiddenColumns((current) => { const next = new Set(current); next.has(column.key) ? next.delete(column.key) : next.add(column.key); return next })} />{column.label}</label>)}</div>}</div>
+        <button aria-label="Refresh records" title="Refresh" onClick={app.refreshData} className="hover-surface2" style={iconCommand}><Icon name="refresh" size={18} /></button>
       </div>
 
+      {invalidDateRange&&<p className="axis-form-error-summary" role="alert">Choose a From date on or before the To date. Clear the filters to start again.</p>}
       <div className="data-table" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '0 0 8px 8px', overflow: 'hidden' }}>
         <div className="data-head" style={{ display: 'grid', gridTemplateColumns: columns, padding: '0 8px', background: 'var(--surface-2)', borderBottom: '1px solid var(--border)', position: 'sticky', top: 0, zIndex: 2 }}>
-          <div style={{ display: 'grid', placeItems: 'center' }}><input type="checkbox" checked={pageRows.length > 0 && pageRows.every((row) => selected.has(row.id))} onChange={(event) => setSelected((current) => { const next = new Set(current); pageRows.forEach((row) => event.target.checked ? next.add(row.id) : next.delete(row.id)); return next })} /></div>
+          <div style={{ display: 'grid', placeItems: 'center' }}><input aria-label="Select all records on this page" type="checkbox" checked={pageRows.length > 0 && pageRows.every((row) => selected.has(row.id))} onChange={(event) => setSelected((current) => { const next = new Set(current); pageRows.forEach((row) => event.target.checked ? next.add(row.id) : next.delete(row.id)); return next })} /></div>
           {visibleColumns.map((column) => <button title={helpText(column.label)} onClick={() => toggleSort(column.key)} key={column.key} style={{ padding: '11px 12px', border: 0, background: 'transparent', color: 'var(--text-muted)', fontSize: 12, fontWeight: 650, letterSpacing: '.045em', textTransform: 'uppercase', display: 'flex', gap: 4, justifyContent: column.align === 'right' ? 'flex-end' : undefined, cursor: 'pointer' }}>{column.label}{helpText(column.label) && <Icon name="info" size={13} color="var(--text-faint)" />}{sortKey === column.key && <Icon name={sortDirection === 'asc' ? 'arrow_upward' : 'arrow_downward'} size={13} />}</button>)}
           <div />
         </div>
 
         {pageRows.map((row) => (
           <div key={row.id} onClick={() => openRow(row)} className="data-row hover-surface2" style={{ minHeight: 50, display: 'grid', gridTemplateColumns: columns, alignItems: 'center', padding: '0 8px', borderBottom: '1px solid var(--border)', cursor: 'pointer' }}>
-            <div style={{ display: 'grid', placeItems: 'center' }}><input type="checkbox" checked={selected.has(row.id)} onClick={(event) => event.stopPropagation()} onChange={(event) => setSelected((current) => { const next = new Set(current); event.target.checked ? next.add(row.id) : next.delete(row.id); return next })} /></div>
+            <div style={{ display: 'grid', placeItems: 'center' }}><input aria-label={'Select record '+String(row.name||row.reference||row.id)} type="checkbox" checked={selected.has(row.id)} onClick={(event) => event.stopPropagation()} onChange={(event) => setSelected((current) => { const next = new Set(current); event.target.checked ? next.add(row.id) : next.delete(row.id); return next })} /></div>
             {visibleColumns.map((column, index) => {
               const value = valueFor(column, row)
               if (route === 'employees' && column.key === 'name') {
@@ -276,7 +284,7 @@ function RegisterView({viewKey}:{viewKey:string}) {
               return <div key={column.key} className="data-cell" data-label={column.label} data-primary={index === 0 ? 'true' : undefined} style={cellStyle(column)}>{column.kind === 'status' ? <span style={chipStyleFor(value)}>{value}</span> : value}</div>
             })}
             <div className="data-actions" style={{ padding: '8px', display: 'flex', justifyContent: 'flex-end', gap: 2 }}>
-              <Icon name="chevron_right" size={18} color="var(--text-faint)" />
+              <button type="button" aria-label={'Open record '+String(row.name||row.reference||row.id)} title="Open record" onClick={event=>{event.stopPropagation();openRow(row)}} className="hover-surface2" style={iconAction}><Icon name="chevron_right" size={18} color="var(--text-faint)" /></button>
               {config.editable && <>
                 {canChange &&
                 <button onClick={(event) => { event.stopPropagation(); app.openEdit(row.id) }} title={route === 'locations' ? 'Edit store' : route === 'departments' ? 'Edit department' : 'Edit'} aria-label={route === 'locations' ? 'Edit store' : route === 'departments' ? 'Edit department' : 'Edit record'} className="hover-edit" style={iconAction}><Icon name="edit" size={17} /></button>
@@ -291,7 +299,7 @@ function RegisterView({viewKey}:{viewKey:string}) {
 
         {!rows.length && (
           <div className="enterprise-empty-state">
-            <span className="enterprise-empty-icon"><Icon name={app.apiStatus === 'offline' ? 'cloud_off' : term || statusFilter || supplierFilter || articleFilter || categoryFilter || dateFrom || dateTo ? 'search_off' : 'inbox'} size={24} /></span>
+            <span className="enterprise-empty-icon"><Icon name={app.apiStatus === 'offline' ? 'cloud_off' : hasFilters ? 'search_off' : 'inbox'} size={24} /></span>
             {app.apiStatus === 'loading' && <><strong>Loading records</strong><p>Reading the latest authorised records for this workspace…</p></>}
             {app.apiStatus === 'offline' && <>
               <strong>Records are temporarily unavailable</strong>
@@ -299,10 +307,10 @@ function RegisterView({viewKey}:{viewKey:string}) {
               <button onClick={app.refreshData} className="enterprise-empty-action"><Icon name="refresh" size={17} />Retry connection</button>
             </>}
             {app.apiStatus === 'live' && <>
-              <strong>{term || statusFilter || supplierFilter || articleFilter || categoryFilter || dateFrom || dateTo ? 'No matching records' : `No ${config.title.toLowerCase()} yet`}</strong>
+              <strong>{hasFilters ? 'No matching records' : `No ${config.title.toLowerCase()} yet`}</strong>
               <p>{term ? 'No records match the current search.' : emptyMessage}</p>
-              {term || statusFilter || supplierFilter || articleFilter || categoryFilter || dateFrom || dateTo
-                ? <button className="enterprise-empty-action" onClick={() => { setStatusFilter(''); setSupplierFilter(''); setArticleFilter(''); setCategoryFilter(''); setDateFrom(''); setDateTo(''); app.setSearchTerm('') }}><Icon name="filter_alt_off" size={17} />Clear filters</button>
+              {hasFilters
+                ? <button className="enterprise-empty-action" onClick={clearFilters}><Icon name="filter_alt_off" size={17} />Clear filters</button>
                 : config.editable && canAdd
                   ? <button className="enterprise-empty-action" onClick={() => app.openCreate()}><Icon name="add" size={17} />{config.add}</button>
                   : <button className="enterprise-empty-action" onClick={app.refreshData}><Icon name="refresh" size={17} />Refresh records</button>}

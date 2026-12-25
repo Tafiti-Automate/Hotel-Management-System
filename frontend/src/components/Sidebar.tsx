@@ -30,7 +30,7 @@ const roleNavigation: Record<string, NavGroup[]> = {
     { route: 'front-office-config', label: 'Front Office Configuration', icon: 'settings' },
   ] }],
   chef: [{ heading: 'Kitchen', items: [{ route:'kitchen-display', label:'Kitchen queue', icon:'restaurant' }] }],
-  'f&b manager': [{ heading: 'Food & beverage', items: [{ route:'pos-operations-management', label:'Restaurant & bar management', icon:'restaurant_menu' }] }],
+  'f&b manager': [{ heading: 'Food & beverage', items: [{ route:'pos-operations-management', label:'Restaurant & bar', icon:'restaurant_menu' }] }],
   housekeeper: [{ heading:'Housekeeping', items:[{route:'housekeeping-centre',label:'My cleaning assignments',icon:'cleaning_services'}] }],
   'housekeeping supervisor': [{ heading:'Housekeeping',items:[{route:'housekeeping-centre',label:'Housekeeping Management',icon:'cleaning_services'}] }],
   'engineering supervisor': [{ heading:'Engineering',items:[{route:'maintenance-centre',label:'Maintenance tasks',icon:'build'}] }],

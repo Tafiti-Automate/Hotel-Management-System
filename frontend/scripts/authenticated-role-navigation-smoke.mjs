@@ -33,6 +33,7 @@ try{
  await ticket.waitFor()
  assert.equal(await chef.getByText('QA-KOT-UNASSIGNED',{exact:true}).count(),0)
  await chef.getByText('Synthetic no onions',{exact:true}).waitFor()
+ await ticket.getByText('Synthetic QA Restaurant · Check QA-CHECK-ASSIGNED',{exact:true}).waitFor()
  for(const [label,action] of [['Mark seen','seen'],['Start preparation','start'],['Mark ready','ready']]){
   const [result]=await Promise.all([chef.waitForResponse(r=>new URL(r.url()).pathname.includes('/hospitality-kitchen-tickets/')&&new URL(r.url()).pathname.replace(/\/$/,'').endsWith('/'+action)&&r.request().method()==='POST'),ticket.getByRole('button',{name:label,exact:true}).click()])
   assert.equal(result.status(),200)
@@ -43,7 +44,7 @@ try{
  await chef.evaluate(()=>window.dispatchEvent(new Event('tafiti-sidebar-open')))
  const menu=chef.getByRole('navigation',{name:'Primary navigation'})
  await menu.getByRole('button',{name:'Kitchen queue',exact:true}).waitFor()
- assert.equal(await menu.getByRole('button',{name:'Restaurant & bar management',exact:true}).count(),0)
+ assert.equal(await menu.locator('[data-route="pos-operations-management"]').count(),0)
  await current.context.close();current=undefined
  current=await login('qa-hotel-fb')
  const fb=current.page
@@ -61,6 +62,7 @@ try{
  const cc=current.page
  await cc.locator('.neo-workspace[data-route="dashboard"]').waitFor()
  await cc.getByRole('region',{name:'Start your work'}).waitFor()
+ assert.ok(await cc.locator('.neo-metric-grid').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Mobile KPI cards are fully visible')
  await cc.evaluate(()=>window.dispatchEvent(new Event('tafiti-sidebar-open')))
  const nav=cc.getByRole('navigation',{name:'Primary navigation'})
  await nav.getByRole('button',{name:'Overview',exact:true}).waitFor()

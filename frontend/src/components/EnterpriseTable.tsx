@@ -7,6 +7,8 @@ import {
   type ColumnDef, type PaginationState, type RowSelectionState, type SortingState,
 } from '@tanstack/react-table'
 import { Icon } from './Icon'
+import './shared-form-table-ux.css'
+import { selectedRecords, pageRange } from '../features/shared/tableUX'
 
 export type EnterpriseColumn<T extends { id?: string }> = {
   id: string
@@ -45,6 +47,8 @@ export default function EnterpriseTable<T extends { id?: string }>({
   const activeStatus = !onSelectionChange && statusOptions.includes(statusFilter) ? statusFilter : ''
   const visibleRows = useMemo(() => activeStatus && statusColumn ? rows.filter(row => operationalStatus(statusColumn.value(row)).label === activeStatus) : rows, [rows, activeStatus, statusColumn])
   const [selection, setSelection] = useState<RowSelectionState>({})
+  const selectionRef=useRef<RowSelectionState>({})
+  const selectedCount=selectedRecords(rows,selection).length
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize })
   const [composing,setComposing]=useState(false)
   const [virtualEnabled,setVirtualEnabled]=useState(false)
@@ -67,7 +71,7 @@ export default function EnterpriseTable<T extends { id?: string }>({
       id: '_select', header: ({ table }) => <input aria-label="Select all visible rows" type="checkbox"
         checked={table.getIsAllPageRowsSelected()} onChange={table.getToggleAllPageRowsSelectedHandler()} />,
       cell: ({ row }) => <input aria-label={'Select row ' + row.id} type="checkbox"
-        checked={row.getIsSelected()} onChange={row.getToggleSelectedHandler()} />,
+        checked={row.getIsSelected()} disabled={!row.getCanSelect()} onChange={row.getToggleSelectedHandler()} />,
       enableSorting: false,
       enableGlobalFilter: false,
     } satisfies ColumnDef<T>] : []),
@@ -87,15 +91,14 @@ export default function EnterpriseTable<T extends { id?: string }>({
     data: visibleRows, columns: definitions,
     getRowId: (row, index) => String(row.id || index),
     state: { sorting, globalFilter: search, rowSelection: selection, pagination },
+    enableRowSelection:row=>Boolean(row.original.id),
     onSortingChange: setSorting,
     onGlobalFilterChange: setSearch,
     onPaginationChange: setPagination,
     onRowSelectionChange: (change) => {
-      setSelection((old) => {
-        const next = typeof change === 'function' ? change(old) : change
-        if (onSelectionChange) onSelectionChange(rows.filter((row, index) => next[String(row.id || index)]))
-        return next
-      })
+      const next = typeof change==='function'?change(selectionRef.current):change
+      selectionRef.current=next;setSelection(next)
+      if(onSelectionChange)onSelectionChange(selectedRecords(rows,next))
     },
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
@@ -129,20 +132,23 @@ export default function EnterpriseTable<T extends { id?: string }>({
     setVirtualEnabled(!virtual)
     setPagination({pageIndex:0,pageSize:virtual?pageSize:250})
   }
-  return <section className="mc-dense-panel" aria-label={label}>
+  const filteredCount=table.getFilteredRowModel().rows.length
+  const clearFilters=()=>{setSearch('');setSearchDraft('');setStatusFilter('');setPagination(current=>({...current,pageIndex:0}))}
+  const {first:firstRow,last:lastRow}=pageRange(filteredCount,pagination.pageIndex,pagination.pageSize)
+  return <section className="mc-dense-panel axis-table-ux" aria-label={label}>
     <div className="mc-dense-toolbar tw:flex tw:items-center tw:justify-between tw:gap-3 tw:flex-wrap">
-      <div style={{display:'flex',alignItems:'center',gap:6}}><div className="mc-search-wrap"><Icon name="search" size={15}/><input
+      <div className="axis-table-search-tools"><div className="mc-search-wrap"><Icon name="search" size={15}/><input
         aria-label={'Search ' + label} value={searchDraft} onChange={(event) => setSearchDraft(event.target.value)}
         onCompositionStart={()=>setComposing(true)} onCompositionEnd={()=>setComposing(false)}
         onKeyDown={event=>{if(event.key==='Enter'&&!event.nativeEvent.isComposing&&!composing){event.preventDefault();setSearch(searchDraft);setPagination(current=>({...current,pageIndex:0}))}}}
         placeholder={'Find ' + label.toLowerCase() + '…'} /></div>
         <button type="button" className="mc-action" onClick={()=>{setSearch(searchDraft);setPagination(current=>({...current,pageIndex:0}))}}>Search</button>
-        {(search || searchDraft) && <button type="button" className="mc-action" onClick={()=>{setSearch('');setSearchDraft('');setPagination(current=>({...current,pageIndex:0}))}}>Clear</button>}
+        {(search || searchDraft || activeStatus) && <button type="button" className="mc-action" onClick={clearFilters}>Clear filters</button>}
       </div>
-      <div className="mc-toolbar-end">{!onSelectionChange && statusOptions.length > 1 && <label style={{display:'inline-flex',alignItems:'center',gap:6}}>Status <select aria-label={'Filter ' + label + ' by status'} value={activeStatus} onChange={event=>{setStatusFilter(event.target.value);setPagination(current=>({...current,pageIndex:0}))}}><option value="">All statuses</option>{statusOptions.map(status=><option key={status} value={status}>{status}</option>)}</select></label>}{actions}{allowVirtual&&!onSelectionChange&&<button type="button" className="mc-action" aria-pressed={virtual} onClick={toggleVirtual}>{virtual?'Standard pages':'Compact scrolling'}</button>}<span className="mc-count" role="status" aria-live="polite">{automaticSearch&&searchDraft!==search&&!composing?'Filtering…':table.getFilteredRowModel().rows.length.toLocaleString()+' records'}</span>
+      <div className="mc-toolbar-end">{!onSelectionChange && statusOptions.length > 1 && <label style={{display:'inline-flex',alignItems:'center',gap:6}}>Status <select aria-label={'Filter ' + label + ' by status'} value={activeStatus} onChange={event=>{setStatusFilter(event.target.value);setPagination(current=>({...current,pageIndex:0}))}}><option value="">All statuses</option>{statusOptions.map(status=><option key={status} value={status}>{status}</option>)}</select></label>}{actions}{onSelectionChange&&selectedCount>0&&<span className="axis-selection-badge" role="status">{selectedCount} selected</span>}{onSelectionChange&&selectedCount>0&&<button type="button" className="mc-action" onClick={()=>{selectionRef.current={};setSelection({});onSelectionChange([])}}>Clear selection</button>}{allowVirtual&&!onSelectionChange&&<button type="button" className="mc-action" aria-pressed={virtual} onClick={toggleVirtual}>{virtual?'Standard pages':'Compact scrolling'}</button>}<span className="mc-count" role="status" aria-live="polite">{automaticSearch&&searchDraft!==search&&!composing?'Filtering…':filteredCount.toLocaleString()+' of '+rows.length.toLocaleString()+' records'}</span>
         {onOpen && <span className="mc-key-hint">↑ ↓ Navigate · Enter Open</span>}</div>
     </div>
-    <div ref={scrollRef} className={`mc-dense-scroll${virtual?' axis-virtual-scroll':''}`} onScroll={virtual?event=>setScrollTop(event.currentTarget.scrollTop):undefined} tabIndex={virtual?0:undefined} aria-label={virtual?label+' scrollable records':undefined}><table className="mc-dense-table" aria-rowcount={virtual?pageRows.length+1:undefined}>
+    <div ref={scrollRef} className={`mc-dense-scroll${virtual?' axis-virtual-scroll':''}`} onScroll={virtual?event=>setScrollTop(event.currentTarget.scrollTop):undefined} tabIndex={0} aria-label={label+' scrollable records'}><table className="mc-dense-table" aria-rowcount={virtual?pageRows.length+1:undefined}>
       <thead>{table.getHeaderGroups().map((group) => <tr key={group.id}>{group.headers.map((header) => <th
         key={header.id} scope="col" className={columns.find(col => col.id === header.column.id)?.numeric ? 'mc-num' : undefined}
         style={{width: columns.find(col => col.id === header.column.id)?.width,
@@ -186,14 +192,14 @@ export default function EnterpriseTable<T extends { id?: string }>({
         <strong>{search || activeStatus ? 'No matching records' : emptyTitle}</strong>
         <p>{search || activeStatus ? 'Try another search term or clear the current filters.' : emptyText}</p>
         {(search || activeStatus || onEmptyAction) && <button type="button" className="mc-action mc-action-primary" onClick={() => {
-          if (search || activeStatus) { setSearch(''); setSearchDraft(''); setStatusFilter(''); setPagination((current) => ({ ...current, pageIndex: 0 })) }
+          if (search || activeStatus) clearFilters()
           else onEmptyAction?.()
         }}>{search || activeStatus ? 'Clear filters' : emptyActionLabel || 'Refresh records'}</button>}
       </div></td></tr>}
       </tbody>
     </table></div>
     <footer className="mc-table-footer">
-      <span>Page {table.getState().pagination.pageIndex + 1} of {Math.max(1, table.getPageCount())}</span>
+      <span>{firstRow.toLocaleString()}–{lastRow.toLocaleString()} of {filteredCount.toLocaleString()} · Page {table.getState().pagination.pageIndex + 1} of {Math.max(1, table.getPageCount())}</span>
       <div className="mc-toolbar-end">
         <label>Rows <select aria-label="Rows per page" value={pagination.pageSize} onChange={event => table.setPageSize(Number(event.target.value))}>
           {(virtual?[100,250,500]:[10,25,50,100]).map(value => <option key={value} value={value}>{value}</option>)}</select></label>
