@@ -18,6 +18,10 @@ test('failed reads explain missing role permissions and safe recovery', () => {
 test('row-specific CSV, non-field errors and duplicate details remain understandable', () => {
   assert.match(explainValidation({errors:[{row:7,error:{branch:['This field may not be null.'],supplier:['Invalid pk "123" - object does not exist.']}}]}), /Row 7 · Branch: select a branch/)
   assert.match(explainValidation({errors:[{row:7,error:{supplier:['Invalid pk "123" - object does not exist.']}}]}), /Row 7 · Supplier: select an available record/)
+  assert.match(explainValidation({detail:'branch: This field cannot be null.'}), /confirm your branch assignment/)
+  assert.match(explainValidation('branch: This field cannot be null.'), /confirm your branch assignment/)
+  assert.equal(explainValidation({detail:'duplicate key value violates unique constraint name_of_private_constraint'}),'A matching record already exists. Check the existing record before trying again.')
+  assert.equal(explainValidation({detail:'FOREIGN KEY constraint failed: internal_table'},'Check the record.'),'Check the record.')
   assert.match(explainValidation({non_field_errors:['The fields branch, name must make a unique set.']}), /already exists \(Branch, Name\)/)
   assert.equal(explainValidation({__all__:['A locked GRN cannot be changed.']}), 'A locked GRN cannot be changed.')
   assert.match(explainApiFailure({detail:'The GRN is locked.',blockers:['An accounting period is closed.']},400,'fallback'), /The GRN is locked.\nAn accounting period is closed./)

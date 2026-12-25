@@ -22,7 +22,8 @@ export function explainReadFailure(path: string, status: number): string {
 }
 
 const INTERNAL_FIELDS = /^(?:traceback|stack|stack_trace|debug|exception|exception_type|sql|query|token|access_token|refresh_token|authorization|secret|credentials|request_id)$/i
-const INTERNAL_MESSAGE = /(?:Traceback \(most recent call last\)|(?:django\.db|psycopg|sqlite3)\.|\b(?:IntegrityError|OperationalError|ProgrammingError|SQLSTATE|KeyError|AttributeError|ValueError|TypeError)\b\s*:|<\s*(?:html|!doctype|script|pre)\b|(?:password|authorization|token|secret)\s*=\s*\S+|authorization\s*:\s*(?:bearer|token)\s+\S+|(?:postgres(?:ql)?|mysql):\/\/)/i
+const DUPLICATE_CONSTRAINT = /(?:duplicate key value violates unique constraint|unique constraint failed|SQLSTATE\s*23505)/i
+const INTERNAL_MESSAGE = /(?:Traceback \(most recent call last\)|(?:django\.db|psycopg|sqlite3)\.|\b(?:IntegrityError|OperationalError|ProgrammingError|SQLSTATE|KeyError|AttributeError|ValueError|TypeError)\b\s*:|<\s*(?:html|!doctype|script|pre)\b|(?:password|authorization|token|secret)\s*=\s*\S+|authorization\s*:\s*(?:bearer|token)\s+\S+|(?:postgres(?:ql)?|mysql):\/\/|\b(?:check|foreign key|not null) constraint failed\b|\bSQLSTATE\b|\bviolates (?:check|foreign key|not-null) constraint\b)/i
 const GENERIC_REQUIRED = /^(?:this field (?:is required|may not be null|may not be blank|cannot be null|cannot be blank)|this field is required and cannot be blank)\.?$/i
 const fieldLabels: Record<string, string> = {
   branch: 'Branch',
@@ -65,8 +66,19 @@ export function explainValidation(body: unknown, fallback = ''): string {
   const visit = (value: unknown, label = '', field = '', depth = 0) => {
     if (depth > 7) return
     if (typeof value === 'string') {
+      if (DUPLICATE_CONSTRAINT.test(value)) {
+        messages.push((label ? label + ': ' : '') + 'A matching record already exists. Check the existing record before trying again.')
+        return
+      }
       const message = safeText(value)
       if (!message) return
+      // Older endpoints or callers can return a field-prefixed string rather
+      // than the normal nested JSON form. Don't re-expose technical wording.
+      const prefixedRequired = !label && /^([a-zA-Z][a-zA-Z0-9_]*):\s*(.+)$/.exec(message)
+      if (prefixedRequired && GENERIC_REQUIRED.test(prefixedRequired[2])) {
+        visit(prefixedRequired[2], humanField(prefixedRequired[1]), prefixedRequired[1], depth + 1)
+        return
+      }
       const duplicateFields = /^The fields (.+) must make a unique set\.?$/i.exec(message)
       if (duplicateFields && /^[a-zA-Z0-9_, ]+$/.test(duplicateFields[1])) {
         messages.push('A record with these details already exists (' + duplicateFields[1].split(',').map(value => humanField(value.trim())).join(', ') + '). Open the existing record or change the duplicate values.')
