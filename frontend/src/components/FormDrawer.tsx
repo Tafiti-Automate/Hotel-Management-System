@@ -577,10 +577,11 @@ export default function FormDrawer() {
             const required=fieldRequired(target,fd.key)
             const invalid=Boolean(fieldErrors[fd.key])
             const fieldId='form-field-'+fd.key
+            const fieldLabel=(f.entity==='categories'&&f.preset==='itemGroup'&&fd.key==='parent'?'Major group':fd.label).replace(/\s*\*$/,'')
             const describedBy=[fd.hint?fieldId+'-hint':'',invalid?fieldId+'-error':''].filter(Boolean).join(' ')||undefined
             return (
               <div key={fd.key} className="axis-form-field">
-                <label htmlFor={fieldId} className="axis-form-label"><HelpLabel label={(f.entity === 'categories' && f.preset === 'itemGroup' && fd.key === 'parent' ? 'Major group' : fd.label).replace(/\s*\*$/,'')} style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)' }} />{required&&<span className="axis-required-star" aria-hidden="true"> *</span>}</label>
+                <label htmlFor={fieldId} className="axis-form-label"><HelpLabel label={fieldLabel} style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)' }} />{required&&<span className="axis-required-star" aria-hidden="true"> *</span>}</label>
                 {identityLocked ? (
                   <div style={{ minHeight: 42, display: 'flex', alignItems: 'center', gap: 9, border: '1px solid var(--border)', background: 'var(--surface-2)', borderRadius: 10, padding: '0 12px', color: 'var(--text)', fontSize: 13.5 }}>
                     <Icon name={fd.key === 'department' ? 'account_tree' : fd.key === 'request_type' ? 'request_quote' : fd.key === 'store' ? 'warehouse' : 'person'} size={18} color="var(--text-faint)" />
@@ -600,7 +601,7 @@ export default function FormDrawer() {
                         {quotationSearchField && <button type="button" onClick={() => showSearchOptions(fd.key)} aria-label={`Open ${fd.label} search`} style={{ height: 42, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '0 13px', border: '1px solid var(--border)', borderRadius: 10, background: 'var(--surface)', color: 'var(--accent)', cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 750 }}><Icon name="search" size={16} />Search</button>}
                       </>
                     ) : (
-                      <select id={fieldId} aria-required={required||undefined} aria-invalid={invalid||undefined} aria-describedby={describedBy} disabled={selectLocked||app.formSaving} value={values[fd.key] ?? ''} onChange={(e) => setVal(fd.key, e.target.value, false)} style={{ width: '100%', height: 42, border: '1px solid var(--border)', background: selectLocked ? 'var(--surface-3)' : 'var(--surface-2)', borderRadius: 10, padding: '0 12px', fontSize: 13.5, color: 'var(--text)' }}>
+                      <select id={fieldId} aria-label={fieldLabel} aria-required={required||undefined} aria-invalid={invalid||undefined} aria-describedby={describedBy} disabled={selectLocked||app.formSaving} value={values[fd.key] ?? ''} onChange={(e) => setVal(fd.key, e.target.value, false)} style={{ width: '100%', height: 42, border: '1px solid var(--border)', background: selectLocked ? 'var(--surface-3)' : 'var(--surface-2)', borderRadius: 10, padding: '0 12px', fontSize: 13.5, color: 'var(--text)' }}>
                         <option value="">{dependencyLocked ? 'Select a Major Group first' : 'Select an option'}</option>
                         {options.map(opt => <option key={opt} value={opt}>{['categories', 'itemGroups'].includes(fd.opts || '') ? categoryOptionLabel(opt, app.data.categories) : optionLabel(opt)}</option>)}
                       </select>
@@ -608,14 +609,14 @@ export default function FormDrawer() {
                     {selectLocked && <Icon name="lock" size={16} color="var(--text-faint)" style={{ position: 'absolute', right: 11, top: 13, pointerEvents: 'none' }} />}
                   </div>
                 ) : fd.type === 'textarea' ? (
-                  <textarea id={fieldId} aria-required={required||undefined} aria-invalid={invalid||undefined} aria-describedby={describedBy} disabled={app.formSaving}
+                  <textarea id={fieldId} aria-label={fieldLabel} aria-required={required||undefined} aria-invalid={invalid||undefined} aria-describedby={describedBy} disabled={app.formSaving}
                     value={values[fd.key] ?? ''}
                     onChange={(e) => setVal(fd.key, e.target.value, false)}
                     placeholder={fd.placeholder || fd.label}
                     style={{ width: '100%', minHeight: 92, border: '1px solid var(--border)', background: 'var(--surface-2)', borderRadius: 10, padding: '11px 12px', fontSize: 13.5, color: 'var(--text)', outline: 'none', resize: 'vertical' }}
                   />
                 ) : (
-                  <input id={fieldId} aria-required={required||undefined} aria-invalid={invalid||undefined} aria-describedby={describedBy} disabled={app.formSaving} step={numeric?'any':undefined}
+                  <input id={fieldId} aria-label={fieldLabel} aria-required={required||undefined} aria-invalid={invalid||undefined} aria-describedby={describedBy} disabled={app.formSaving} step={numeric?'any':undefined}
                     value={values[fd.key] ?? ''}
                     readOnly={systemGenerated}
                     aria-readonly={systemGenerated}

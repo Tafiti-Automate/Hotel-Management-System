@@ -36,7 +36,7 @@ try{
   p.on('request',req=>{if(req.method()==='POST'&&/\/units\/?$/.test(new URL(req.url()).pathname))posts++})
   await form.getByRole('button',{name:'Save',exact:true}).click()
   await form.getByText('Review the highlighted fields before continuing.',{exact:false}).waitFor()
-  const name=form.getByLabel('Unit name',{exact:true}),abbr=form.getByLabel('Abbreviation',{exact:true})
+  const name=form.getByRole('textbox',{name:'Unit name',exact:true}),abbr=form.getByRole('textbox',{name:'Abbreviation',exact:true})
   assert.equal(await name.getAttribute('aria-invalid'),'true')
   assert.equal(await abbr.getAttribute('aria-invalid'),'true')
   assert.equal(posts,0,'blank form never posts')
@@ -85,7 +85,7 @@ try{
  assert.equal(quotePosts,0)
  await supplier.fill('Synthetic procurement supplier')
  await quote.getByRole('button',{name:'Continue',exact:true}).click()
- const price=quote.getByLabel('Quoted unit price',{exact:true})
+ const price=quote.getByRole('spinbutton',{name:'Quoted unit price',exact:true})
  await price.waitFor()
  await quote.getByRole('button',{name:'Continue',exact:true}).click()
  assert.equal(await price.getAttribute('aria-invalid'),'true')
@@ -95,4 +95,4 @@ try{
  await quote.waitFor({state:'hidden'})
  assert.deepEqual(failures,[])
  console.log('Real browser shared form UX: required field labels, no blank POST, unsaved discard decline, actual Hotel and Supermarket unit save, register search/reset/open, invalid supplier and blank quotation price passed.')
-}finally{if(active)await active.context.close();await browser.close()}
+}catch(error){if(active)await active.page.screenshot({path:'visual-artifacts/real-form-ux-failure.png',fullPage:true}).catch(()=>{});throw error}finally{if(active)await active.context.close();await browser.close()}
