@@ -197,29 +197,40 @@ function UsageGroupControl() {
   const groups = records['usage-groups'] || []
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
+  const [saving, setSaving] = useState(false)
+  const saveLock = useRef(false)
+  const locked = busy || saving
   const create = async (event: FormEvent) => {
     event.preventDefault()
-    const saved = await act(() => createBackendRecord('usage-groups', {
-      name: name.trim(), description: description.trim(), is_active: true,
-    }), 'Usage group created')
-    if (saved) { setName(''); setDescription('') }
+    if (saveLock.current || busy || !name.trim()) return
+    saveLock.current = true
+    setSaving(true)
+    try {
+      const saved = await act(() => createBackendRecord('usage-groups', {
+        name: name.trim(), description: description.trim(), is_active: true,
+      }), 'Usage group created')
+      if (saved) { setName(''); setDescription('') }
+    } finally {
+      saveLock.current = false
+      setSaving(false)
+    }
   }
   return <>
     {error && <div className="mc-alert">{error}</div>}
     <div className="mc-grid">
-      <form className="mc-card mc-form" onSubmit={create}>
+      <form className="mc-card mc-form" onSubmit={create} aria-busy={locked}>
         <div className="mc-card-head"><div><h2>Create usage group</h2><p>Only Cost Control can maintain this master list.</p></div><Icon name="add_circle" size={20} /></div>
         <div className="mc-fields">
-          <label>Group name *<input required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Wastage, Expired, Spoilage" /></label>
-          <label>Description<textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="When should operational teams use this classification?" /></label>
+          <label>Group name *<input required maxLength={100} disabled={locked} value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Wastage, Expired, Spoilage" /></label>
+          <label>Description<textarea disabled={locked} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="When should operational teams use this classification?" /></label>
         </div>
-        <button className="mc-primary" disabled={busy || !name.trim()}><Icon name="save" size={16} /> Save usage group</button>
+        <button className="mc-primary" disabled={locked || !name.trim()}><Icon name="save" size={16} /> {saving ? "Saving usage group…" : "Save usage group"}</button>
       </form>
       <section className="mc-card">
         <div className="mc-card-head"><div><h2>Configured groups</h2><p>Inactive groups remain on historical stock records but cannot be selected for new postings.</p></div><span className="mc-count">{groups.length}</span></div>
         {!groups.length ? <Empty loading={loading}>No usage groups are configured for this property.</Empty> : <div className="mc-list">{groups.map((row) => <article className="mc-list-row" key={id(row.id)}>
           <div className="mc-row-main"><strong>{id(row.name)}</strong><small>{id(row.description) || 'No description'}</small></div>
-          <div className="mc-row-side"><Status value={row.is_active === false ? 'inactive' : 'active'} /><button type="button" className="mc-secondary" disabled={busy} onClick={() => void act(() => updateBackendRecord('usage-groups', id(row.id), { is_active: row.is_active === false }), row.is_active === false ? 'Usage group activated' : 'Usage group deactivated')}>{row.is_active === false ? 'Activate' : 'Deactivate'}</button></div>
+          <div className="mc-row-side"><Status value={row.is_active === false ? 'inactive' : 'active'} /><button type="button" className="mc-secondary" disabled={locked} onClick={() => void act(() => updateBackendRecord('usage-groups', id(row.id), { is_active: row.is_active === false }), row.is_active === false ? 'Usage group activated' : 'Usage group deactivated')}>{row.is_active === false ? 'Activate' : 'Deactivate'}</button></div>
         </article>)}</div>}
       </section>
     </div>

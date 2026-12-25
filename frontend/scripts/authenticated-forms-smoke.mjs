@@ -39,6 +39,8 @@ async function openGroups() {
   await page.getByRole('heading', { name: 'Configured groups', exact: true }).waitFor()
 }
 async function create(name, expectedBranch, expectedStatus = 201) {
+  progress('submitting ' + name + ' expecting HTTP ' + expectedStatus)
+  await page.locator('.mc-form[aria-busy="false"]').waitFor()
   await page.getByLabel('Group name *', { exact: true }).fill(name)
   await page.getByLabel('Description', { exact: true }).fill('Synthetic regression evidence')
   const [response] = await Promise.all([
@@ -51,6 +53,12 @@ async function create(name, expectedBranch, expectedStatus = 201) {
     assert.equal(result.name, name)
     assert.equal(result.branch, expectedBranch)
     await group(name).waitFor()
+    // List refresh completes before the create handler clears the inputs.
+    // This must be a user-visible locked form, not a chance to lose fresh edits.
+    await page.waitForFunction(() => {
+      const input = document.querySelector('.mc-form input[required]')
+      return input instanceof HTMLInputElement && !input.disabled && input.value === ''
+    })
     return result.id
   }
 }
@@ -96,6 +104,7 @@ try {
   if (deactivated.status() !== 200) assert.equal(deactivated.status(), 200, await deactivated.text())
   assert.equal((await deactivated.json()).is_active, false)
   await group('Synthetic market waste').getByRole('button', { name: 'Activate', exact: true }).waitFor()
+  await page.locator('.mc-form[aria-busy="false"]').waitFor()
   await page.screenshot({ path: 'visual-artifacts/real-market-usage-groups.png', fullPage: true })
 
   progress('switching back and verifying isolation')
