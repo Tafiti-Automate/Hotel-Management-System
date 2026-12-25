@@ -139,7 +139,8 @@ function Spend({report}:{report:WorkflowReport}){
     {report.spend.by_currency.length>0&&<div className="pi-currency-strip" aria-label="Commitments by currency">{report.spend.by_currency.map((row,i)=><div key={text(row.currency)+'-'+i}><small>{text(row.currency)}</small><strong>{currencyText(row.amount,row.currency)}</strong><span>{metricText(row.lines)} priced lines</span></div>)}</div>}
     <div className="pi-group-control" role="group" aria-label="Group purchasing commitments">{spendGroups.map(([key,label])=><button type="button" key={key} aria-pressed={group===key} onClick={()=>setGroup(key)}>{label}</button>)}</div>
     <DataTable key={group} name={'Purchasing commitments by '+group.slice(3)} rows={report.spend[group]} columns={columns} empty="No priced issued LPO commitments were returned for the selected period."/>
-    <p className="pi-explainer">Lines missing cost evidence: <strong>{metricText(report.spend.missing_line_costs)}</strong>. Missing costs are not estimated.</p>
+    <div className="pi-evidence-counts" aria-label="Purchasing commitment evidence coverage"><span>Missing cost evidence <strong>{metricText(report.spend.missing_line_costs)}</strong></span><span>Missing currency <strong>{metricText(report.spend.missing_currency_lines)}</strong></span><span>Unknown department <strong>{metricText(report.spend.unknown_department_lines)}</strong></span><span>Excluded unconfirmed lines <strong>{metricText(report.spend.excluded_unconfirmed_lines)}</strong></span></div>
+    <p className="pi-explainer">Missing costs and currencies are not estimated. Unconfirmed lines are excluded; unknown departments remain explicitly labelled in the report.</p>
     <Notes notes={report.notes} title="How workflow and commitments are measured"/>
   </>
 }

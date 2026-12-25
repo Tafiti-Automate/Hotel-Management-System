@@ -27,6 +27,7 @@ export type Bottleneck={reference?:string;stage?:string;owner?:string;waiting_si
 export type SpendRow={label?:string;currency?:string;amount?:Metric;lines?:Metric}
 export type WorkflowReport={start_date:string;end_date:string;as_of:string;bottlenecks:Bottleneck[];spend:{
   by_department:SpendRow[];by_supplier:SpendRow[];by_period:SpendRow[];by_currency:SpendRow[];missing_line_costs?:Metric
+  missing_currency_lines?:Metric;unknown_department_lines?:Metric;excluded_unconfirmed_lines?:Metric
 };notes:string[]}
 
 const notRecorded='Not recorded'
