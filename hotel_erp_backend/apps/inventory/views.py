@@ -1375,9 +1375,11 @@ class StoreRequisitionItemViewSet(CreatedByModelMixin, ModelViewSet):
 
     def _enforce_line_edit(self, requisition):
         employee = getattr(self.request.user, "employee_profile", None)
+        if not employee or not employee.is_active or not employee.branch_id:
+            raise PermissionDenied("An active employee property is required.")
         requester_edit = (
-            has_role(self.request.user, "Requester")
-            and employee
+            has_role(self.request.user, "Department Supervisor", "Outlet Supervisor", "Supervisor")
+            and (not requisition.store_id or requisition.store.branch_id == employee.branch_id)
             and requisition.requested_by_id == employee.id
             and requisition.status in (
                 StoreRequisitionStatus.DRAFT,
@@ -1391,6 +1393,8 @@ class StoreRequisitionItemViewSet(CreatedByModelMixin, ModelViewSet):
                 store=requisition.store,
                 employee=employee,
                 is_active=True,
+                store__is_active=True,
+                store__branch_id=employee.branch_id,
             ).exists()
         )
         if requester_edit or keeper_edit:
@@ -1402,7 +1406,10 @@ class StoreRequisitionItemViewSet(CreatedByModelMixin, ModelViewSet):
         super().perform_create(serializer)
 
     def perform_update(self, serializer):
-        self._enforce_line_edit(serializer.instance.requisition)
+        current = serializer.instance.requisition
+        if "requisition" in serializer.validated_data and serializer.validated_data["requisition"].pk != current.pk:
+            raise ValidationError("A store request line cannot be reassigned to another document.")
+        self._enforce_line_edit(current)
         super().perform_update(serializer)
 
     @action(detail=True, methods=["post"], url_path="reject-line")

@@ -905,6 +905,7 @@ class StoreRequisitionItemSerializer(serializers.ModelSerializer):
             "id",
             "base_quantity_requested",
             "hod_approved_quantity",
+            "quantity_issued",
             "rejection_stage",
             "rejection_reason",
             "rejected_at",
@@ -916,6 +917,8 @@ class StoreRequisitionItemSerializer(serializers.ModelSerializer):
         )
 
     def validate(self, attrs):
+        if self.instance and "requisition" in attrs and attrs["requisition"].pk != self.instance.requisition_id:
+            raise serializers.ValidationError({"requisition": "A store request line cannot be reassigned to another document."})
         requisition = attrs.get("requisition") or getattr(self.instance, "requisition", None)
         item = attrs.get("item") or getattr(self.instance, "item", None)
         validate_configured_item_unit(
@@ -960,6 +963,9 @@ class StoreRequisitionItemSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 "Store request lines can only be changed while draft or during submitted line approval."
             )
+        if requisition.status in (StoreRequisitionStatus.DRAFT, StoreRequisitionStatus.REJECTED):
+            if attrs.get("quantity_approved", Decimal("0.00")) != Decimal("0.00") or attrs.get("storekeeper_comment"):
+                raise serializers.ValidationError("Draft requester lines cannot set Stores approval quantities or comments.")
         duplicate = StoreRequisitionItem.objects.filter(
             requisition=requisition, item=item, unit=attrs.get("unit", getattr(self.instance, "unit", None))
         )
