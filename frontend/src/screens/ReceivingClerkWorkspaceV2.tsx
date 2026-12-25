@@ -6,11 +6,12 @@ import GrnReferenceDocument from '../components/GrnReferenceDocument'
 import { errorMessage, fetchHotels, readBackendPayload, readBackendRecords, runBackendAction, type HotelRecord } from '../lib/api'
 import type { Row } from '../lib/data'
 import { useApp } from '../state/AppContext'
+import { receivingOrderLabel, receivingReceiptLabel, receivingReceiptExplanation, requiresStoresPosting } from '../features/shared/receivingStatus'
 
 const id = (value: unknown) => String(value ?? '')
 const n = (value: unknown) => Number(value || 0)
 const q = (value: unknown) => n(value).toLocaleString('en-UG', { maximumFractionDigits: 4 })
-const receiptStatus = (value: unknown) => id(value) === 'posted' ? 'Posted to SOH' : 'Awaiting Stores'
+const receiptStatus = receivingReceiptLabel
 
 type LockedCountLine = {
   purchase_order_item: string
@@ -85,8 +86,14 @@ export default function ReceivingClerkWorkspaceV2() {
     setBusy(true)
     try {
       const result = await operation()
-      await load()
-      await app.refreshData()
+      try {
+        await load()
+        await app.refreshData()
+      } catch (cause) {
+        const message = 'The action was confirmed, but some records could not refresh. Refresh the list; do not repeat the action. ' + errorMessage(cause)
+        setError(message)
+        app.showWorkflowAlert('Refresh needed', message)
+      }
       app.showToast(successMessage)
       return result
     } catch (cause) {
@@ -120,10 +127,10 @@ export default function ReceivingClerkWorkspaceV2() {
   }, [ready, selectedOrderId])
 
   const query = search.trim().toLocaleLowerCase()
-  const filteredReady = ready.filter((row) => [row.lpo_number, row.po_number, row.supplier, row.expected_date, row.status, (app.data.suppliers as Row[]).find((supplier) => id(supplier.id) === id(row.supplier))?.name].some((value) => id(value).toLocaleLowerCase().includes(query)))
-  const filteredHistory = grns.filter((row) => [row.grn_number, row.lpo_number, row.supplier_name, row.supplier_invoice_no, row.status].some((value) => id(value).toLocaleLowerCase().includes(query)))
-  const awaitingStore = grns.filter((row) => id(row.status) !== 'posted').length
-  const postedCount = grns.length - awaitingStore
+  const filteredReady = ready.filter((row) => [row.lpo_number, row.po_number, row.supplier, row.expected_date, row.status, receivingOrderLabel(row.status), (app.data.suppliers as Row[]).find((supplier) => id(supplier.id) === id(row.supplier))?.name].some((value) => id(value).toLocaleLowerCase().includes(query)))
+  const filteredHistory = grns.filter((row) => [row.grn_number, row.lpo_number, row.supplier_name, row.supplier_invoice_no, row.status, receiptStatus(row.status)].some((value) => id(value).toLocaleLowerCase().includes(query)))
+  const awaitingStore = grns.filter((row) => requiresStoresPosting(row.status)).length
+  const postedCount = grns.filter((row) => id(row.status) === 'posted').length
 
   const order = ready.find((row) => id(row.id) === selectedOrderId)
   const previewGrn = grns.find((row) => id(row.id) === previewGrnId)
@@ -141,7 +148,7 @@ export default function ReceivingClerkWorkspaceV2() {
         <div>
           <div className="ds-eyebrow">Receiving Clerk</div>
           <h1>Supplier Receiving & GRN</h1>
-          <p>Stage 1: save and lock an independent physical count. Stage 2: review the ordered-versus-counted quantities before Stores verifies the GRN.</p>
+          <p>Stage 1: save and lock the physical count and inspection. Accepted quantities are posted to Stock on Hand automatically. Stage 2: review any delivery differences.</p>
         </div>
         <div className="ds-hero-actions">
           <button
@@ -161,10 +168,10 @@ export default function ReceivingClerkWorkspaceV2() {
 
       {!loading && <section className="ds-receiving-summary" aria-label="Receiving workload">
         <div className="ds-panel ds-receiving-metric"><span>Ready supplier orders</span><strong className="ds-number">{ready.length}</strong><small>Issued LPOs with outstanding quantities</small></div>
-        <div className="ds-panel ds-receiving-metric"><span>Awaiting Stores</span><strong className="ds-number">{awaitingStore}</strong><small>Receiving records not yet posted</small></div>
-        <div className="ds-panel ds-receiving-metric"><span>Posted GRNs</span><strong className="ds-number">{postedCount}</strong><small>Completed stock receipts</small></div>
+        <div className="ds-panel ds-receiving-metric"><span>Awaiting stock posting</span><strong className="ds-number">{awaitingStore}</strong><small>Unposted receipts needing Stores review</small></div>
+        <div className="ds-panel ds-receiving-metric"><span>Stock received</span><strong className="ds-number">{postedCount}</strong><small>GRNs already posted to Stock on Hand</small></div>
       </section>}
-      {error && <div className="ds-alert" role="alert"><strong>Receiving data could not be refreshed.</strong> {error} <button type="button" className="ds-btn ds-btn-secondary" onClick={() => void load()}>Retry</button></div>}
+      {error && <div className="ds-alert" role="alert"><strong>Receiving needs attention.</strong> {error} <button type="button" className="ds-btn ds-btn-secondary" onClick={() => void load()}>Refresh records</button></div>}
       <div className="ds-receiving-filter">
         <label htmlFor="receiving-register-search">Search {tab === 'ready' ? 'ready LPOs' : 'GRN history'}</label>
         <input id="receiving-register-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)}
@@ -225,7 +232,7 @@ function ReadyOrders({ orders, app, select }: { orders: Row[]; app: any; select:
       <div className="ds-table-scroll" tabIndex={0} role="region" aria-label="Receiving register table">
         <table className="ds-table">
           <thead><tr><th>LPO</th><th>Supplier</th><th>Expected</th><th>Status</th><th /></tr></thead>
-          <tbody>{orders.length === 0 ? <tr><td colSpan={5} className="ds-receiving-empty">No matching LPOs ready for receiving. Change your search or refresh to check for new supplier deliveries.</td></tr> : orders.map((order) => <tr key={id(order.id)}><td><strong>{id(order.lpo_number || order.po_number)}</strong></td><td>{id((app.data.suppliers as Row[]).find((supplier) => id(supplier.id) === id(order.supplier))?.name || order.supplier)}</td> <td>{id(order.expected_date) || '—'}</td><td>{id(order.status).replace(/_/g, ' ')}</td><td><button type="button" className="ds-btn ds-btn-secondary" onClick={() => select(id(order.id))}>Review & receive</button></td></tr>)}</tbody>
+          <tbody>{orders.length === 0 ? <tr><td colSpan={5} className="ds-receiving-empty">No matching LPOs ready for receiving. Change your search or refresh to check for new supplier deliveries.</td></tr> : orders.map((order) => <tr key={id(order.id)}><td><strong>{id(order.lpo_number || order.po_number)}</strong></td><td>{id((app.data.suppliers as Row[]).find((supplier) => id(supplier.id) === id(order.supplier))?.name || order.supplier)}</td> <td>{id(order.expected_date) || '—'}</td><td>{receivingOrderLabel(order.status)}</td><td><button type="button" className="ds-btn ds-btn-secondary" onClick={() => select(id(order.id))}>Review & receive</button></td></tr>)}</tbody>
         </table>
       </div>
     </section>
@@ -293,7 +300,7 @@ function Receive({ order, lines, previousGrns, app, busy, act, back, receiptReco
         <div className="ds-read"><span>Receiving mode</span><strong>Blind count · ordered quantities concealed</strong></div>
         <div className="ds-read"><span>Expected delivery</span><strong>{id(order.expected_date) || '—'}</strong></div>
         <div className="ds-read"><span>GRN date/time</span><strong>Automatic when saved</strong></div>
-        <div className="ds-read"><span>Status</span><strong>{id(order.status)}</strong></div>
+        <div className="ds-read"><span>Status</span><strong>{receivingOrderLabel(order.status)}</strong></div>
         <label>Supplier invoice (if supplied)<input value={invoice} maxLength={100} onChange={(event) => setInvoice(event.target.value)} placeholder="Supplier's actual invoice reference" /></label>
         <label>Delivery note (if supplied)<input value={delivery} maxLength={100} onChange={(event) => setDelivery(event.target.value)} placeholder="Unique delivery reference for this shipment" /></label>
       </div>
@@ -481,7 +488,7 @@ function GrnPreview({ receipt, lines, back }: { receipt: Row; lines: Row[]; back
           )}
         </>}
         <div className="ds-sticky-action">
-          <span>Stage 2 complete: Stores independently verifies this GRN before posting accepted stock to SOH.</span>
+          <span>{receivingReceiptExplanation(receipt.status)}</span>
         </div>
       </>}
       {!receipt.blind_count_locked_at && <div className="ds-table-scroll">

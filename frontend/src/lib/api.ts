@@ -1,6 +1,6 @@
 import { itemStatus, type EntityKey, type Line, type Row } from './data'
 import { isTransportFailure, supplierQuotationMatches } from '../features/shared/mutationRecovery'
-import { ApiHttpError, explainReadFailure } from '../features/shared/httpError'
+import { ApiHttpError, explainApiFailure, explainReadFailure, explainValidation } from '../features/shared/httpError'
 import { resolveBackendResourcePath } from '../features/shared/backendResources'
 import { AsyncReadFlight } from '../features/shared/refreshCoordinator'
 import { shouldRequestSnapshotResource, type SnapshotResourceStatus, type SnapshotIdentity } from '../features/shared/snapshotReadPlan'
@@ -277,8 +277,7 @@ export async function importSupplierCatalogue(file: File): Promise<{ created: nu
   })
   const result = await response.json().catch(() => ({})) as Record<string, any>
   if (!response.ok) {
-    const rows = Array.isArray(result.errors) ? result.errors.slice(0, 5).map((entry: any) => `Row ${entry.row}: ${JSON.stringify(entry.error)}`).join(' · ') : ''
-    throw new Error(rows || String(result.detail || 'The supplier catalogue could not be imported.'))
+    throw apiFailure(response, result, 'The supplier catalogue could not be imported. Check the file and try again.')
   }
   return result as { created: number; updated: number; total: number }
 }
@@ -291,10 +290,7 @@ export async function importItems(file: File): Promise<{ created: number; update
   })
   const result = await response.json().catch(() => ({})) as Record<string, any>
   if (!response.ok) {
-    const rows = Array.isArray(result.errors)
-      ? result.errors.slice(0, 5).map((entry: any) => `Row ${entry.row}: ${JSON.stringify(entry.error)}`).join(' · ')
-      : ''
-    throw new Error(rows || String(result.detail || 'The item file could not be imported.'))
+    throw apiFailure(response, result, 'The item file could not be imported. Check the file and try again.')
   }
   return result as { created: number; updated: number; total: number }
 }
@@ -303,7 +299,7 @@ export async function fetchSupplierPriceHistory(id: string): Promise<Record<stri
   const response = await fetchWithTimeout(`${apiRoot()}/supplier-item-prices/${id}/history/`, {
     headers: { Accept: 'application/json', ...authHeaders() },
   })
-  if (!response.ok) throw new Error(`Price history could not be loaded (${response.status}).`)
+  if (!response.ok) throw apiFailure(response, null, 'Price history could not be loaded.', false)
   return await response.json() as Record<string, any>[]
 }
 
@@ -316,7 +312,7 @@ export async function downloadControlledPurchaseOrder(id: string): Promise<{ cla
   })
   if (!response.ok) {
     const body = await response.json().catch(() => ({})) as Record<string, unknown>
-    throw new Error(String(body.detail || `The controlled LPO could not be generated (${response.status}).`))
+    throw apiFailure(response, body, 'The controlled LPO could not be generated. Check the order and try again.')
   }
   const blob = await response.blob()
   const disposition = response.headers.get('Content-Disposition') || ''
@@ -341,7 +337,7 @@ export async function fetchPurchaseOrderPreview(id: string): Promise<string> {
   })
   if (!response.ok) {
     const body = await response.json().catch(() => ({})) as Record<string, unknown>
-    throw new Error(String(body.detail || `The LPO preview could not be opened (${response.status}).`))
+    throw apiFailure(response, body, 'The LPO preview could not be opened.', false)
   }
   return URL.createObjectURL(await response.blob())
 }
@@ -353,7 +349,7 @@ async function registerServerSession(token: string, remember: boolean): Promise<
     body: JSON.stringify({ token, remember }),
   })
   if (!response.ok) {
-    throw new Error('The server could not establish a secure hotel session (' + response.status + ').')
+    throw new Error('The server could not establish a secure session. Sign in again when the connection is stable.')
   }
 }
 
@@ -366,7 +362,7 @@ export async function passwordRecovery(action: 'request' | 'confirm', body: Reco
     if (response.status === 429) throw new Error('Too many attempts. Please try again later.')
     if (response.status >= 500 || action === 'request' && response.status !== 400) throw new Error('Unable to process your request at the moment. Please try again later.')
     if (action === 'request') throw new Error('Enter a valid email address and try again.')
-    throw new Error(typeof result.detail === 'string' ? result.detail : 'Password recovery could not be completed. Please try again.')
+    throw new Error(explainValidation(result, 'Password recovery could not be completed. Please try again.'))
   }
 }
 
@@ -380,7 +376,7 @@ export async function completePasswordSetup(username:string,password:string,newP
     cache:'no-store',
   })
   const body=await response.json().catch(()=>({}))
-  if(!response.ok)throw new Error(typeof body.detail==='string'?body.detail:'Password setup could not be completed.')
+  if(!response.ok)throw new Error(response.status >= 500 ? 'Password setup could not be confirmed. Sign in again to check before retrying.' : explainValidation(body, 'Password setup could not be completed.'))
   if(body.token)throw new Error('Unexpected login response. Please contact the administrator.')
 }
 export async function login(username: string, password: string, remember = true): Promise<AuthUser> {
@@ -391,11 +387,11 @@ export async function login(username: string, password: string, remember = true)
   })
 
   if (!response.ok) {
-    let detail = `Login failed (${response.status})`
+    let detail = response.status >= 500 ? 'Sign-in is temporarily unavailable. Try again when the service recovers.' : response.status === 429 ? 'Too many attempts. Wait a moment before signing in again.' : 'Sign-in failed. Check your credentials and try again.'
     try {
       const body = await response.json()
       if (response.status===409 && body?.code==='password_setup_required') throw new PasswordSetupRequired()
-      if (body && typeof body.detail === 'string') detail = body.detail
+      if (response.status < 500 && response.status !== 429) detail = explainValidation(body, detail)
     } catch (error) {
       if(error instanceof PasswordSetupRequired)throw error
       /* non-JSON error body */
@@ -438,7 +434,7 @@ export async function switchManagerWorkspace(sector: ManagerWorkspace['sector'])
     })
     const body = await response.json().catch(() => ({}))
     if (!guard()) throw new Error('Session changed. Refresh before continuing.')
-    if (!response.ok) throw new ApiHttpError(apiErrorDetail(body, 'Workspace switch failed. Please refresh and retry.'), response.status)
+    if (!response.ok) throw apiFailure(response, body, 'Workspace switch failed. Please refresh and retry.')
     if (typeof body.token !== 'string' || !body.user?.id) throw new Error('Workspace switch could not be confirmed. Sign in again.')
     let remember = true
     try { remember = Boolean(localStorage.getItem(TOKEN_KEY)) } catch { /* storage unavailable */ }
@@ -459,7 +455,7 @@ export async function switchManagerWorkspace(sector: ManagerWorkspace['sector'])
 
 export function fetchCurrentUser(): Promise<AuthUser> {
   const token=getToken(),generation=sessionGeneration
-  if(!token)return Promise.reject(new ApiHttpError('401: Sign in again.',401))
+  if(!token)return Promise.reject(new ApiHttpError('Your session has expired. Sign in again to continue.',401))
   return identityReads.run(`${generation}:${token}`,()=>readCurrentIdentity(token,generation))
 }
 
@@ -471,10 +467,7 @@ async function readCurrentIdentity(token:string,generation:number): Promise<Auth
   if (!response.ok) {
     let body: unknown = null
     try { body = await response.json() } catch { /* non-JSON response */ }
-    throw new ApiHttpError(
-      apiErrorDetail(body, `Current session could not be verified (${response.status}).`),
-      response.status,
-    )
+    throw apiFailure(response, body, 'Your session could not be verified. Refresh before continuing.', false)
   }
   const user = await response.json() as AuthUser
   if(generation!==sessionGeneration||token!==getToken())throw new Error('Session changed during verification.')
@@ -526,8 +519,10 @@ function nextUrl(next: unknown): string | null {
 }
 
 export function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message
-  return String(error)
+  if (error instanceof TypeError && /failed to fetch|networkerror|network request failed/i.test(error.message)) {
+    return 'Connection interrupted. If you were saving, verify the original record before retrying.'
+  }
+  return explainValidation(error instanceof Error ? error.message : error, 'Something went wrong. Refresh the record or contact your administrator.')
 }
 
 async function readList(path: string): Promise<ApiRecord[]> {
@@ -547,7 +542,7 @@ async function readList(path: string): Promise<ApiRecord[]> {
       // error tracebacks, credentials or database details to the browser.
       const requestId = response.headers.get('X-Request-ID')
       const detail = explainReadFailure(path, response.status)
-      throw new ApiHttpError(requestId && response.status >= 500
+      throw new ApiHttpError(requestId && /^[a-zA-Z0-9_-]{1,120}$/.test(requestId) && response.status >= 500
         ? `${detail} Support reference: ${requestId}.`
         : detail, response.status)
     }
@@ -562,7 +557,7 @@ async function readList(path: string): Promise<ApiRecord[]> {
   }
 
   // Never silently report a partial inventory, supplier or finance dataset.
-  if (url) throw new Error(`GET ${path} exceeded the safe pagination limit (20 pages). Narrow the query or contact the administrator.`)
+  if (url) throw new Error('The results exceed the safe pagination limit (20 pages). Narrow the search or contact your administrator.')
   return rows
 }
 
@@ -571,12 +566,12 @@ export async function fetchNotifications(): Promise<NotificationRecord[]> {
 }
 
 async function postNotificationAction(path: string): Promise<Response> {
-  const response = await fetch(endpointUrl(path), {
+  const response = await fetchWithTimeout(endpointUrl(path), {
     method: 'POST',
     headers: { Accept: 'application/json', ...authHeaders() },
   })
   if (!response.ok) {
-    throw new Error(`POST ${path} failed with ${response.status}`)
+    throw apiFailure(response, await response.json().catch(() => null), 'The notification could not be updated.')
   }
   return response
 }
@@ -603,7 +598,7 @@ export interface ProvisioningOptions {
 }
 export async function fetchProvisioningOptions(id:string):Promise<ProvisioningOptions>{
   const response=await fetch(endpointUrl('users/'+encodeURIComponent(id)+'/provisioning-options'),{headers:{Accept:'application/json',...authHeaders()},cache:'no-store'})
-  if(!response.ok)throw new Error(apiErrorDetail(await response.json().catch(()=>null),'Unable to load outlet assignments.'))
+  if(!response.ok)throw apiFailure(response, await response.json().catch(()=>null), 'Unable to load outlet assignments.', false)
   return response.json() as Promise<ProvisioningOptions>
 }
 export async function fetchAccounts(): Promise<AccountRecord[]> {
@@ -623,7 +618,7 @@ async function saveAccessRecord<T>(path: string, id: string | null, values: Reco
   const target = id ? `${path}/${id}` : path
   const body = JSON.stringify(values)
   return singleFlightMutation(`${method}:${endpointUrl(target)}:${body}`, async () => {
-    const response = await fetch(endpointUrl(target), {
+    const response = await fetchWithTimeout(endpointUrl(target), {
       method,
       headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...authHeaders() },
       body,
@@ -631,7 +626,7 @@ async function saveAccessRecord<T>(path: string, id: string | null, values: Reco
     if (!response.ok) {
       let errorBody: unknown = null
       try { errorBody = await response.json() } catch { /* non-JSON response */ }
-      throw new Error(apiErrorDetail(errorBody, `${method} ${path} failed with ${response.status}`))
+      throw apiFailure(response, errorBody, 'The access record could not be saved. Review its fields and try again.')
     }
     return response.json() as Promise<T>
   })
@@ -645,27 +640,10 @@ export function saveRole(id: string | null, values: Record<string, unknown>): Pr
   return saveAccessRecord<RoleRecord>('roles', id, values)
 }
 
-function apiErrorDetail(body: unknown, fallback: string): string {
-  if (Array.isArray(body)) {
-    const messages = body.filter((item): item is string => typeof item === 'string')
-    return messages.join(' ') || fallback
-  }
-  if (!body || typeof body !== 'object') return fallback
-  const record = body as Record<string, unknown>
-  if (typeof record.detail === 'string') {
-    const blockers = Array.isArray(record.blockers)
-      ? record.blockers.filter((item): item is string => typeof item === 'string')
-      : []
-    return [record.detail, ...blockers].join('\n')
-  }
-
-  const messages = Object.entries(record).flatMap(([field, value]) => {
-    const items = Array.isArray(value) ? value : [value]
-    return items
-      .filter((item): item is string => typeof item === 'string')
-      .map((item) => `${field.replace(/_/g, ' ')}: ${item}`)
-  })
-  return messages.join(' ') || fallback
+function apiFailure(response: Response, body: unknown, fallback: string, mutation = true): ApiHttpError {
+  return new ApiHttpError(explainApiFailure(body, response.status, fallback, {
+    mutation, requestId: response.headers.get('X-Request-ID'),
+  }), response.status)
 }
 
 export async function fetchHotels(): Promise<HotelRecord[]> {
@@ -684,7 +662,7 @@ export async function saveHotel(id: string | null, values: HotelInput, logo?: Fi
   const logoKey = logo ? `${logo.name}:${logo.size}:${logo.lastModified}` : ''
   const mutationKey = `${method}:${endpointUrl(target)}:${JSON.stringify(values)}:${logoKey}`
   return singleFlightMutation(mutationKey, async () => {
-    const response = await fetch(endpointUrl(target), {
+    const response = await fetchWithTimeout(endpointUrl(target), {
       method,
       headers: { Accept: 'application/json', ...authHeaders() },
       body: form,
@@ -697,7 +675,7 @@ export async function saveHotel(id: string | null, values: HotelInput, logo?: Fi
       } catch {
         /* non-JSON error body */
       }
-      throw new Error(apiErrorDetail(body, `${method} hotels failed with ${response.status}`))
+      throw apiFailure(response, body, 'The property details could not be saved. Review the form and try again.')
     }
 
     return response.json() as Promise<HotelRecord>
@@ -1082,10 +1060,7 @@ async function sendJson(path: string, method: string, body?: Row): Promise<unkno
         /* non-JSON response */
       }
       requireCurrent()
-      throw new ApiHttpError(
-        apiErrorDetail(errorBody, `The operation could not be completed (${response.status}).`),
-        response.status,
-      )
+      throw apiFailure(response, errorBody, 'The operation could not be completed. Review the record and try again.', !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase()))
     }
 
     if (response.status === 204) return null
@@ -1113,7 +1088,7 @@ export async function searchGlobalCommands(query: string): Promise<GlobalCommand
   const response = await fetchWithTimeout(endpointUrl(
     'global-command-search?q=' + encodeURIComponent(query),
   ), { headers: { Accept: 'application/json', ...authHeaders() } })
-  if (!response.ok) throw new Error('Global search unavailable (' + response.status + ')')
+  if (!response.ok) throw apiFailure(response, null, 'Search is unavailable. Refresh and try again.', false)
   const body = await response.json() as { results?: GlobalCommandHit[] }
   return Array.isArray(body.results) ? body.results : []
 }
@@ -1125,7 +1100,7 @@ export async function fetchCommandDocument(hit: GlobalCommandHit): Promise<Row> 
   const response = await fetchWithTimeout(endpointUrl(path + '/' + encodeURIComponent(hit.id)), {
     headers: { Accept: 'application/json', ...authHeaders() },
   })
-  if (!response.ok) throw new Error('Document unavailable (' + response.status + ')')
+  if (!response.ok) throw apiFailure(response, null, 'The document is unavailable. Refresh and try again.', false)
   return response.json() as Promise<Row>
 }
 
@@ -1145,7 +1120,7 @@ export async function fetchDocumentAuditTimeline(
   const response = await fetchWithTimeout(url, {
     headers: { Accept: 'application/json', ...authHeaders() },
   })
-  if (!response.ok) throw new Error('Document audit unavailable (' + response.status + ')')
+  if (!response.ok) throw apiFailure(response, null, 'The audit history is unavailable. Refresh and try again.', false)
   const data = await response.json() as { events?: DocumentAuditEvent[] }
   return Array.isArray(data.events) ? data.events : []
 }
@@ -1165,7 +1140,7 @@ export async function fetchFiscalPeriodContext(branchId?: string): Promise<Fisca
   const response = await fetchWithTimeout(endpointUrl('period-context' + suffix), {
     headers: { Accept: 'application/json', ...authHeaders() },
   })
-  if (!response.ok) throw new Error('Fiscal period context unavailable (' + response.status + ')')
+  if (!response.ok) throw apiFailure(response, null, 'The operating period is unavailable. Refresh and try again.', false)
   return response.json() as Promise<FiscalPeriodContext>
 }
 
@@ -1181,7 +1156,12 @@ export async function readBackendPayload<T = Record<string, Row[]>>(path: string
     headers: { Accept: 'application/json', ...authHeaders() }, cache:'no-store',
   })
   requireCurrent()
-  if (!response.ok) throw new ApiHttpError(explainReadFailure(path, response.status), response.status)
+  if (!response.ok) {
+    const requestId = response.headers.get('X-Request-ID')
+    const detail = explainReadFailure(path, response.status)
+    throw new ApiHttpError(requestId && /^[a-zA-Z0-9_-]{1,120}$/.test(requestId) && response.status >= 500
+      ? detail + ' Support reference: ' + requestId + '.' : detail, response.status)
+  }
   const result=await response.json() as T
   requireCurrent()
   return result
@@ -1319,7 +1299,7 @@ export async function fetchOperationalReport(
   if (!response.ok) {
     let body: unknown = null
     try { body = await response.json() } catch { /* non-JSON response */ }
-    throw new Error(apiErrorDetail(body, `Report request failed (${response.status}).`))
+    throw apiFailure(response, body, 'The report could not be loaded. Check the filters and try again.', false)
   }
   return response.json() as Promise<Record<string, unknown>>
 }
@@ -1339,7 +1319,7 @@ export async function runBackendAction(path: string, id: string, action: string,
 export async function fetchWorkspaceCore() {
   const result=await safeRead('branches?page_size=100')
   if(result.error&&result.status!==403){
-    if(result.status===401)throw new ApiHttpError('401: Your session has expired.',401)
+    if(result.status===401)throw new ApiHttpError('Your session has expired. Sign in again to continue.',401)
     throw new Error('Property context unavailable. '+result.error)
   }
   const branches=result.rows.map(row=>({id:idOf(row),name:text(row.name),hotelId:text(row.hotel),code:text(row.branch_code),status:activeStatus(row.is_active)}))
@@ -1864,7 +1844,7 @@ export async function saveBackendRecord(entity: EntityKey, id: string | null, va
       if (!response.ok) {
         let body: unknown = null
         try { body = await response.json() } catch { /* non-JSON response */ }
-        throw new Error(apiErrorDetail(body, `${method} employees failed with ${response.status}`))
+        throw apiFailure(response, body, 'The employee record could not be saved. Review the form and try again.')
       }
       return await response.json() as Row
     })
@@ -1912,14 +1892,14 @@ export async function uploadBankStatement<T>(file: File, values: Record<string,s
   const form=new FormData();form.append('file',file)
   Object.entries(values).forEach(([k,v])=>form.append(k,v))
   const response=await fetch(endpointUrl('financial-reports/bank-statements'),{method:'POST',headers:{Accept:'application/json',...authHeaders()},body:form})
-  if(!response.ok){let body:unknown=null;try{body=await response.json()}catch{/* non-JSON */}throw new Error(apiErrorDetail(body,`Upload failed (${response.status}).`))}
+  if(!response.ok){let body:unknown=null;try{body=await response.json()}catch{/* non-JSON */}throw apiFailure(response, body, 'The file could not be uploaded. Check the file and try again.')}
   return response.json() as Promise<T>
 }
 
 export async function uploadChartWorkbook<T>(file: File): Promise<T> {
   const form=new FormData();form.append('file',file)
   const response=await fetch(endpointUrl('financial-reports/chart-centre/upload'),{method:'POST',headers:{Accept:'application/json',...authHeaders()},body:form})
-  if(!response.ok){let body:unknown=null;try{body=await response.json()}catch{/* non-JSON */}throw new Error(apiErrorDetail(body,`Upload failed (${response.status}).`))}
+  if(!response.ok){let body:unknown=null;try{body=await response.json()}catch{/* non-JSON */}throw apiFailure(response, body, 'The file could not be uploaded. Check the file and try again.')}
   return response.json() as Promise<T>
 }
 
@@ -1942,7 +1922,7 @@ export async function uploadProcurementAttachment(
   if (!response.ok) {
     let body: unknown = null
     try { body = await response.json() } catch { /* non-JSON response */ }
-    throw new Error(apiErrorDetail(body, `Upload failed (${response.status}).`))
+    throw apiFailure(response, body, 'The file could not be uploaded. Check the file and try again.')
   }
   return response.json() as Promise<Row>
 }
@@ -1956,11 +1936,11 @@ export async function downloadHotelProfitability(start: string,end: string): Pro
     let body:unknown=null
     try{body=await response.json()}catch{/* non-JSON */}
     const fallback = response.status === 404
-      ? 'Excel export endpoint is unavailable (404). The backend deployment or API proxy must be checked. You can use CSV or Print after loading the report.'
+      ? 'Excel export is unavailable. Ask your administrator to check the service. You can use CSV or Print after loading the report.'
       : response.status === 403 ? 'Excel export is not authorized for this account or property.'
       : response.status === 401 ? 'Your session has expired. Sign in again before exporting.'
-      : `Profitability export failed (${response.status}).`
-    throw new Error(response.status === 404 ? fallback : apiErrorDetail(body,fallback))
+      : 'The profitability report could not be exported.'
+    throw response.status === 404 ? new ApiHttpError(fallback, response.status) : apiFailure(response, body, fallback, false)
   }
   if(!response.headers.get('Content-Type')?.includes('spreadsheetml.sheet'))throw new Error('Unexpected Excel export response.')
   const url=URL.createObjectURL(await response.blob())
@@ -1978,7 +1958,7 @@ export async function downloadBackendFile(path: string, fallbackName: string): P
   if (!response.ok) {
     let body: unknown = null
     try { body = await response.json() } catch { /* non-JSON response */ }
-    throw new Error(apiErrorDetail(body, `Download failed (${response.status}).`))
+    throw apiFailure(response, body, 'The file could not be downloaded.', false)
   }
   const objectUrl = URL.createObjectURL(await response.blob())
   const disposition = response.headers.get('Content-Disposition') || ''
@@ -1999,7 +1979,7 @@ export async function downloadGLExport(id: string): Promise<void> {
   if (!response.ok) {
     let body: unknown = null
     try { body = await response.json() } catch { /* not JSON */ }
-    throw new Error(apiErrorDetail(body, `GL export download failed (${response.status}).`))
+    throw apiFailure(response, body, 'The ledger export could not be downloaded.', false)
   }
   const objectUrl = URL.createObjectURL(await response.blob())
   const disposition = response.headers.get('Content-Disposition') || ''
@@ -2020,7 +2000,7 @@ export async function downloadProcurementAttachment(id: string, originalName: st
   if (!response.ok) {
     let body: unknown = null
     try { body = await response.json() } catch { /* non-JSON response */ }
-    throw new Error(apiErrorDetail(body, `Download failed (${response.status}).`))
+    throw apiFailure(response, body, 'The file could not be downloaded.', false)
   }
 
   const blobUrl = URL.createObjectURL(await response.blob())
