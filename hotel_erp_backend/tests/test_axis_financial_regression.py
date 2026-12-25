@@ -236,3 +236,73 @@ def test_retail_mixed_vat_rounding_and_posted_gl_reconcile_exact_cents(operation
         assert D(closed["variance"]) == 0
         check_report(fm,day,revenue=D("17.60"),cogs=D("5.67"),opening_cash=D("20"),
             gross=D("19.59"),inventory=D("45.63"),liabilities=D("1.99"),equity=D("83.23"))
+
+
+@pytest.mark.django_db
+def test_partial_bank_receipts_reserve_remaining_ar_and_reconcile_final_cents(operational_context):
+    from apps.hospitality.models import CashierSession, CustomerCreditReceipt, POSAccountCharge, POSCheck
+    c = operational_context
+    branch = c["a"]
+    _, finance = c["staff"]("Financial Manager","audit-credit-finance",branch)
+    _, manager = c["staff"]("General Manager","audit-credit-manager",branch)
+    fm, gm = token_client(finance), token_client(manager)
+    day = timezone.localdate()
+    opening_date, charge_date = day-timedelta(days=2), day-timedelta(days=1)
+    FiscalPeriod.objects.create(branch=branch,name="Synthetic credit receipts",
+        start_date=opening_date,end_date=day+timedelta(days=1))
+    for code,kind in (("bank","asset"),("capital","equity"),("ar","asset"),
+                      ("revenue","revenue"),("tax","liability")):
+        post(fm,FIN+"accounts/",{"code":code,"name":code,"kind":kind,
+            "report_group":code,"is_cash":code=="bank"},201)
+    opening = post(fm,FIN+"journals/",{"source_key":"synthetic-credit-opening",
+        "business_date":str(opening_date),"is_opening":True,"evidence":"Verified synthetic opening cash",
+        "lines":[{"account":"bank","debit":"50.00"},{"account":"capital","credit":"50.00"}]},201)
+    opening_uri = FIN+"journals/"+str(opening["id"])+"/"
+    post(gm,opening_uri+"approve/");post(fm,opening_uri+"post/")
+    original = post(fm,FIN+"journals/",{"source_key":"synthetic-credit-original",
+        "business_date":str(charge_date),"evidence":"Synthetic approved guest charge",
+        "lines":[{"account":"ar","debit":"118.01"},{"account":"revenue","credit":"100.01"},
+                 {"account":"tax","credit":"18.00"}]},201)
+    original_uri = FIN+"journals/"+str(original["id"])+"/"
+    post(gm,original_uri+"approve/");post(fm,original_uri+"post/")
+    # A fixture supplies the existing independently verified source charge;
+    # every receipt, reservation of receivable and journal transition below
+    # is exercised through the authenticated finance API.
+    check = POSCheck.objects.create(branch=branch,outlet=c["outlet_a"],reference="AUDIT-CREDIT-CHECK",
+                                    opened_by=finance,status="settled")
+    session = CashierSession.objects.create(branch=branch,outlet=c["outlet_a"],cashier=finance,
+                                            opened_at=timezone.now(),status="closed")
+    charge = POSAccountCharge.objects.create(pos_check=check,session=session,journal_id=original["id"],
+        method="credit_sale",customer=c["guest"],reference="AUDIT-CREDIT",fingerprint="a"*64,
+        business_date=charge_date,gross=D("118.01"),net=D("100.01"),tax=D("18.00"),cogs=D("0"))
+    url=FIN+"customer-credit-receipts/"
+    report_url=FIN+"customer-receivables/"
+    payload = {"charge":str(charge.pk),"amount":"69.99","bank_account":"bank",
+        "reference":"BANK-AUDIT-001","evidence":"Verified synthetic bank statement entry","verified":True}
+    first=post(fm,url,payload,201)
+    post(fm,url,dict(payload,reference="bank-audit-001"),400)
+    post(fm,url,dict(payload,reference="BANK-AUDIT-002",amount="48.03"),400)
+    assert D(get(fm,url)["credit_targets"][0]["available"]) == D("48.02")
+    assert D(get(fm,report_url,{"as_of":str(day)})["customer_receivables"][0]["balance"]) == D("118.01")
+    second=post(fm,url,dict(payload,reference="BANK-AUDIT-002",amount="48.02"),201)
+    assert not get(fm,url)["credit_targets"]
+    post(fm,url,dict(payload,reference="BANK-AUDIT-003",amount="0.01"),400)
+    for receipt, expected in ((first,D("48.02")),(second,D("0.00"))):
+        receipt_uri=FIN+"journals/"+str(receipt["journal"])+"/"
+        post(fm,receipt_uri+"post/",expected=400)
+        post(gm,receipt_uri+"approve/");post(fm,receipt_uri+"post/")
+        post(fm,receipt_uri+"post/",expected=400)
+        result=get(fm,report_url,{"as_of":str(day)})
+        assert sum(D(row["balance"]) for row in result["customer_receivables"]) == expected
+        assert all(D(row["difference"])==0 for row in result["ar_summary"])
+    assert CustomerCreditReceipt.objects.filter(charge=charge).count()==2
+    assert sum(r.amount for r in CustomerCreditReceipt.objects.filter(charge=charge)) == D("118.01")
+    report=get(fm,FIN+"statements/",{"start":str(charge_date),"end":str(day)})
+    balance=amounts(report,"balance_sheet");profit=amounts(report,"profit_and_loss")
+    cash=amounts(report,"cash_flow");indirect=amounts(report,"cash_flow_indirect")
+    assert balance["Total assets"]==D("168.01") and balance["Total equity"]==D("150.01")
+    assert balance["Total liabilities"]==D("18.00") and balance["Unreconciled difference"]==0
+    assert profit["Net profit / loss"]==D("100.01")
+    assert cash["Opening Cash"]==D("50.00") and cash["Closing Cash"]==D("168.01")
+    assert cash["Operating"]==D("118.01") and cash["Difference"]==0
+    assert indirect["Difference from direct operating cash"]==0
