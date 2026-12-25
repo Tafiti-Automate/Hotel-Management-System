@@ -741,6 +741,10 @@ class InventoryBatchSerializer(serializers.ModelSerializer):
     item_sku = serializers.CharField(source="item.sku", read_only=True)
     store_name = serializers.CharField(source="store.name", read_only=True)
     is_depleted = serializers.BooleanField(read_only=True)
+    base_unit_name = serializers.SerializerMethodField()
+
+    def get_base_unit_name(self, batch):
+        return (batch.item.base_unit.abbreviation or batch.item.base_unit.name) if batch.item.base_unit_id else batch.item.unit
 
     class Meta:
         model = InventoryBatch
