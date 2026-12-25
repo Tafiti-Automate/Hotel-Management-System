@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { supplierReturnMovement, recordedAmount } from '../shared/stockMovementPresentation'
 import ConfirmTransaction from '../../components/ConfirmTransaction'
 import { createBackendRecord, errorMessage, runBackendAction } from '../../lib/api'
 import { useApp } from '../../state/AppContext'
@@ -141,7 +142,8 @@ export function SupplierReturnReviewQueue() {
   const selected = rows.find(r => str(r.id) === selectedId)
   const pending = rows.filter(r => str(r.status) === 'pending').length
   const approved = rows.filter(r => str(r.status) === 'approved').length
-  const dispatched = rows.filter(r => str(r.status) === 'dispatched').length
+  const dispatched = rows.filter(r => supplierReturnMovement(r).key === 'dispatched').length
+  const acknowledged = rows.filter(r => supplierReturnMovement(r).key === 'acknowledged').length
   const act = async (action: string, label: string, extra: Record<string, unknown> = {}) => {
     if (!selected) return
     const ok = await run(() => runBackendAction('supplier-return-requests', str(selected.id), action,
@@ -156,23 +158,24 @@ export function SupplierReturnReviewQueue() {
       <OperationalSummary label="Supplier return control queue" metrics={[
         { label: 'Awaiting review', value: pending, description: 'Reported by Receiving / Stores', tone: pending ? 'attention' : 'neutral' },
         { label: 'Approved for dispatch', value: approved, description: 'Awaiting physical supplier return', tone: approved ? 'attention' : 'neutral' },
-        { label: 'Dispatched', value: dispatched, description: 'Supplier acknowledgement may be outstanding' },
+        { label: 'Awaiting acknowledgement', value: dispatched, description: 'Goods dispatched to supplier' },
+        { label: 'Acknowledged', value: acknowledged, description: 'Supplier receipt recorded; not proof of payment' },
       ]} nextAction="Select a report, verify the linked GRN and physical evidence, then approve or reject. Only approved reports can be dispatched." />
       <label className={inputClass}><span>Return report</span>
-        <select value={selectedId} onChange={event => { setSelectedId(event.target.value); setNote('') }}>
+        <select value={selectedId} onChange={event => { setSelectedId(event.target.value); setNote(''); setRepresentative(''); setCredit('') }}>
           <option value="">Select reported goods</option>
           {rows.map(r => <option key={str(r.id)} value={str(r.id)}>
-            {str(r.status).toUpperCase()} · {str(r.grn_number)} · {str(r.article_name)} · {str(r.store_name)}
+            {supplierReturnMovement(r).label} · {str(r.grn_number)} · {str(r.article_name)} · {str(r.store_name)}
           </option>)}
         </select>
       </label>
       {selected && <div className="mc-alert mc-muted">
-        <div><strong>{str(selected.article_name)} · {str(selected.quantity)} base units</strong></div>
+        <div><strong>{str(selected.article_name)} · {recordedAmount(selected.quantity)} base units</strong></div>
         <div>Supplier: {str(selected.supplier_name)} · Store: {str(selected.store_name)}</div>
         <div>GRN: {str(selected.grn_number)} · Reported by: {str(selected.reporter_name)}</div>
-        <div>Source: {str(selected.source) === 'receiving_rejection' ? 'Rejected at receiving (not in Stock on Hand)' : 'Accepted stock (quarantined)'}</div>
+        <div>{supplierReturnMovement(selected).detail}</div>
         <div>Reason: {str(selected.reason)} · Evidence: {str(selected.evidence_note) || 'None recorded'}</div>
-        <div>Status: <strong>{str(selected.status)}</strong></div>
+        <div>Status: <strong>{supplierReturnMovement(selected).label}</strong></div>
         {Boolean(selected.review_note) && <div>Decision: {str(selected.review_note)}</div>}
       </div>}
       {selected && str(selected.status) === 'pending' && <>

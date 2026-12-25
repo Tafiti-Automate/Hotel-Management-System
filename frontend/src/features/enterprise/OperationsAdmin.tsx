@@ -1,3 +1,4 @@
+import { returnMovement, positiveMovementQuantity } from '../shared/stockMovementPresentation'
 import { useEffect, useState } from 'react'
 import { Icon } from '../../components/Icon'
 import EnterpriseTable, { type EnterpriseColumn } from '../../components/EnterpriseTable'
@@ -546,13 +547,11 @@ export function EnterpriseDepartmentReturn() {
     if(!printedOk)app.showWorkflowAlert('Unable to print Department Return Note','Select a return with recorded articles and allow pop-ups for this site.','warning')
   }
   const lines=(data['store-return-items']||[]).filter(r=>str(r.store_return)===draftId)
-  const draft=returns.find(r=>str(r.id)===draftId&&!r.inventory_changes_applied)
-  const validQuantity=/^\d+(?:\.\d{1,4})?$/.test(quantity.trim())&&Number(quantity)>0
+  const draft=returns.find(r=>str(r.id)===draftId&&r.inventory_changes_applied===false)
+  const validQuantity=positiveMovementQuantity(quantity)
   const create=async()=>{
     if(!store||!department||!reason.trim())return
-    const ok=await execute(()=>createBackendRecord('store-returns',{
-      store,department,reason:reason.trim(),
-    }),'Department return draft created')
+    const ok=await execute(async()=>{const created=await createBackendRecord('store-returns',{store,department,reason:reason.trim()});setDraftId(str(created.id));setPrintId(str(created.id));return created},'Department return draft created')
     if(ok){setReason('');setStore('');setDepartment('')}
   }
   const addLine=async()=>{
@@ -570,14 +569,14 @@ export function EnterpriseDepartmentReturn() {
     {!loading&&!error&&<div className="mc-split mc-admin-split">
       <EnterpriseTable<ApiRow> label="Department return register" rows={returns} columns={[
         {id:'ref',label:'Return',value:r=>str(r.return_no)},
-        {id:'store',label:'Store',value:r=>str(r.store)},
-        {id:'dept',label:'Department',value:r=>str(r.department)},
-        {id:'state',label:'Stock posted',value:r=>r.inventory_changes_applied?'Posted':'Draft',render:r=><StatusPill status={r.inventory_changes_applied?'posted':'draft'}/>},
+        {id:'store',label:'Store',value:r=>str((data.stores||[]).find(s=>str(s.id)===str(r.store))?.name||'Store not recorded')},
+        {id:'dept',label:'Department',value:r=>str((data.departments||[]).find(d=>str(d.id)===str(r.department))?.name||'Department not recorded')},
+        {id:'state',label:'Stock posted',value:r=>returnMovement(r).label,render:r=><span>{returnMovement(r).label}</span>},
       ]}/>
       <section className="mc-dense-panel mc-form-panel">
         <header className="mc-panel-title">Department return documents & register</header>
         <label className="mc-field"><span>Return note</span><select value={printId} onChange={e=>setPrintId(e.target.value)}>
-          <option value="">Select recorded return</option>{returns.map(r=><option key={str(r.id)} value={str(r.id)}>{str(r.return_no)} · {r.inventory_changes_applied?'Posted':'Draft'}</option>)}
+          <option value="">Select recorded return</option>{returns.map(r=><option key={str(r.id)} value={str(r.id)}>{str(r.return_no)} · {returnMovement(r).label}</option>)}
         </select></label>
         <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
           <button type="button" className={btn} disabled={!printed||!printLines.length} onClick={onPrint}><Icon name="print" size={16}/> Print Department Return Note</button>
@@ -596,20 +595,20 @@ export function EnterpriseDepartmentReturn() {
         <label className="mc-field"><span>Reason and physical condition</span><textarea rows={2} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Why are the signed-out articles being returned?"/></label>
         <button className={primary} disabled={busy||!store||!department||!reason.trim()} onClick={()=>void create()}>Create return draft</button>
         <header className="mc-panel-title">2. Count returned articles</header>
-        <label className="mc-field"><span>Draft return</span><select value={draftId} onChange={e=>{setDraftId(e.target.value);setArticle('');setQuantity('')}}>
+        <label className="mc-field"><span>Draft return</span><select value={draftId} onChange={e=>{setDraftId(e.target.value);setArticle('');setQuantity('');setConditionNote('')}}>
           <option value="">Select draft</option>
-          {returns.filter(r=>!r.inventory_changes_applied).map(r=><option key={str(r.id)} value={str(r.id)}>{str(r.return_no)}</option>)}
+          {returns.filter(r=>r.inventory_changes_applied===false).map(r=><option key={str(r.id)} value={str(r.id)}>{str(r.return_no)}</option>)}
         </select></label>
         <label className="mc-field"><span>Returned article</span><select value={article} onChange={e=>setArticle(e.target.value)}>
           <option value="">Select article</option>
           {(data.items||[]).filter(r=>!lines.some(x=>str(x.item)===str(r.id))).map(r=><option key={str(r.id)} value={str(r.id)}>{str(r.name)}</option>)}
         </select></label>
-        <label className="mc-field"><span>Quantity in base units (4 decimals)</span><input type="number" min="0" step="0.0001" value={quantity} onChange={e=>setQuantity(e.target.value)}/></label>
-        <label className="mc-field"><span>Condition / inspection note</span><textarea rows={2} value={conditionNote} onChange={e=>setConditionNote(e.target.value)}/></label>
+        <label className="mc-field"><span>Quantity in this article’s base unit (4 decimals)</span><input type="number" min="0" step="0.0001" value={quantity} onChange={e=>setQuantity(e.target.value)}/></label>
+        <label className="mc-field"><span>Condition / inspection note (only return stock fit for reuse)</span><textarea rows={2} value={conditionNote} onChange={e=>setConditionNote(e.target.value)}/></label>
         <button className={primary} disabled={busy||!draft||!article||!validQuantity} onClick={()=>void addLine()}>Add return line</button>
-        <div className="mc-alert mc-muted">{lines.length} line(s) on selected draft. Quantities exceeding signed, unreturned issues will be rejected by the server.</div>
+        <div className="mc-alert mc-muted">{lines.length} line(s) on selected draft. Post only inspected stock suitable for restoration; report damaged or expired stock through the appropriate waste/usage workflow. Quantities exceeding signed, unreturned issues will be rejected by the server.</div>
         <ConfirmTransaction title="Post department return to stock?"
-          description="This action increases store stock once, records an immutable ledger entry, and locks the return. Verify physical articles and quantities first."
+          description="This action restores accepted quantities to store stock once, records an immutable ledger entry, and locks the return. Verify physical condition and signed issue quantities first."
           confirmLabel="Post return" disabled={busy||!draft||!lines.length} busy={busy}
           onConfirm={()=>execute(()=>runBackendAction('store-returns',draftId,'apply'),'Department return posted to stock ledger')}>
           Post accepted return

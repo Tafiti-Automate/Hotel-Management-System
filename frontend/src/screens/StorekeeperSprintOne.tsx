@@ -4,7 +4,7 @@ import ConfirmTransaction from '../components/ConfirmTransaction'
 import WorkflowPrerequisite from '../components/WorkflowPrerequisite'
 import { escapeHtml } from '../features/shared/html'
 import { createBackendRecord, errorMessage, readBackendPayload, readBackendRecords, runBackendAction } from '../lib/api'
-import { money } from '../lib/theme'
+import { recordedAmount, issueMovement } from '../features/shared/stockMovementPresentation'
 import type { Row } from '../lib/data'
 import { useApp } from '../state/AppContext'
 import '../operational-blueprint.css'
@@ -31,7 +31,7 @@ type PickRequest = {
   status: string; required_date: string; lines: PickLine[]
 }
 const ident = (value: unknown) => String(value ?? '')
-const qty = (value: unknown) => Number(value || 0).toLocaleString('en-UG', { maximumFractionDigits: 4 })
+const qty = (value: unknown) => recordedAmount(value) === 'Not recorded' ? 'Not recorded' : Number(value).toLocaleString('en-UG', { maximumFractionDigits: 4 })
 const editableQty = (value: unknown) => ident(value).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1')
 const validQuantity = (raw: string, ceiling: number, physical: number) => {
   if (!raw.trim() || !/^\d+(?:\.\d{1,4})?$/.test(raw.trim())) return false
@@ -196,9 +196,9 @@ function printValuedTransfer(issue: Row, lines: Row[], propertyName: string): bo
     '<tr><td>' + (index + 1) + '</td><td>' + escapeHtml(ident(line.item_name)) +
     '</td><td>' + escapeHtml(qty(line.base_quantity)) + '</td><td>' +
     escapeHtml(ident(line.unit_name)) + '</td><td style="text-align:right">' +
-    escapeHtml(money(Number(line.dispatched_unit_cost || 0))) +
+    escapeHtml(recordedAmount(line.dispatched_unit_cost)) +
     '</td><td style="text-align:right">' +
-    escapeHtml(money(Number(line.line_total_cost || 0))) + '</td></tr>'
+    escapeHtml(recordedAmount(line.line_total_cost)) + '</td></tr>'
   ).join('')
   const html = '<!doctype html><html><head><meta charset="utf-8">' +
     '<title>Valued Issue Voucher ' + escapeHtml(ident(issue.issue_no)) + '</title>' +
@@ -213,8 +213,8 @@ function printValuedTransfer(issue: Row, lines: Row[], propertyName: string): bo
     escapeHtml(ident(issue.store_name)) + ' · Destination: ' +
     escapeHtml(ident(issue.department_name)) + '</p><table><thead><tr>' +
     '<th>#</th><th>Article</th><th>Quantity</th><th>UOM</th><th>Unit cost</th><th>Issued value</th>' +
-    '</tr></thead><tbody>' + cells + '</tbody><tfoot><tr><th colspan="5">Total cost issued (UGX)</th><th style="text-align:right">' +
-    escapeHtml(money(Number(issue.total_issued_cost || 0))) +
+    '</tr></thead><tbody>' + cells + '</tbody><tfoot><tr><th colspan="5">Recorded issued cost</th><th style="text-align:right">' +
+    escapeHtml(recordedAmount(issue.total_issued_cost)) +
     '</th></tr></tfoot></table><p>Actual dispatch-time cost snapshots; no future repricing.</p>' +
     '<div class="sig"><div>Storekeeper</div><div>Department HOD</div><div>Receiver</div></div></body></html>'
   const popup = window.open('', '_blank')
@@ -252,14 +252,14 @@ export function TransferDispatchConsole() {
       valueFor(req, line), Number(line.outstanding), Number(line.physical_soh),
     ))
   )
-  const linesTotal = chosen.reduce((total, record) =>
-    total + record.lines.reduce((sub, line) => sub + Number(valueFor(record, line) || 0), 0), 0)
+  const selectedLineCount = chosen.reduce((total, record) =>
+    total + record.lines.filter(line => Number(valueFor(record, line)) > 0).length, 0)
   const toggle = (id: string) => setSelected((ids) => ids.includes(id)
     ? ids.filter((value) => value !== id)
     : [...ids, id]
   )
   const dispatch = async () => {
-    if (!chosen.length || !linesTotal || invalid || busy) return
+    if (!chosen.length || !selectedLineCount || invalid || busy) return
     setBusy(true); setError('')
     try {
       const results = await createBackendRecord('store-requisitions/dispatch-batch', {
@@ -312,16 +312,16 @@ export function TransferDispatchConsole() {
     {error && <div className="bp-error" role="alert">{error}</div>}
     <div className="sk-kpis"><div><span>Ready to fulfill</span><strong>{requests.length}</strong></div>
       <div><span>Selected requisitions</span><strong>{chosen.length}</strong></div>
-      <div><span>Base units to dispatch</span><strong>{qty(linesTotal)}</strong></div></div>
+      <div><span>Article lines to dispatch</span><strong>{qty(selectedLineCount)}</strong></div></div>
     {valuedIssues.length > 0 && <section className="bp-panel" aria-label="Issued transfer valuation">
       <div className="bp-panel-title"><div><h2>Issued / transferred valuation</h2>
         <p>Actual cost recorded at dispatch. Only authorized Stores staff can see this valued copy; departmental pickup copies remain quantity-only.</p></div>
-        <strong>{money(valuedIssues.reduce((sum, row) => sum + Number(row.total_issued_cost || 0), 0))} total issued</strong>
+        <strong>{valuedIssues.length} dispatch records</strong>
       </div>
       {valuedIssues.map((issue) => {
         const lines = valuedLines.filter((row) => ident(row.issue) === ident(issue.id))
         return <div key={ident(issue.id)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', gap: 12, borderBottom: '1px solid var(--border)', flexWrap: 'wrap' }}>
-          <span><strong>{ident(issue.issue_no)}</strong> · {ident(issue.department_name)} · {money(Number(issue.total_issued_cost || 0))}</span>
+          <span><strong>{ident(issue.issue_no)}</strong> · {ident(issue.department_name)} · {recordedAmount(issue.total_issued_cost)} · {issueMovement(issue).label}</span>
           <button type="button" className="bp-quiet" onClick={() => {
             if (!printValuedTransfer(issue, lines, app.currentBranch)) {
               app.showWorkflowAlert('Unable to print valued issue', 'Allow pop-up windows and retry.', 'warning')
@@ -362,7 +362,7 @@ export function TransferDispatchConsole() {
         </table></div>}
       </div>)}
       <div className="bp-footer"><span>Dispatch deducts the issuing store and credits a virtual transit store. Outlet consumption posts only on signed pickup.</span>
-        <ConfirmTransaction title="Dispatch selected transfers?" description="This posts stock out of Stores and into virtual transit. The department must sign pickup before transit is cleared." confirmLabel="Dispatch transfers" className="bp-primary" disabled={busy || !chosen.length || !linesTotal || invalid} busy={busy} onConfirm={dispatch}><Icon name="local_shipping" size={16} /> Dispatch selected</ConfirmTransaction>
+        <ConfirmTransaction title="Dispatch selected transfers?" description="This posts stock out of Stores and into virtual transit. The department must sign pickup before transit is cleared." confirmLabel="Dispatch transfers" className="bp-primary" disabled={busy || !chosen.length || !selectedLineCount || invalid} busy={busy} onConfirm={dispatch}><Icon name="local_shipping" size={16} /> Dispatch selected</ConfirmTransaction>
       </div>
     </section>
   </div>
