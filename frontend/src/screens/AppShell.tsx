@@ -21,6 +21,7 @@ const ChartCentre = lazy(() => import('./ChartCentre'))
 const AccountMapping = lazy(() => import('./AccountMapping'))
 const ElectronicClearing = lazy(() => import('./ElectronicClearing'))
 const Reports = lazy(() => import('./Reports'))
+const ProcurementIntelligenceCentre = lazy(() => import('./ProcurementIntelligenceCentre'))
 const POSReportCentre = lazy(() => import('./POSReportCentre'))
 const MembershipCentre = lazy(() => import('./MembershipDelivery').then(m=>({default:m.MembershipCentre})))
 const DeliveryCentre = lazy(() => import('./MembershipDelivery').then(m=>({default:m.DeliveryCentre})))
@@ -249,6 +250,7 @@ export default function AppShell() {
   else if (route === 'account-mapping') content = <AccountMapping />
   else if (route === 'chart-centre') content = <ChartCentre />
   else if (route === 'financial-reports') content = <FinancialReports />
+  else if (route === 'procurement-intelligence') content = <ProcurementIntelligenceCentre />
   else if (route === 'reports') content = <Reports />
   else if (route === 'menu-engineering') content = <EnterpriseMenuEngineering />
   else if (route === 'reportview') content = <ReportView />

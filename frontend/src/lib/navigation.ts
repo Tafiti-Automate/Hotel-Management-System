@@ -23,7 +23,7 @@ export const workspaceRoutes = [
   'balances', 'ledgers', 'batches', 'reorderRules',
   'storeRequisitions', 'stockIssues', 'storeReturns',
   'requisitions', 'approvals', 'orders', 'grns',
-  'inspections', 'supplierReturns', 'reports',
+  'inspections', 'supplierReturns', 'reports', 'procurement-intelligence',
   'security-centre', 'audit-log', 'access-management', 'employee-access-requests', 'hotel-profile',
 ] as const
 
@@ -131,6 +131,7 @@ const semanticPaths: Partial<Record<WorkspaceRoute, string>> = {
   grns: '/receiving/grns',
   supplierReturns: '/stores/supplier-returns',
   reports: '/reports',
+  'procurement-intelligence': '/reports/procurement-intelligence',
   'menu-engineering': '/reports/menu-engineering',
   items: '/admin/articles/catalogue',
   categories: '/admin/article-groups',
@@ -251,6 +252,7 @@ export function labelForRoute(route: string): string {
     'delivery-centre': 'Delivery Centre',
     'pos-report-centre': 'Point of Sale Reports',
     'financial-reports': 'Financial Reports',
+    'procurement-intelligence': 'Procurement Intelligence Centre',
     'finance-governance': 'Budgets & close',
     'integration-control': 'Integrations',
     'stock-on-hand': 'Stock on hand',
