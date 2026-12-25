@@ -96,6 +96,7 @@ jobs:
           hotel_erp_backend/tests/test_supplier_intelligence.py
           hotel_erp_backend/tests/test_procurement_supplier_intelligence.py
           hotel_erp_backend/tests/test_procurement_workflow_intelligence.py
+          hotel_erp_backend/tests/test_batch_visibility_scope.py
           hotel_erp_backend/tests/test_menu_intelligence.py
           hotel_erp_backend/tests/test_front_office_booking.py
           hotel_erp_backend/tests/test_front_office_billing.py

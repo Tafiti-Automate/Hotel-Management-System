@@ -3,6 +3,7 @@ import io
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
+from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Count, Exists, OuterRef, Q, Subquery, IntegerField, Value
@@ -76,6 +77,7 @@ from apps.inventory.serializers import (
     UnitOfMeasureSerializer,
 )
 from apps.procurement.models import RequisitionItem
+from core.combined_workspace import branch_sector
 from core.mixins.viewsets import CreatedByModelMixin
 from core.constants.choices import ItemBusinessType, StoreRequisitionStatus, StockCountStatus, StockTransferStatus, StockAdjustmentStatus
 
@@ -550,12 +552,8 @@ class InventoryBalanceViewSet(ReadOnlyModelViewSet):
         queryset = super().get_queryset()
         if has_role(self.request.user, "Department Supervisor", "Outlet Supervisor", "Supervisor", "Receiving Clerk"):
             return queryset.none()
-        if has_role(self.request.user, "Store Keeper") and not has_role(
-            self.request.user, "System Administrator", "General Manager"
-        ):
-            return queryset.filter(store_id__in=assigned_store_ids(self.request.user))
-        if has_role(self.request.user, "Cost Controller"):
-            return scope_financial_stock_audit(queryset, self.request.user)
+        if not self.request.user.is_superuser and not has_role(self.request.user, "System Administrator", "General Manager") and has_role(self.request.user, "Store Keeper", "Cost Controller"):
+            return scope_batch_register(queryset, self.request.user)
         return queryset
 
     @action(detail=True, methods=["post"], url_path="reconcile-reservation")
@@ -737,8 +735,26 @@ class StockLedgerViewSet(ReadOnlyModelViewSet):
         return scope_financial_stock_audit(queryset, self.request.user)
 
 
+def scope_batch_register(queryset, user):
+    """Read-only register follows active staff assignment and workspace."""
+    if user.is_superuser or not has_role(user, "Store Keeper", "Cost Controller"):
+        return queryset
+    employee = getattr(user, "employee_profile", None)
+    if not employee or not employee.is_active or not employee.branch_id or not employee.branch.is_active:
+        return queryset.none()
+    if has_role(user, "Store Keeper"):
+        queryset = queryset.filter(store_id__in=assigned_store_ids(user))
+    else:
+        queryset = scope_financial_stock_audit(queryset, user)
+    if getattr(settings, "AXIS_DEPLOYMENT_PROFILE", "") == "combined":
+        if branch_sector(employee.branch_id) not in ("hospitality", "retail"):
+            return queryset.none()
+        queryset = queryset.filter(store__branch_id=employee.branch_id)
+    return queryset
+
+
 class InventoryBatchViewSet(CreatedByModelMixin, ModelViewSet):
-    queryset = InventoryBatch.objects.select_related("item", "store", "purchase_order_item")
+    queryset = InventoryBatch.objects.select_related("item__base_unit", "store", "purchase_order_item")
     serializer_class = InventoryBatchSerializer
     filterset_fields = {"item": ["exact"], "store": ["exact"], "store__branch": ["exact"], "expiry_date": ["exact", "gte", "lte"], "purchase_order_item": ["exact"]}
     search_fields = ("batch_number", "item__name", "item__sku", "store__name")
@@ -746,12 +762,7 @@ class InventoryBatchViewSet(CreatedByModelMixin, ModelViewSet):
     ordering = ("expiry_date", "received_date", "id")
 
     def get_queryset(self):
-        queryset = super().get_queryset()
-        if has_role(self.request.user, "Store Keeper") and not has_role(
-            self.request.user, "System Administrator", "General Manager"
-        ):
-            return queryset.filter(store_id__in=assigned_store_ids(self.request.user))
-        return queryset
+        return scope_batch_register(super().get_queryset(), self.request.user)
 
 
 class StockTransferViewSet(CreatedByModelMixin, ModelViewSet):

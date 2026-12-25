@@ -99,3 +99,32 @@ for suffix, days, cost in (("OLD", 14, "1000"), ("RECENT", 5, "2000")):
     # Match historical issued evidence from the synthetic supplier-report test.
     PurchaseOrder.objects.filter(pk=order.pk).update(status=POStatus.ISSUED, sent_at=timezone.now()-timedelta(days=days))
     PurchaseRequisition.objects.filter(pk=history_request.pk).update(status=PRStatus.ORDERED)
+
+# Disposable inventory UX acceptance: scoped store balances, two expiry records,
+# and an unsubmitted blind count. No production data or stock posting is used.
+from apps.inventory.models import InventoryBalance, InventoryBatch, StockCount, StockCountItem, StoreKeeperAssignment
+from core.constants.choices import StockCountStatus
+
+keeper_user = get_user_model().objects.create_user(
+    username="qa-hotel-storekeeper", employee_code="QA-STOCK-KEEPER", password=password,
+    first_name="Synthetic", last_name="Keeper",
+)
+keeper_user.groups.add(Group.objects.get(name="Store Keeper"))
+keeper = Employee.objects.create(user=keeper_user, branch=buyer.branch, department=department,
+                                 designation="Store Keeper", is_active=True)
+StoreKeeperAssignment.objects.create(employee=keeper, store=store, is_active=True)
+controller = Employee.objects.get(user__username="qa-hotel-controller")
+InventoryBalance.objects.create(item=article, store=store, quantity_in_stock=Decimal("20"),
+                                quantity_reserved=Decimal("4"), quantity_quarantined=Decimal("2"),
+                                weighted_average_cost=Decimal("1000"), reorder_level=Decimal("5"))
+InventoryBatch.objects.create(item=article, store=store, quantity=Decimal("18"),
+                              remaining_quantity=Decimal("18"), unit_cost=Decimal("1000"),
+                              expiry_date=timezone.localdate()+timedelta(days=10), batch_number="QA-EXPIRING")
+InventoryBatch.objects.create(item=article, store=store, quantity=Decimal("2"),
+                              remaining_quantity=Decimal("2"), unit_cost=Decimal("1000"),
+                              expiry_date=timezone.localdate()-timedelta(days=1), batch_number="QA-EXPIRED")
+count = StockCount.objects.create(store=store, conducted_by=controller, created_by=controller.user,
+                                   count_no="QA-STOCK-COUNT", status=StockCountStatus.DRAFT,
+                                   note="Synthetic blind count acceptance")
+StockCountItem.objects.create(stock_count=count, item=article, system_quantity=Decimal("20"),
+                              physical_quantity=None, unit_cost_snapshot=Decimal("1000"))

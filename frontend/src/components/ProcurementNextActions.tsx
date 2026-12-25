@@ -23,7 +23,7 @@ async function loadSource(source:TaskSource,role:string,workflow:()=>Promise<Rec
   requests:'store-requisitions',issues:'stock-issues',grns:'grns/unposted-queue',dispatch:'store-requisitions/fulfillment-queue',
   requisitions:'requisitions',orders:'purchase-orders',
   approvals:'purchase-orders/approval-inbox?approval_role='+encodeURIComponent(approvalLabels[role]||''),
-  invoices:'supplier-invoices',payments:'supplier-payments',
+  invoices:'supplier-invoices',payments:'supplier-payments',stockCounts:'stock-counts',departmentReturns:'store-returns',
  }
  return readBackendRecords(paths[source])
 }
@@ -58,7 +58,7 @@ export default function ProcurementNextActions({onOpenFinance,financeData,onRefr
  if(!eligible||!plan)return null
  const loading=financeData?financeData.loading:result.scope!==scope||result.status!=='ready'
  const records=financeData?(financeData.error?{}:financeData.data):result.data
- const groups=loading?[]:buildRoleTasks(role,records,calendarDateInKampala(),app.user.id).filter(group=>canAccessRoute(app.user,group.route))
+ const groups=loading?[]:buildRoleTasks(role,records,calendarDateInKampala(),app.user.id,app.user.employeeId||'').filter(group=>canAccessRoute(app.user,group.route))
  const priority=priorityTaskGroup(groups)
  const complete=!loading&&groups.length>0&&groups.every(group=>group.available)
  const unavailable=!loading&&(!groups.length||groups.some(group=>!group.available))

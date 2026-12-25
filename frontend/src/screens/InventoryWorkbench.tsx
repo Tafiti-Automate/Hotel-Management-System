@@ -9,6 +9,8 @@ import { useApp } from '../state/AppContext'
 import WorkflowPrerequisite from '../components/WorkflowPrerequisite'
 import RegisterPager from '../components/RegisterPager'
 import { registerPage, groupByReference } from '../features/shared/transactionWorkspace'
+import { issueMovement, transferMovement, returnMovement, recordedAmount, positiveMovementQuantity, type MovementState } from '../features/shared/stockMovementPresentation'
+import './stock-movement-ux.css'
 
 type Tab = 'requests' | 'issues' | 'transfers' | 'adjustments' | 'counts' | 'returns' | 'reorder' | 'batches' | 'consumption'
 type SupplyTask = 'prepare' | 'department' | 'stores' | 'shortage' | 'issue'
@@ -59,7 +61,7 @@ const tabPermissions: Record<Tab, { view: string; change?: string }> = {
 }
 
 const blank = Object.fromEntries(Object.keys(inventoryPaths).map((key) => [key, []])) as Record<string, Row[]>
-const id = (value: unknown) => String(value || '')
+const id = (value: unknown) => String(value ?? '')
 const num = (value: unknown) => Number(value || 0)
 
 function isReadyForProcurement(request: Row, requestItems: Row[]): boolean {
@@ -237,7 +239,7 @@ export default function InventoryWorkbench({ initialTab }: { initialTab?: Tab } 
       <button type="button" className="inventory-refresh-button" onClick={() => void load()} disabled={loading} style={secondary}><Icon name="refresh" size={17} />{loading ? 'Refreshing…' : 'Refresh'}</button>
     </header> : <section className="workbench-hero inventory-workbench-hero" style={{ ...card, padding: 20, display: 'flex', alignItems: 'center', gap: 13, marginBottom: 15 }}>
       <span className="inventory-workbench-hero-icon" style={hero}><Icon name={role === 'requester' ? 'assignment' : 'warehouse'} size={24} color="#fff" /></span>
-      <div className="inventory-workbench-hero-copy"><div style={eyebrow}>{role === 'requester' ? 'Requisitions' : 'Inventory'}</div><h1 style={{ margin: '3px 0', fontSize: 23 }}>{isStoresApprover ? 'Store Keeper Queue' : 'My Requisitions'}</h1><div style={muted}>{role === 'store keeper' ? 'HOD-approved requisitions ready for store processing.' : isStoresApprover ? 'Review inventory requests.' : 'Create and track department requisitions.'}</div></div>
+      <div className="inventory-workbench-hero-copy"><div style={eyebrow}>{role === 'requester' ? 'Requisitions' : 'Inventory'}</div><h1 style={{ margin: '3px 0', fontSize: 23 }}>{tab === 'consumption' ? 'Department Consumption' : tab === 'transfers' ? 'Inter-store Transfers' : tab === 'returns' ? 'Department Returns' : isStoresApprover ? 'Store Keeper Queue' : 'My Requisitions'}</h1><div style={muted}>{tab === 'consumption' ? 'Review recorded usage against its signed stock issue or direct accepted receipt.' : tab === 'transfers' ? 'Separate source dispatch from confirmed destination receipt.' : tab === 'returns' ? 'Restore physical goods only against signed, unreturned department issues.' : role === 'store keeper' ? 'HOD-approved requisitions ready for store processing.' : isStoresApprover ? 'Review inventory requests.' : 'Create and track department requisitions.'}</div></div>
       <button type="button" className="inventory-refresh-button" onClick={() => void load()} disabled={loading} style={{ ...secondary, marginLeft: 'auto' }}><Icon name="refresh" size={17} />{loading ? 'Refreshing…' : 'Refresh'}</button>
     </section>}
     {(showSupplyNavigation || otherTabs.length > 0) && <nav className="inventory-workbench-navigation" aria-label="Inventory workspace navigation">
@@ -275,7 +277,7 @@ export default function InventoryWorkbench({ initialTab }: { initialTab?: Tab } 
         {canChangeTab && tab === 'returns' && <ReturnPanel {...common} />}
         {canChangeTab && tab === 'reorder' && <ReorderPanel {...common} />}
         {tab === 'batches' && <ReadOnlyPanel title="Batch and expiry visibility" note="Batch, expiry and available quantity records." />}
-        {tab === 'consumption' && <ReadOnlyPanel title="Department consumption" note="Department usage and cost records." />}
+        {tab === 'consumption' && <ReadOnlyPanel title="Department consumption" note="Read-only recorded usage from signed pickup or accepted direct delivery. Draft or in-transit issues are not consumption." />}
       </aside>
     </div>}
     {selectedRecord && !isDepartmentHead && !(role === 'store keeper' && tab === 'requests' && supplyPathActive === 'stores') && <InventoryRecordDrawer tab={tab} row={selectedRecord} data={scopedData} app={app} close={() => setSelectedRecord(null)} />}
@@ -943,36 +945,40 @@ function IssuePanel({ app, data, form, setForm, busy, execute }: any) {
     {!requestLines.length && form.request && <Hint>No approved lines exist on this requisition.</Hint>}
     <Rule />
     <SectionLabel>Pick list</SectionLabel>
-    <Field label="Draft issue voucher"><Select value={form.issue} change={(v) => setForm({ issue: v })} rows={data.issues.filter((row: Row) => !row.inventory_changes_applied)} label={(r) => id(r.issue_no)} /></Field>
+    <Field label="Draft issue voucher"><Select value={form.issue} change={(v) => setForm({ issue: v })} rows={data.issues.filter((row: Row) => row.inventory_changes_applied === false)} label={(r) => id(r.issue_no)} /></Field>
     <Field label="Approved item to pick"><Select value={form.requestLine} change={(v) => setForm({ ...form, requestLine: v })} rows={issueRequestLines} label={(r) => `${itemName(app, r.item)} · ${r.outstanding_quantity} outstanding`} /></Field>
     <Field label="Pick quantity"><Input type="number" value={form.quantity} change={(v) => setForm({ ...form, quantity: v })} /></Field>
     <Action disabled={busy || !form.issue || !form.requestLine || num(form.quantity) <= 0} click={() => execute(() => createBackendRecord('stock-issue-items', { issue: form.issue, requisition_item: form.requestLine, unit: null, quantity: num(form.quantity) }), 'Article added to pick list', { issue: form.issue })}>Add item to pick list</Action>
     <Rule />
     <SectionLabel>Dispatch</SectionLabel>
-    <Action tone="good" disabled={busy || !form.issue} click={() => execute(() => runBackendAction('stock-issues', id(form.issue), 'apply'), 'Stock issued and consumption posted')}>Post issue</Action>
+    <Action tone="good" disabled={busy || !issue || issue.inventory_changes_applied !== false || id(app.user.role).toLowerCase() !== 'store keeper' || app.user.isSuperuser} click={() => execute(() => runBackendAction('stock-issues', id(form.issue), 'apply'), 'Stock dispatched to transit · awaiting signed department pickup')}>Dispatch to controlled transit</Action>
     <Rule />
-    <SectionLabel>Handover</SectionLabel>
-    <Field label="Posted issue voucher"><Select value={form.postedIssue} change={(v) => setForm({ postedIssue: v })} rows={data.issues.filter((row: Row) => row.inventory_changes_applied && !row.received_by_name && !row.received_by)} label={(r) => id(r.issue_no)} /></Field>
-    <Field label="Receiving employee"><Select value={form.receiver} change={(v) => setForm({ ...form, receiver: v })} rows={app.data.employees} optional /></Field>
-    <Field label="Receiver name"><Input value={form.receiverName} change={(v) => setForm({ ...form, receiverName: v })} /></Field>
-    <Action disabled={busy || !form.postedIssue || (!form.receiver && !id(form.receiverName).trim())} click={() => execute(() => runBackendAction('stock-issues', id(form.postedIssue), 'acknowledge', { received_by: form.receiver || null, received_by_name: form.receiverName || '' }), 'Department receipt acknowledged')}>Confirm department receipt</Action>
+    <SectionLabel>Signed department handover</SectionLabel>
+    <Hint>Dispatch is not consumption. The assigned requesting Outlet Supervisor signs pickup using their own account. Stores cannot sign on the department’s behalf.</Hint>
   </Panel>
 }
 
 function TransferPanel({ app, data, form, setForm, busy, execute }: any) {
   const transfer = data.transfers.find((r: Row) => id(r.id) === id(form.transfer))
-  return <Panel title="Inter-store transfer" note="Move stock between stores.">
+  const movement = transfer ? transferMovement(transfer) : null
+  const lines = data.transferItems.filter((line: Row) => id(line.stock_transfer) === id(form.transfer))
+  return <Panel title="Inter-store transfer" note="Prepare and approve goods at the source, dispatch, then confirm physical receipt at the destination.">
     <Field label="From store"><Select value={form.from} change={(v) => setForm({ ...form, from: v })} rows={app.data.locations} /></Field>
     <Field label="To store"><Select value={form.to} change={(v) => setForm({ ...form, to: v })} rows={app.data.locations} /></Field>
     <Action disabled={busy || !form.from || !form.to || form.from === form.to} click={() => execute(() => createBackendRecord('stock-transfers', { from_store: form.from, to_store: form.to, requested_by: form.employee || null, status: 'pending', note: '' }), 'Transfer created')}>Create transfer</Action>
     <Rule />
-    <Field label="Transfer"><Select value={form.transfer} change={(v) => setForm({ transfer: v })} rows={data.transfers.filter((r: Row) => !r.inventory_changes_applied)} label={(r) => `${storeName(app, r.from_store)} → ${storeName(app, r.to_store)} · ${r.status}`} /></Field>
+    <Field label="Transfer"><Select value={form.transfer} change={(v) => setForm({ transfer: v })} rows={data.transfers.filter((r: Row) => ['pending','approved_pending','in_transit'].includes(transferMovement(r).key))} label={(r) => `${storeName(app, r.from_store)} → ${storeName(app, r.to_store)} · ${transferMovement(r).label}`} /></Field>
+    {movement && <MovementNotice state={movement} />}
+    {movement?.key === 'pending' && !lines.length && <Hint>Add at least one actual article before approval.</Hint>}
     <Field label="Article"><Select value={form.item} change={(v) => setForm({ ...form, item: v })} rows={app.data.items} /></Field>
     <Field label="Quantity"><Input type="number" value={form.quantity} change={(v) => setForm({ ...form, quantity: v })} /></Field>
-    <Action disabled={busy || !form.transfer || !form.item || id(transfer?.status) !== 'pending' || Boolean(transfer?.approved_by)} click={() => execute(() => createBackendRecord('stock-transfer-items', { stock_transfer: form.transfer, item: form.item, unit: null, quantity: num(form.quantity) }), 'Transfer line added')}>Add transfer line</Action>
-    <Action disabled={busy || !form.transfer || id(transfer?.status) !== 'pending' || Boolean(transfer?.approved_by)} click={() => execute(() => runBackendAction('stock-transfers', id(form.transfer), 'approve'), 'Transfer approved')}>Approve transfer</Action>
-    <Action disabled={busy || !form.transfer || id(transfer?.status) !== 'pending' || !transfer?.approved_by} click={() => execute(() => runBackendAction('stock-transfers', id(form.transfer), 'dispatch'), 'Transfer dispatched')}>Dispatch from source</Action>
-    <Action tone="good" disabled={busy || !form.transfer || id(transfer?.status) !== 'in_transit'} click={() => execute(() => runBackendAction('stock-transfers', id(form.transfer), 'receive'), 'Transfer received at destination')}>Confirm destination receipt</Action>
+    {movement?.key === 'pending' && <>
+    <Action disabled={busy || !form.item || !positiveMovementQuantity(form.quantity)} click={() => execute(() => createBackendRecord('stock-transfer-items', { stock_transfer: form.transfer, item: form.item, unit: null, quantity: id(form.quantity).trim() }), 'Transfer line added', { transfer: form.transfer })}>Add transfer line</Action>
+    <Action disabled={busy || !lines.length} click={() => execute(() => runBackendAction('stock-transfers', id(form.transfer), 'approve'), 'Transfer approved · awaiting source dispatch', { transfer: form.transfer })}>Approve transfer</Action>
+    </>}
+    {movement?.key === 'approved_pending' && <Action disabled={busy} click={() => execute(() => runBackendAction('stock-transfers', id(form.transfer), 'dispatch'), 'Transfer dispatched · awaiting destination receipt', { transfer: form.transfer })}>Dispatch from source</Action>}
+    {movement?.key === 'in_transit' && <Action tone="good" disabled={busy} click={() => execute(() => runBackendAction('stock-transfers', id(form.transfer), 'receive'), 'Destination receipt recorded · transfer completed')}>Confirm destination receipt</Action>}
+    {transfer && <small className="axis-stock-custody-note">The server verifies the assigned source or destination Storekeeper before any action.</small>}
   </Panel>
 }
 
@@ -1050,17 +1056,19 @@ function ReturnPanel({ app, data, form, setForm, busy, execute }: any) {
   return <Panel title="Store return" note="Record returned items.">
     <Field label="Department"><Select value={form.department} change={(v) => setForm({ ...form, department: v })} rows={app.data.departments} /></Field>
     <Field label="Store"><Select value={form.store} change={(v) => setForm({ ...form, store: v })} rows={app.data.locations} /></Field>
-    <Field label="Received by"><Select value={form.employee} change={(v) => setForm({ ...form, employee: v })} rows={app.data.employees} /></Field>
-    <Field label="Reason"><Input value={form.reason} change={(v) => setForm({ ...form, reason: v })} /></Field>
-    <Action disabled={busy || !form.department || !form.store || !form.employee} click={() => execute(() => createBackendRecord('store-returns', { department: form.department, store: form.store, received_by: form.employee, reason: form.reason || '' }), 'Store return created')}>Create return</Action>
+    <Hint>Receiving employee: your signed-in Storekeeper account. Only physically accepted, stock-restorable goods from signed department issues belong here. Investigate damaged or spoiled items separately before posting.</Hint>
+    <Field label="Reason (required)"><Input value={form.reason} change={(v) => setForm({ ...form, reason: v })} /></Field>
+    <Action disabled={busy || !form.department || !form.store || !id(form.reason).trim() || id(app.user.role).toLowerCase() !== 'store keeper' || app.user.isSuperuser} click={() => execute(() => createBackendRecord('store-returns', { department: form.department, store: form.store, reason: id(form.reason).trim() }), 'Draft store return created · stock unchanged')}>Create return</Action>
     <Rule />
-    <Field label="Return"><Select value={form.return} change={(v) => setForm({ return: v })} rows={data.returns.filter((r: Row) => !r.inventory_changes_applied)} label={(r) => id(r.return_no)} /></Field>
+    <Field label="Return"><Select value={form.return} change={(v) => setForm({ return: v })} rows={data.returns.filter((r: Row) => r.inventory_changes_applied === false)} label={(r) => id(r.return_no)} /></Field>
+    {selectedReturn && <MovementNotice state={returnMovement(selectedReturn)} />}
     {selectedReturn&&<WorkflowPrerequisite domain="department_return" record={selectedReturn} action="apply"/>}
-    {selectedReturn&&!recordedLines.length&&<Hint>Add at least one physical returned article before posting. Django validates signed issue evidence again.</Hint>}
+    {selectedReturn&&!recordedLines.length&&<Hint>Add at least one physical returned article before posting. Signed issue evidence is checked again.</Hint>}
     <Field label="Article"><Select value={form.item} change={(v) => setForm({ ...form, item: v })} rows={app.data.items} /></Field>
     <Field label="Quantity"><Input type="number" value={form.quantity} change={(v) => setForm({ ...form, quantity: v })} /></Field>
-    <Action disabled={busy || !selectedReturn || selectedReturn.inventory_changes_applied || !form.item || !(num(form.quantity)>0)} click={() => execute(() => createBackendRecord('store-return-items', { store_return: form.return, item: form.item, unit: null, quantity: num(form.quantity), condition_note: '' }), 'Return line added')}>Add returned Article</Action>
-    <Action tone="good" disabled={busy || !selectedReturn || selectedReturn.inventory_changes_applied || !recordedLines.length} click={() => execute(() => runBackendAction('store-returns', id(form.return), 'apply'), 'Returned stock restored')}>Post store return</Action>
+    <Field label="Physical condition / evidence"><Input value={form.conditionNote} change={(v) => setForm({ ...form, conditionNote: v })} /></Field>
+    <Action disabled={busy || !selectedReturn || selectedReturn.inventory_changes_applied !== false || !form.item || !positiveMovementQuantity(form.quantity)} click={() => execute(() => createBackendRecord('store-return-items', { store_return: form.return, item: form.item, unit: null, quantity: id(form.quantity).trim(), condition_note: id(form.conditionNote).trim() }), 'Return line added', { return: form.return })}>Add returned Article</Action>
+    <Action tone="good" disabled={busy || !selectedReturn || selectedReturn.inventory_changes_applied !== false || !recordedLines.length} click={() => execute(() => runBackendAction('store-returns', id(form.return), 'apply'), 'Returned stock restored from signed issue evidence')}>Post store return</Action>
   </Panel>
 }
 
@@ -1075,6 +1083,12 @@ function ReorderPanel({ app, data, form, setForm, busy, execute }: any) {
     <Action disabled={busy || !form.rule} click={() => execute(() => runBackendAction('reorder-rules', id(form.rule), 'create-purchase-requisition', { reason: form.reason || '' }), 'Draft purchase requisition created from low stock')}>Create purchase requisition</Action>
     {!belowMinimum.length && <Hint>No active reorder rules are currently below minimum.</Hint>}
   </Panel>
+}
+
+function MovementNotice({state}: {state: MovementState}) {
+  return <div className={`axis-stock-movement-notice tone-${state.tone}`} role="status">
+    <strong>{state.label}</strong><span>{state.detail}</span>
+  </div>
 }
 
 function ReadOnlyPanel({ title, note }: { title: string; note: string }) {
@@ -1096,26 +1110,29 @@ function Records({ tab, data, app, stage, onSelect, onNewRequisition }: { tab: T
         : stage === 'shortage' ? data.requests.filter((row) => isReadyForProcurement(row, data.requestItems))
           : stage === 'issue' ? data.requests.filter((row) => ['approved', 'partially_approved', 'partially_issued'].includes(id(row.status)))
             : data.requests
+  const movementFor = (row: Row) => tab === 'issues' ? issueMovement(row) : tab === 'transfers' ? transferMovement(row) : tab === 'returns' ? returnMovement(row) : null
+  const rowStatusKey = (row: Row) => movementFor(row)?.key ?? id(row.status)
+  const rowStatusLabel = (value: string) => { const match = stageRows.find(row => rowStatusKey(row) === value); return (match ? movementFor(match)?.label : undefined) ?? statusLabel(value) }
   const rowDate = (row: Row) => id(row.created_at || row.request_date || row.issue_date || row.count_date || row.return_date || row.consumed_on)
   const rows = stageRows.filter((row) => {
     const searchable = Object.values(row).join(' ').toLowerCase()
     const itemText = tab === 'requests' ? (requestLinesById.get(id(row.id))||[]).map((line) => itemName(app, line.item)).join(' ').toLowerCase() : ''
-    const matchesQuery = !query || searchable.includes(query.toLowerCase()) || itemText.includes(query.toLowerCase())
-    const matchesStatus = !status || id(row.status) === status
+    const matchesQuery = !query || searchable.includes(query.toLowerCase()) || itemText.includes(query.toLowerCase()) || [movementFor(row)?.label, storeName(app, row.store), storeName(app, row.from_store), storeName(app, row.to_store), departmentName(app, row.department), itemName(app, row.item)].join(' ').toLowerCase().includes(query.toLowerCase())
+    const matchesStatus = !status || rowStatusKey(row) === status
     const date = rowDate(row).slice(0, 10)
     return matchesQuery && matchesStatus && (!dateFrom || date >= dateFrom) && (!dateTo || date <= dateTo)
   })
   const cells = (row: Row) => tab === 'requests' ? [id(row.requisition_no), id(row.purpose) || departmentName(app, row.department), (requestLinesById.get(id(row.id))||[]).slice(0, 2).map((line) => `${itemName(app, line.item)} × ${id(line.base_quantity_requested || line.quantity_requested || line.quantity)}`).join(', ') || 'No items', statusLabel(id(row.status))]
-    : tab === 'issues' ? [id(row.issue_no), storeName(app, row.store), row.inventory_changes_applied ? 'Posted' : 'Draft', id(row.received_by_name) || 'Not acknowledged']
-    : tab === 'transfers' ? [storeName(app, row.from_store), storeName(app, row.to_store), id(row.total_quantity), id(row.status)]
+    : tab === 'issues' ? [id(row.issue_no), storeName(app, row.store), issueMovement(row).label, id(row.received_by_name) || 'Receiver not recorded']
+    : tab === 'transfers' ? [storeName(app, row.from_store), storeName(app, row.to_store), `${data.transferItems.filter(line => id(line.stock_transfer) === id(row.id)).length} recorded lines`, transferMovement(row).label]
     : tab === 'adjustments' ? [id(row.reference) || id(row.id).slice(0, 8), storeName(app, row.store), id(row.reason), id(row.status)]
     : tab === 'counts' ? [id(row.count_no), storeName(app, row.store), id(row.count_date), id(row.status)]
-    : tab === 'returns' ? [id(row.return_no), departmentName(app, row.department), storeName(app, row.store), row.inventory_changes_applied ? 'Posted' : 'Draft']
+    : tab === 'returns' ? [id(row.return_no), departmentName(app, row.department), storeName(app, row.store), returnMovement(row).label]
       : tab === 'reorder' ? [itemName(app, row.item), storeName(app, row.store) || 'All stores', `Min ${row.minimum_level}`, `Reorder ${row.reorder_quantity}`]
         : tab === 'batches' ? [itemName(app, row.item), storeName(app, row.store), `Remaining ${row.remaining_quantity}`, id(row.expiry_date) || 'No expiry']
-          : [departmentName(app, row.department), itemName(app, row.item), `${row.quantity} × ${row.unit_cost}`, id(row.consumed_on)]
+          : [departmentName(app, row.department), itemName(app, row.item), recordedAmount(row.quantity) + ' base units', row.stock_issue_item ? 'Signed issue' : row.goods_receipt_item ? 'Direct receipt' : 'Source not recorded', id(row.consumed_on)]
   const titles: Record<Tab, string> = { requests: stage === 'department' ? 'Requests awaiting Department Head approval' : stage === 'stores' ? 'Requests awaiting Store Keeper action' : stage === 'shortage' ? 'Store Requisitions ready to forward' : stage === 'issue' ? 'Requests ready to issue' : 'My requests', issues: 'Issue vouchers', transfers: 'Inter-store transfers', adjustments: 'Stock adjustments', counts: 'Stock counts', returns: 'Department returns', reorder: 'Low-stock reorder queue', batches: 'Inventory batches and expiry', consumption: 'Department consumption' }
-  const statuses = Array.from(new Set(stageRows.map((row) => id(row.status)).filter(Boolean)))
+  const statuses = Array.from(new Set(stageRows.map(rowStatusKey).filter(Boolean)))
   const view=registerPage(rows,page,25)
   const hasFilters = Boolean(query || status || dateFrom || dateTo)
   const clearFilters = () => { setQuery(''); setStatus(''); setDateFrom(''); setDateTo('') }
@@ -1127,7 +1144,7 @@ function Records({ tab, data, app, stage, onSelect, onNewRequisition }: { tab: T
     </div>
     <div className="inventory-record-filters" style={{ display: 'grid', gap: 8, padding: 12, borderBottom: '1px solid var(--border)', background: 'var(--surface-2)' }}>
       <label className="inventory-filter-field inventory-filter-search"><span>Search</span><input aria-label="Search records" placeholder={requesterView ? "Requisition or item…" : "Reference or item…"} value={query} onChange={(e) => setQuery(e.target.value)} style={control} /></label>
-      <label className="inventory-filter-field"><span>Status</span><select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)} style={control}><option value="">All statuses</option>{statuses.map((value) => <option key={value} value={value}>{statusLabel(value)}</option>)}</select></label>
+      <label className="inventory-filter-field"><span>Status</span><select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)} style={control}><option value="">All statuses</option>{statuses.map((value) => <option key={value} value={value}>{rowStatusLabel(value)}</option>)}</select></label>
       <label className="inventory-filter-field"><span>From</span><input aria-label="From date" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} style={control} /></label>
       <label className="inventory-filter-field"><span>To</span><input aria-label="To date" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} style={control} /></label>
       {hasFilters && <button type="button" className="inventory-clear-filters" onClick={clearFilters} style={secondary}><Icon name="filter_alt_off" size={16} />Clear</button>}
@@ -1156,9 +1173,17 @@ function Records({ tab, data, app, stage, onSelect, onNewRequisition }: { tab: T
 }
 
 function InventoryRecordDrawer({ tab, row, data, app, close }: { tab: Tab; row: Row; data: Record<string, Row[]>; app: any; close: () => void }) {
+  const movement = tab === 'issues' ? issueMovement(row) : tab === 'transfers' ? transferMovement(row) : tab === 'returns' ? returnMovement(row) : null
+  const recordStatus = movement?.label ?? (id(row.status) || (row.inventory_changes_applied === true ? 'Posted' : row.inventory_changes_applied === false ? 'Draft' : 'Status not recorded'))
   if (['reorder', 'batches', 'consumption'].includes(tab)) {
     const title = tab === 'reorder' ? 'Reorder rule' : tab === 'batches' ? 'Inventory batch' : 'Department consumption'
-    const fields = Object.entries(row).filter(([key]) => !['id', 'created_by', 'updated_at'].includes(key))
+    const fields: Array<[string, unknown]> = tab === 'consumption' ? [
+      ['department', departmentName(app, row.department)], ['article', itemName(app, row.item)], ['quantity in article base units', recordedAmount(row.quantity)],
+      ['consumed on', row.consumed_on], ['source', row.stock_issue_item ? 'Signed department issue' : row.goods_receipt_item ? 'Accepted direct receipt' : 'Source not recorded'],
+      ['purpose', row.purpose],
+      ...(['cost controller', 'financial manager', 'general manager'].includes(id(app.user.role).toLowerCase())
+        ? [['recorded unit cost (currency not supplied)', recordedAmount(row.unit_cost)], ['recorded total cost (currency not supplied)', recordedAmount(row.total_cost)]] as Array<[string, unknown]> : [])
+    ] : Object.entries(row).filter(([key]) => !['id', 'created_by', 'updated_at'].includes(key))
     return <><div onClick={close} style={{ position: 'fixed', inset: 0, zIndex: 80, background: 'rgba(15,23,42,.38)' }} /><aside className="procurement-detail-drawer inventory-print-document" style={{ position: 'fixed', top: 0, right: 0, bottom: 0, zIndex: 81, width: 520, maxWidth: '94vw', padding: 22, overflowY: 'auto', background: 'var(--surface)', boxShadow: '-12px 0 32px rgba(15,23,42,.18)' }}><div style={{ display: 'flex', alignItems: 'center', marginBottom: 20 }}><div><div style={{ color: 'var(--text-faint)', fontSize: 10, fontWeight: 700, textTransform: 'uppercase' }}>{title}</div><h2 style={{ margin: '4px 0 0', fontSize: 19 }}>{itemName(app, row.item)}</h2></div><button onClick={close} style={{ marginLeft: 'auto', width: 32, height: 32, border: 0, borderRadius: 6, cursor: 'pointer' }}><Icon name="close" size={18} /></button></div><div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>{fields.map(([key, value]) => <div key={key} style={{ minHeight: 65, padding: 12, borderBottom: '1px solid var(--border)' }}><div style={{ color: 'var(--text-faint)', fontSize: 9.5, textTransform: 'uppercase' }}>{key.replace(/_/g, ' ')}</div><div style={{ marginTop: 5, color: 'var(--text)', fontSize: 12, fontWeight: 600 }}>{id(value) || '—'}</div></div>)}</div></aside></>
   }
   const configs: Record<string, { title: string; ref: string; lines: Row[] }> = {
@@ -1178,7 +1203,7 @@ function InventoryRecordDrawer({ tab, row, data, app, close }: { tab: Tab; row: 
     ['Rejection reason', id(row.rejection_reason) || '—'],
   ] : tab === 'issues' ? [
     ['Store', storeName(app, row.store)], ['Issue date', id(row.issue_date)],
-    ['Acknowledged by', id(row.received_by_name) || 'Not acknowledged'], ['Posting', row.inventory_changes_applied ? 'Posted' : 'Draft'],
+    ['Acknowledged by', id(row.received_by_name) || 'Receiver not recorded'], ['Dispatch', formatDateTime(id(row.dispatched_at)) || 'Not recorded'], ['Signed pickup', formatDateTime(id(row.signed_at)) || 'Not recorded'],
   ] : tab === 'transfers' ? [
     ['Source', storeName(app, row.from_store)], ['Destination', storeName(app, row.to_store)],
     ['Approved', row.approved_at ? id(row.approved_at) : 'Pending approval'], ['Dispatched', id(row.dispatched_at) || 'Not dispatched'],
@@ -1195,18 +1220,19 @@ function InventoryRecordDrawer({ tab, row, data, app, close }: { tab: Tab; row: 
   ]
   const lineQuantity = (line: Row) => tab === 'requests' ? `Requested ${line.base_quantity_requested} · Carried forward ${line.quantity_approved} · Issued ${line.quantity_issued}`
     : tab === 'counts' ? `System ${line.system_quantity} · Physical ${line.physical_quantity} · Variance ${num(line.physical_quantity) - num(line.system_quantity)}`
-      : tab === 'adjustments' ? `Change ${line.quantity_change}` : `Quantity ${line.base_quantity || line.quantity}`
+      : tab === 'adjustments' ? `Change ${line.quantity_change}` : `Quantity ${recordedAmount(line.base_quantity ?? line.quantity)}${line.base_quantity != null ? ' base units' : ' (recorded unit)'}`
   return <>
     <div onClick={close} style={{ position: 'fixed', inset: 0, zIndex: 80, background: 'rgba(15,23,42,.38)' }} />
     <aside className="procurement-detail-drawer inventory-print-document" role="dialog" aria-modal="true" style={{ position: 'fixed', top: 0, right: 0, bottom: 0, zIndex: 81, width: 560, maxWidth: '94vw', display: 'flex', flexDirection: 'column', background: 'var(--surface)', boxShadow: '-12px 0 32px rgba(15,23,42,.18)', animation: 'slideIn .2s ease' }}>
-      <header className="screen-document-view" style={{ padding: '19px 22px', display: 'flex', alignItems: 'center', gap: 12, borderBottom: '1px solid var(--border)' }}><span style={{ width: 40, height: 40, display: 'grid', placeItems: 'center', borderRadius: 8, color: 'var(--accent)', background: 'var(--accent-soft)' }}><Icon name="inventory_2" size={21} /></span><div style={{ flex: 1 }}><div style={{ color: 'var(--text-faint)', fontSize: 10.5, textTransform: 'uppercase', fontWeight: 700 }}>{config.title}</div><div style={{ marginTop: 3, color: 'var(--text)', fontSize: 18, fontWeight: 750 }}>{config.ref}</div></div><span style={{ color: 'var(--accent)', background: 'var(--accent-soft)', padding: '4px 9px', borderRadius: 20, fontSize: 10.5, fontWeight: 700 }}>{id(row.status) || (row.inventory_changes_applied ? 'Posted' : 'Draft')}</span><button onClick={close} aria-label="Close" style={{ width: 32, height: 32, border: 0, borderRadius: 6, background: 'var(--surface-2)', cursor: 'pointer' }}><Icon name="close" size={18} /></button></header>
+      <header className="screen-document-view" style={{ padding: '19px 22px', display: 'flex', alignItems: 'center', gap: 12, borderBottom: '1px solid var(--border)' }}><span style={{ width: 40, height: 40, display: 'grid', placeItems: 'center', borderRadius: 8, color: 'var(--accent)', background: 'var(--accent-soft)' }}><Icon name="inventory_2" size={21} /></span><div style={{ flex: 1 }}><div style={{ color: 'var(--text-faint)', fontSize: 10.5, textTransform: 'uppercase', fontWeight: 700 }}>{config.title}</div><div style={{ marginTop: 3, color: 'var(--text)', fontSize: 18, fontWeight: 750 }}>{config.ref}</div></div><span style={{ color: 'var(--accent)', background: 'var(--accent-soft)', padding: '4px 9px', borderRadius: 20, fontSize: 10.5, fontWeight: 700 }}>{recordStatus}</span><button onClick={close} aria-label="Close" style={{ width: 32, height: 32, border: 0, borderRadius: 6, background: 'var(--surface-2)', cursor: 'pointer' }}><Icon name="close" size={18} /></button></header>
       <div className="screen-document-view" style={{ flex: 1, overflowY: 'auto', padding: 22 }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>{details.map(([label, value]) => <div key={label} style={{ minHeight: 68, padding: 13, borderBottom: '1px solid var(--border)' }}><div style={{ color: 'var(--text-faint)', fontSize: 9.5, fontWeight: 700, textTransform: 'uppercase' }}>{label}</div><div style={{ marginTop: 5, color: 'var(--text)', fontSize: 12.5, fontWeight: 600 }}>{value}</div></div>)}</div>
+        {movement && <MovementNotice state={movement} />}
         {tab === 'requests' && <RequestTimeline row={row} app={app} />}
         <h3 style={{ margin: '24px 0 10px', fontSize: 13 }}>Items ({config.lines.length})</h3>
-        <div style={{ border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>{config.lines.map((line) => <div key={id(line.id)} style={{ padding: '12px 14px', borderBottom: '1px solid var(--border)' }}><div style={{ color: 'var(--text)', fontSize: 12.5, fontWeight: 650 }}>{itemName(app, line.item)}</div><div style={{ marginTop: 4, color: 'var(--text-faint)', fontSize: 11.5 }}>{lineQuantity(line)}</div>{line.remarks && <div style={{ marginTop: 3, color: 'var(--text-muted)', fontSize: 11 }}>{id(line.remarks)}</div>}</div>)}{!config.lines.length && <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-faint)', fontSize: 12 }}>No line items.</div>}</div>
+        <div style={{ border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>{config.lines.map((line) => <div key={id(line.id)} style={{ padding: '12px 14px', borderBottom: '1px solid var(--border)' }}><div style={{ color: 'var(--text)', fontSize: 12.5, fontWeight: 650 }}>{itemName(app, line.item)}</div><div style={{ marginTop: 4, color: 'var(--text-faint)', fontSize: 11.5 }}>{lineQuantity(line)}</div>{(line.condition_note || line.remarks) && <div style={{ marginTop: 3, color: 'var(--text-muted)', fontSize: 11 }}>{id(line.condition_note || line.remarks)}</div>}</div>)}{!config.lines.length && <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-faint)', fontSize: 12 }}>No line items.</div>}</div>
       </div>
-      <InventoryPrintSheet propertyName={app.currentBranch} title={config.title} reference={config.ref} status={id(row.status) || (row.inventory_changes_applied ? 'Posted' : 'Draft')} details={details} lines={config.lines} lineQuantity={lineQuantity} itemLabel={(line) => itemName(app, line.item)} />
+      <InventoryPrintSheet propertyName={app.currentBranch} title={config.title} reference={config.ref} status={recordStatus} details={details} lines={config.lines} lineQuantity={lineQuantity} itemLabel={(line) => itemName(app, line.item)} />
       <footer className="screen-document-view" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '14px 22px', borderTop: '1px solid var(--border)' }}><button onClick={() => window.print()} style={secondary}><Icon name="print" size={17} />Print document</button><button onClick={close} style={secondary}>Close</button></footer>
     </aside>
   </>

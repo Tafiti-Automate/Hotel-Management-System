@@ -14,12 +14,13 @@
    "Issued / transferred" and reports cumulative *outgoing* ledger quantities
    from real store issues, physical-to-transit dispatches and store transfers.
    Pending reservations remain separately recorded and visible in the detail
-   drawer; Available still equals physical SOH minus reserved.
-4. **Partial receipts**: recording a GRN does not increase SOH until accepted
-   quantities are verified and posted by Storekeeper. SOH shows a visible
-   unposted GRN alert and navigates to the authorized posting queue. A partial
-   4-of-10 LPO receipt must post 4, keep the LPO partially received and never
-   silently post the remaining 6.
+   drawer; Available equals physical SOH minus reserved and quarantined stock (see recorded balance evidence).
+4. **Partial receipts**: in the approved receiving workflow, the Receiving Clerk's
+   saved and locked blind count/inspection posts only accepted quantities to SOH
+   atomically. No second Stores posting is required. A partial 4-of-10 delivery
+   increases stock by the accepted 4 only and leaves the other 6 outstanding.
+   Existing legacy/manual unposted GRNs remain visible in the authorized Stores
+   posting queue; posted GRNs are never posted a second time.
 
 QA: test multiple stores with duplicate names across branch, destination
 security rejection, quantity-only requester responses, valued Stores dispatch,
