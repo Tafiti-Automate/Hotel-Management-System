@@ -237,3 +237,21 @@ html:not([data-theme="dark"]) .hs-selling-workspace .hs-menu-subtotal{background
 @media(max-width:1100px){.amm-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.amm-search{grid-column:1/-1}.amm-quiet{justify-self:start}}
 @media(max-width:650px){.amm-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.amm-metric{padding:10px;gap:7px}.amm-metric-icon{width:32px;height:32px}.amm-metric strong{font-size:20px}.amm-heading-icon{width:42px;height:42px}.amm-heading{align-items:flex-start}.amm-panel-head,.amm-filters,.amm-pagination{padding:11px}.amm-editor-grid,.amm-save{grid-template-columns:minmax(0,1fr);padding:12px}.amm-table{min-width:0}.amm-table th:nth-child(2),.amm-table td:nth-child(2),.amm-table th:nth-child(3),.amm-table td:nth-child(3){display:none}.amm-table th,.amm-table td{padding:9px 6px}.amm-item{min-width:0;gap:5px}.amm-item-icon{display:none}.amm-edit{padding:5px}.amm-edit svg{display:none}.amm-price{font-size:11px}.amm-status{font-size:10px;padding:3px 4px}}
 @media(prefers-reduced-motion:reduce){.amm-spinner{animation:none}}
+
+/* Kitchen station is now reachable for its assigned chef role. Keep status text
+   visible, use green/gold rather than blue, and make controls finger-sized. */
+.application-root.screen-app .neo-workspace .hs-kitchen-workspace .hs-kot-seen {
+ border-color:#4a7964!important;background:color-mix(in srgb,#4a7964 9%,var(--surface-2));
+}
+.application-root.screen-app .neo-workspace .hs-kitchen-workspace .hs-kot-card-head {flex-wrap:wrap;min-width:0}
+.application-root.screen-app .neo-workspace .hs-kitchen-workspace .hs-kot-card-head strong{overflow-wrap:anywhere}
+.application-root.screen-app .neo-workspace .hs-kitchen-workspace .hs-kot-card footer {flex-wrap:wrap}
+@media(max-width:620px){
+ .application-root.screen-app .neo-workspace .hs-kitchen-workspace .hs-kot-card .hs-button{min-height:44px;font-size:13px!important}
+ .application-root.screen-app .neo-workspace .hs-kitchen-workspace .hs-kot-card li{font-size:14px}
+ .application-root.screen-app .neo-workspace .hs-kitchen-workspace .hs-kot-card p,.application-root.screen-app .neo-workspace .hs-kitchen-workspace .hs-kot-card small{font-size:12px}
+}
+
+.application-root.screen-app .neo-workspace .hs-pos-management-grid .hs-table{min-width:0!important;width:100%;table-layout:auto}
+.application-root.screen-app .neo-workspace .hs-pos-management-grid .hs-table :is(th,td){white-space:normal;overflow-wrap:anywhere}
+@media(max-width:620px){.application-root.screen-app .neo-workspace .hs-pos-management-grid .hs-table{min-width:360px!important}.application-root.screen-app .neo-workspace .hs-pos-management-grid .hs-table-wrap{overflow-x:auto}}

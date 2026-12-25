@@ -5,10 +5,8 @@ import { useApp } from '../state/AppContext'
 import { Icon } from './Icon'
 import { retailWorkspaceTheme } from '../lib/industryModules'
 import { Avatar } from './Avatar'
-import { canAccessRoute, canSwitchBranches, canSwitchModules, roleKey } from '../lib/access'
-
-interface NavItem { route: string; label: string; icon?: string }
-interface NavGroup { heading: string; items: NavItem[] }
+import { canAccessRoute, canSwitchBranches, canSwitchModules, operationsLandingFor, roleKey } from '../lib/access'
+import { prepareRoleNavigation, searchRoleNavigation, type NavGroup } from '../features/shared/roleNavigation'
 
 const roleNavigation: Record<string, NavGroup[]> = {
   receptionist: [{ heading: 'Front office', items: [{ route: 'front-desk-reservations', label: 'Reservations desk', icon: 'hotel' }] }],
@@ -31,10 +29,19 @@ const roleNavigation: Record<string, NavGroup[]> = {
     { route: 'front-office-reports', label: 'Front Office Reports', icon: 'bar_chart' },
     { route: 'front-office-config', label: 'Front Office Configuration', icon: 'settings' },
   ] }],
+  chef: [{ heading: 'Kitchen', items: [{ route:'kitchen-display', label:'Kitchen queue', icon:'restaurant' }] }],
+  'f&b manager': [{ heading: 'Food & beverage', items: [{ route:'pos-operations-management', label:'Restaurant & bar', icon:'restaurant_menu' }] }],
+  housekeeper: [{ heading:'Housekeeping', items:[{route:'housekeeping-centre',label:'My cleaning assignments',icon:'cleaning_services'}] }],
+  'housekeeping supervisor': [{ heading:'Housekeeping',items:[{route:'housekeeping-centre',label:'Housekeeping Management',icon:'cleaning_services'}] }],
+  'engineering supervisor': [{ heading:'Engineering',items:[{route:'maintenance-centre',label:'Maintenance tasks',icon:'build'}] }],
+  'laundry supervisor': [{ heading:'Laundry',items:[{route:'laundry-centre',label:'Laundry & linen',icon:'local_laundry_service'}] }],
+  'minibar supervisor': [{ heading:'Minibar',items:[{route:'minibar-centre',label:'Minibar management',icon:'local_bar'}] }],
+  'banquet & events supervisor': [{ heading:'Events',items:[{route:'events-centre',label:'Conference & events',icon:'event'}] }],
+  'recreation supervisor': [{ heading:'Recreation',items:[{route:'recreation-centre',label:'Recreation & wellness',icon:'pool'}] }],
   bartender: [{ heading: 'Bar', items: [{ route: 'bar-pos', label: 'Open bar checks', icon: 'point_of_sale' }] }],
   waiter: [{ heading: 'Restaurant', items: [{ route: 'bar-pos', label: 'Restaurant checks', icon: 'restaurant' }] }],
   cashier: [{ heading: 'Cashier', items: [{ route: 'bar-pos', label: 'POS check register', icon: 'receipt_long' }] }],
-  'bar supervisor': [{ heading: 'Bar supervision', items: [{ route: 'bar-pos', label: 'Bar check register', icon: 'point_of_sale' }] }],
+  'bar supervisor': [{ heading: 'Bar supervision', items: [{ route: 'bar-pos', label: 'Bar check register', icon: 'point_of_sale' },{route:'pos-operations-management',label:'Tables & restaurant bookings',icon:'restaurant_menu'}] }],
   'department supervisor': [
     { heading: 'Department', items: [
       { route: 'dashboard', label: 'Overview', icon: 'space_dashboard' },
@@ -65,14 +72,15 @@ const roleNavigation: Record<string, NavGroup[]> = {
     { heading: 'Insights', items: [{ route: 'reports', label: 'Reports', icon: 'bar_chart' }] },
   ],
   'store keeper': [
-    { heading: 'Stores', items: [
+    { heading: 'Daily store work', items: [
       { route: 'dashboard', label: 'Overview', icon: 'space_dashboard' },
-
-      { route: 'supplier-return-report', label: 'Report goods for supplier return', icon: 'report_problem' },
-      { route: 'department-returns-new', label: 'Department returns', icon: 'assignment_return' },
       { route: 'transfer-dispatch', label: 'Transfer fulfillment', icon: 'local_shipping' },
       { route: 'workflow-stores', label: 'Issue requests', icon: 'inventory' },
       { route: 'store-transfers', label: 'Transfers', icon: 'sync_alt' },
+      { route: 'department-returns-new', label: 'Department returns', icon: 'assignment_return' },
+      { route: 'supplier-return-report', label: 'Report goods for supplier return', icon: 'report_problem' },
+    ] },
+    { heading:'Inventory & shortages',items:[
       { route: 'stock-on-hand', label: 'Stock on Hand Control', icon: 'inventory' },
       { route: 'batches', label: 'Batches & expiry', icon: 'inventory_2' },
       { route: 'locations', label: 'Stores & locations', icon: 'warehouse' },
@@ -80,23 +88,25 @@ const roleNavigation: Record<string, NavGroup[]> = {
     ] },
   ],
   'cost controller': [
-    { heading: 'Supplier returns', items: [
-      { route: 'receiving-return-new', label: 'Return to supplier', icon: 'assignment_return' },
-    ] },
     { heading: 'Control desk', items: [
       { route: 'dashboard', label: 'Overview', icon: 'space_dashboard' },
       { route: 'stock-on-hand', label: 'Stock on Hand', icon: 'inventory' },
       { route: 'batches', label: 'Batches & expiry', icon: 'inventory_2' },
       { route: 'workflow-stores', label: 'Request control', icon: 'fact_check' },
       { route: 'waste-control', label: 'Waste audit', icon: 'delete_sweep' },
+      { route: 'receiving-return-new', label: 'Return to supplier', icon: 'assignment_return' },
+    ] },
+    { heading:'Food & beverage control',items:[
       { route: 'recipes-production', label: 'Recipe costing', icon: 'menu_book' },
       { route: 'pos-menu-management', label: 'Points of Sale Management', icon: 'restaurant_menu' },
       { route: 'pos-reconciliation', label: 'POS reconciliation', icon: 'point_of_sale' },
+      { route: 'menu-engineering', label: 'Menu sales analysis', icon: 'scatter_plot' },
+    ] },
+    { heading:'Stocktaking & reconciliation',items:[
       { route: 'store-inventory', label: 'Manage inventory', icon: 'inventory_2' },
       { route: 'stocktake-sheet', label: 'Physical stocktake', icon: 'checklist' },
       { route: 'stocktake-variance', label: 'Stocktake variances', icon: 'difference' },
       { route: 'month-end-stocktake', label: 'Month-end stocktake', icon: 'calendar_month' },
-      { route: 'menu-engineering', label: 'Menu sales analysis', icon: 'scatter_plot' },
     ] },
     { heading: 'Master data', items: [
       { route: 'suppliers', label: 'Suppliers', icon: 'local_shipping' },
@@ -135,11 +145,13 @@ const roleNavigation: Record<string, NavGroup[]> = {
       { route: 'approval-inbox', label: 'Approval inbox', icon: 'approval' },
       { route: 'workflow-procure', label: 'LPO workbench', icon: 'receipt_long' },
       { route: 'workflow-pay', label: 'Invoices & payments', icon: 'payments' },
+      { route: 'finance-invoice-matching', label: '3-way invoice matching', icon: 'fact_check' },
       { route: 'hr-payroll', label: 'Payroll approval', icon: 'account_balance_wallet' },
+    ] },
+    { heading:'Budgets & period close',items:[
       { route: 'finance-budgets', label: 'Monthly budgets', icon: 'table_chart' },
       { route: 'month-end-stocktake', label: 'Month-end inventory approval', icon: 'calendar_month' },
       { route: 'finance-period-close', label: 'Month-end close', icon: 'lock' },
-      { route: 'finance-invoice-matching', label: '3-way invoice matching', icon: 'fact_check' },
       { route: 'finance-governance', label: 'Finance governance', icon: 'account_balance' },
     ] },
     { heading: 'Insights', items: [{ route: 'reports', label: 'Reports', icon: 'bar_chart' }] },
@@ -254,15 +266,14 @@ export default function Sidebar() {
   ]
   const profileGroups = app.activeModule !== 'hr' && retailGroups.some(group=>group.items.some(item=>canAccessRoute(app.user,item.route)))
     ? [...retailGroups,...hotelGroups] : hotelGroups
-  const permittedGroups = profileGroups
-    .map((group) => ({ ...group, items: group.items.filter((item) => canAccessRoute(app.user, item.route)) }))
-    .filter((group) => group.items.length)
-  const query=menuQuery.trim().toLowerCase()
-  const groups=query?permittedGroups.map(group=>({...group,items:group.heading.toLowerCase().includes(query)?group.items:group.items.filter(item=>item.label.toLowerCase().includes(query))})).filter(group=>group.items.length):permittedGroups
+  const homeRoute=app.activeModule==='hr'&&canAccessRoute(app.user,'hr-dashboard')?'hr-dashboard':operationsLandingFor(app.user).route
+  const permittedGroups=prepareRoleNavigation(profileGroups,homeRoute,route=>canAccessRoute(app.user,route))
+  const query=menuQuery.trim()
+  const groups=searchRoleNavigation(permittedGroups,query)
   const menuCount=permittedGroups.reduce((count,group)=>count+group.items.length,0)
   // When a workspace opens, keep the corresponding navigation group visible.
   useEffect(()=>{const active=permittedGroups.find(group=>group.items.some(item=>item.route===app.navActive));if(active)setCollapsedGroups(old=>{if(!old.has(active.heading))return old;const next=new Set(old);next.delete(active.heading);return next})},[app.navActive,role,app.activeModule])
-  useEffect(()=>{setMenuQuery('')},[role,app.activeModule])
+  useEffect(()=>{setMenuQuery('');setCollapsedGroups(new Set(['front office manager','financial manager','general manager'].includes(role)?['POS operations','Hotel operations','Front Office controls','Hotel billing']:[]))},[app.user.id,app.user.branchId,role,app.activeModule])
 
   const branchLocked = !canSwitchBranches(app.user) && Boolean(app.user.branchId)
   const branchOptions = branchLocked
@@ -335,11 +346,13 @@ export default function Sidebar() {
       {!collapsed&&menuCount>=8&&<div className="neo-nav-search"><label className="neo-nav-search-field"><Icon name="search" size={16}/><input type="search" aria-label="Find a menu" placeholder="Find a menu…" value={menuQuery} onChange={e=>setMenuQuery(e.target.value)}/></label>{query&&<button type="button" className="neo-nav-search-clear" aria-label="Clear menu search" onClick={()=>setMenuQuery('')}><Icon name="close" size={15}/></button>}</div>}
       <nav className="neo-sidebar-nav" aria-label="Primary navigation">
         {query&&groups.length===0&&<p className="neo-nav-empty" role="status">No matching permitted menus.</p>}
+        {!query&&!groups.length&&<p className="neo-nav-empty" role="status">No work areas are assigned here. Ask your administrator to review your access.</p>}
         {groups.map((group) => {
           const groupId = `navigation-${group.heading.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
-          const groupCollapsed = !query&&collapsedGroups.has(group.heading)
+          const groupCollapsed = group.heading!=='Start here' && !query&&collapsedGroups.has(group.heading)
           return <section className={`neo-nav-group ${groupCollapsed ? 'is-collapsed' : ''}`} key={group.heading} aria-labelledby={!collapsed?`${groupId}-label`:undefined}>
-            {!collapsed && <button
+            {!collapsed && group.heading==='Start here' && <div className="neo-nav-heading axis-start-heading" id={`${groupId}-label`}><span>Start here</span></div>}
+            {!collapsed && group.heading!=='Start here' && <button
               id={`${groupId}-label`}
               type="button"
               className="neo-nav-heading"

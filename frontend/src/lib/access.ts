@@ -242,7 +242,7 @@ export function isStoresManager(user: Pick<AccessUser, 'role'>): boolean {
 }
 
 const retailPreviewRoles = new Set(['cashier','general manager','financial manager','cost controller','system administrator'])
-const hospitalityOnly = new Set(['bar-pos','front-desk-reservations','front-desk-rooms','pos-menu-management','recipes-production','recipes-detail','menu-engineering','pos-control','pos-reconciliation','pos-report-centre','hotel-night-audit','accommodation-billing','housekeeping-centre','maintenance-centre','laundry-centre','minibar-centre','events-centre','recreation-centre','lost-property-centre','membership-centre','delivery-centre'])
+const hospitalityOnly = new Set(['kitchen-display','pos-operations-management','bar-pos','front-desk-reservations','front-desk-rooms','pos-menu-management','recipes-production','recipes-detail','menu-engineering','pos-control','pos-reconciliation','pos-report-centre','hotel-night-audit','accommodation-billing','housekeeping-centre','maintenance-centre','laundry-centre','minibar-centre','events-centre','recreation-centre','lost-property-centre','membership-centre','delivery-centre'])
 
 export function canAccessRoute(user: AccessUser, route: string): boolean {
   if((user.industryModules!=null||user.deploymentProfile==='combined')&&!industryRouteAllowed(user,route))return false
@@ -258,6 +258,9 @@ export function canAccessRoute(user: AccessUser, route: string): boolean {
   if (route === 'retail-checkout-preview') return isRetailWorkspace(user) && (user.isSuperuser || retailPreviewRoles.has(role))
   if (isRetailWorkspace(user) && (hospitalityOnly.has(route) || route.startsWith('front-office-'))) return false
   if (isRetailWorkspace(user) && role === 'cashier') return false
+  // Expose existing role-specific hospitality workspaces; keep server role and permissions authoritative.
+  if(route==='kitchen-display')return !user.isSuperuser && Boolean(user.branchId&&user.employeeId) && role==='chef' && hasIndustryModule(user,'hospitality') && user.permissions.includes('hospitality.view_kitchenorderticket') && user.permissions.includes('hospitality.change_kitchenorderticket')
+  if(route==='pos-operations-management')return !user.isSuperuser && Boolean(user.branchId&&user.employeeId) && ['f&b manager','bar supervisor'].includes(role) && hasIndustryModule(user,'hospitality') && user.permissions.includes('hospitality.view_postable') && user.permissions.includes('hospitality.view_posmembership') && user.permissions.includes('hospitality.view_posreservation')
   const departmentRoutes: Record<string,string> = {'engineering supervisor':'maintenance-centre','laundry supervisor':'laundry-centre','minibar supervisor':'minibar-centre','banquet & events supervisor':'events-centre','recreation supervisor':'recreation-centre'}
   if (departmentRoutes[role]) return !user.isSuperuser && route === departmentRoutes[role]
   if (route === 'security-centre') return Boolean(user.isSuperuser || role === 'system administrator')
@@ -342,6 +345,8 @@ export function operationsLandingFor(user: AccessUser): { route: string; crumb: 
     'store keeper': { route: 'dashboard', crumb: 'Store Keeper dashboard' },
     'cost controller': { route: 'dashboard', crumb: 'Cost Controller dashboard' },
     'procurement manager': { route: 'dashboard', crumb: 'Procurement dashboard' },
+    'procurement officer': { route: 'dashboard', crumb: 'Procurement dashboard' },
+    'system administrator': { route: 'dashboard', crumb: 'System administration' },
     'financial manager': { route: 'dashboard', crumb: 'Financial approvals dashboard' },
     'accounts payable clerk': { route: 'workflow-pay', crumb: 'Supplier invoices & payment' },
     'general manager': { route: 'dashboard', crumb: 'Final approvals dashboard' },
@@ -356,6 +361,8 @@ export function operationsLandingFor(user: AccessUser): { route: string; crumb: 
     'minibar supervisor': {route:'minibar-centre',crumb:'Minibar Management'},
     'banquet & events supervisor': {route:'events-centre',crumb:'Conference & Events'},
     'recreation supervisor': {route:'recreation-centre',crumb:'Recreation & Wellness'},
+    chef: { route: 'kitchen-display', crumb: 'Kitchen queue' },
+    'f&b manager': { route: 'pos-operations-management', crumb: 'Restaurant & bar management' },
     bartender: { route: 'bar-pos', crumb: 'Bar POS' },
     waiter: { route: 'bar-pos', crumb: 'Restaurant orders' },
     cashier: { route: 'bar-pos', crumb: 'Cashier POS register' },

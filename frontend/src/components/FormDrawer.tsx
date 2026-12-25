@@ -3,7 +3,9 @@ import { useDrawerFocus } from '../lib/useDrawerFocus'
 import { useApp } from '../state/AppContext'
 import { HelpLabel } from './HelpLabel'
 import { Icon } from './Icon'
-import { cfg, getOptions, type Row } from '../lib/data'
+import { cfg, getOptions, type Row, type FieldDef } from '../lib/data'
+import { fieldRequired, validateVisibleFields, firstInvalidPage } from '../features/shared/formFieldUX'
+import './shared-form-table-ux.css'
 import { normalizeUgandaPhone, UGANDA_PHONE_HINT } from '../lib/ugandaPhone'
 import { EMPLOYEE_REGISTRATION_STEPS, formWizardPages } from '../features/shared/formWizard'
 import { errorMessage, readBackendPayload } from '../lib/api'
@@ -71,6 +73,9 @@ export default function FormDrawer() {
   const drawerRef=useRef<HTMLDivElement>(null)
   const [values, setValues] = useState<Row>({})
   const [step, setStep] = useState(0)
+  const [fieldErrors,setFieldErrors]=useState<Record<string,string>>({})
+  const [invalidField,setInvalidField]=useState('')
+  const [hasChanges,setHasChanges]=useState(false)
   const [requestedSearchField, setRequestedSearchField] = useState('')
   const searchInputRefs = useRef<Record<string, HTMLInputElement | null>>({})
   const [employeePhoto, setEmployeePhoto] = useState<File | null>(null)
@@ -112,7 +117,7 @@ export default function FormDrawer() {
 
   // Refreshes must not overwrite a draft or regenerate its request reference.
   useEffect(() => {
-    if (!f) {seededTarget.current=null;dirty.current=false;return}
+    if (!f) {seededTarget.current=null;dirty.current=false;setHasChanges(false);setFieldErrors({});setInvalidField('');return}
     if(seededTarget.current===f&&(dirty.current||saving.current))return
     seededTarget.current=f
     if(f.entity==='employees'&&!f.id)registrationKey.current=crypto.randomUUID()
@@ -179,6 +184,7 @@ export default function FormDrawer() {
       seed.registrationDesignationId=f.id?String(seed.registrationDesignationId||existing?.designationRecordId||''):''
     }
     dirty.current=false
+    setHasChanges(false);setFieldErrors({});setInvalidField('')
     setValues(seed)
     setRequestAccess(false);setRequestedRole('');setAccessReason('')
     setEmployeePhoto(null)
@@ -213,6 +219,15 @@ export default function FormDrawer() {
     })
     return () => window.cancelAnimationFrame(frame)
   }, [f?.entity, requestedSearchField, step])
+
+  useEffect(()=>{
+    if(!invalidField||!f)return
+    const frame=window.requestAnimationFrame(()=>{
+      drawerRef.current?.querySelector<HTMLElement>('[id="form-field-'+invalidField+'"]')?.focus()
+      setInvalidField('')
+    })
+    return ()=>window.cancelAnimationFrame(frame)
+  },[invalidField,step,Boolean(f)])
 
   if (!f) return null
   const conf = cfg[f.entity]
@@ -258,9 +273,81 @@ export default function FormDrawer() {
     ? String(app.data.categories.find((category) => category.id === f.id)?.name || '')
     : ''
 
-  const setVal = (key: string, raw: string, numeric: boolean) =>
+  const optionsFor=(fd:FieldDef)=>{
+    let options = fd.opts === 'categoryParents'
+      ? categoryParentOptions(getOptions(fd.opts, app.data), app.data.categories, editingCategoryName)
+      : getOptions(fd.opts || '', app.data)
+    if (fd.opts === 'branches' && f.entity === 'employees' && roleKey === 'hr manager') {
+      const assigned = app.data.branches.find((branch) =>
+        String(branch.id) === String(app.user.branchId)
+      )
+      options = assigned
+        ? app.data.branches
+            .filter((branch) => assigned.hotelId
+              ? branch.hotelId === assigned.hotelId
+              : branch.id === assigned.id)
+            .map((branch) => String(branch.name))
+        : []
+    }
+    if (fd.opts === 'branches' && f.entity === 'locations' && roleKey === 'cost controller') {
+      const assigned = app.data.branches.find((branch) =>
+        String(branch.id) === String(app.user.branchId)
+      )
+      options = assigned
+        ? app.data.branches
+          .filter((branch) => assigned.hotelId
+            ? branch.hotelId === assigned.hotelId
+            : branch.id === assigned.id)
+          .map((branch) => String(branch.name))
+        : []
+    }
+    
+    if (fd.opts === 'itemGroups') {
+      options = app.data.categories
+        .filter((category) => String(category.parent) === String(values.majorGroup))
+        .map((category) => String(category.name))
+
+    }
+    if (fd.opts === 'uoms' && f.entity === 'itemUnits' && values.item) {
+      const article = app.data.items.find((item) => item.name === values.item)
+      options = values.role === 'Base unit'
+        ? options.filter((option) => option === article?.uom)
+        : options.filter((option) => option !== article?.uom)
+    }
+    if (fd.opts === 'uoms' && f.entity === 'supplierItems' && values.article) {
+      const article = app.data.items.find((item) => item.name === values.article)
+      const configured = app.data.itemUnits
+        .filter((entry) => entry.itemId === article?.id && entry.status === 'Active' && ['Purchase unit', 'Alternate unit'].includes(String(entry.role)))
+        .map((entry) => String(entry.unit))
+      options = Array.from(new Set([String(article?.uom || ''), ...configured].filter(Boolean)))
+    }
+    // Preserve an unchanged historical selection when catalogue options exclude
+    // it. Never add an arbitrary typed value or retain it after a dependency changes.
+    const current=String(values[fd.key]??'')
+    const savedValue=String(editingRecord?.[fd.key]??'')
+    const sameDependencies=(f.entity!=='supplierItems'||fd.key!=='unit'||values.article===editingRecord?.article)
+      &&(f.entity!=='itemUnits'||fd.key!=='unit'||(values.item===editingRecord?.item&&values.role===editingRecord?.role))
+      &&(f.entity!=='items'||fd.key!=='category'||app.data.categories.some(row=>String(row.name)===savedValue&&String(row.parent)===String(values.majorGroup)))
+    if(f.id&&current&&current===savedValue&&sameDependencies&&!options.includes(current)&&getOptions(fd.opts||'',app.data).includes(current))options=[current,...options]
+    return options
+  }
+  const target={entity:f.entity,preset:f.preset,newEmployee}
+  const checkFields=(fieldsToCheck:readonly FieldDef[])=>{
+    const errors=validateVisibleFields(target,fieldsToCheck,values,field=>field.type==='select'?optionsFor(field as FieldDef):undefined)
+    setFieldErrors(errors)
+    const key=Object.keys(errors)[0]
+    if(key){
+      const page=firstInvalidPage(wizardPages,errors)
+      if(page>=0)setStep(page)
+      setInvalidField(key)
+      return false
+    }
+    return true
+  }
+
+  const setVal = (key: string, raw: string, _numeric: boolean) =>
     setValues((v) => {
-      const next = { ...v, [key]: numeric ? Number(raw || 0) : raw }
+      const next = { ...v, [key]: raw }
       if (f.entity === 'requisitions' && key === 'request_type' && raw === 'hotel_purchase') {
         next.department = ''
         next.requester = ''
@@ -270,6 +357,7 @@ export default function FormDrawer() {
         if (raw === 'Base unit') next.conversionFactor = 1
       }
       if (f.entity === 'items' && key === 'majorGroup') next.category = ''
+      if ((f.entity==='supplierItems'&&key==='article'||f.entity==='itemUnits'&&key==='item')&&raw!==String(v[key]??'')) next.unit=''
       return next
     })
 
@@ -293,6 +381,7 @@ export default function FormDrawer() {
     return true
   }
   const submit = async () => {
+    if(!checkFields(visibleFields))return
     if(newEmployee){for(let i=0;i<3;i++){if(!validateRegistrationStep(i)){setStep(i);return}}}
     if(newEmployee&&!registrationOptions){app.showWorkflowAlert('Registration options unavailable','Reload the authorized property and department options before saving.','warning');return}
     if(newEmployee&&(!values.registrationPropertyId||!values.registrationDepartmentId||!String(values.designation||'').trim())){app.showWorkflowAlert('Complete employment details','Choose an authorized property, department and job title.','warning');return}
@@ -403,7 +492,7 @@ export default function FormDrawer() {
   return (
     <>
       <div className="form-overlay" onClick={app.formSaving ? undefined : closeDrawer} style={{ position: 'fixed', inset: 0, zIndex: 70, background: 'rgba(16,17,33,.4)' }} />
-      <div ref={drawerRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} aria-busy={app.formSaving} className="form-drawer" onChangeCapture={()=>{dirty.current=true}} style={{ position: 'fixed', top: 0, right: 0, bottom: 0, zIndex: 71, width: newEmployee?640:520, maxWidth: '94vw', background: 'var(--surface)', boxShadow: '-8px 0 28px rgba(15,23,42,.16)', display: 'flex', flexDirection: 'column', animation: 'slideIn var(--axis-motion-drawer, 180ms) ease-out' }}>
+      <div ref={drawerRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} aria-busy={app.formSaving} className="form-drawer" onChangeCapture={e=>{dirty.current=true;setHasChanges(true);const key=(e.target as HTMLElement).id?.replace('form-field-','');if(key)setFieldErrors(old=>{if(!old[key])return old;const next={...old};delete next[key];return next})}} style={{ position: 'fixed', top: 0, right: 0, bottom: 0, zIndex: 71, width: newEmployee?640:520, maxWidth: '94vw', background: 'var(--surface)', boxShadow: '-8px 0 28px rgba(15,23,42,.16)', display: 'flex', flexDirection: 'column', animation: 'slideIn var(--axis-motion-drawer, 180ms) ease-out' }}>
         <div className="form-page-header" style={{ padding: '18px 22px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div className="form-page-title">
             <div style={{ fontSize: 17, fontWeight: 650, color: 'var(--text)' }}>{title}</div>
@@ -427,6 +516,8 @@ export default function FormDrawer() {
 
         {newEmployee&&<div aria-label="Registration progress" style={{display:'grid',gridTemplateColumns:'repeat(4,minmax(0,1fr))',gap:6,padding:'10px 22px',background:'var(--surface-2)'}}>{EMPLOYEE_REGISTRATION_STEPS.map((label,index)=><span key={label} aria-current={index===step?'step':undefined} style={{fontSize:11,fontWeight:index===step?800:500,color:index===step?'var(--accent)':'var(--text-muted)'}}>{index+1}. {label}</span>)}</div>}
         <div className="form-body" style={{ flex: 1, overflowY: 'auto', padding: 22, display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <p className="axis-form-required-note"><span aria-hidden="true">*</span> Required fields</p>
+          {Object.keys(fieldErrors).length>0&&<div className="axis-form-error-summary" role="alert"><Icon name="info" size={17}/><span>Review the highlighted fields before continuing. Your entries are still here.</span></div>}
           {f.entity === 'employees' && (!newEmployee||step===0) && <section style={{ display: 'grid', gridTemplateColumns: '88px minmax(0,1fr)', gap: 18, padding: 18, border: '1px solid color-mix(in srgb, var(--accent) 16%, var(--border))', borderRadius: 14, background: 'linear-gradient(180deg, color-mix(in srgb, var(--accent) 4%, white), var(--surface))', boxShadow: '0 1px 2px rgba(15,23,42,.04)' }}>
             <span style={{ width: 88, height: 88, flex: 'none', borderRadius: '50%', overflow: 'hidden', display: 'grid', placeItems: 'center', background: employeePhotoPreview ? 'var(--surface)' : 'linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, white), color-mix(in srgb, var(--accent) 8%, white))', border: '1px solid color-mix(in srgb, var(--accent) 16%, var(--border))', color: 'var(--accent)', fontSize: 24, fontWeight: 850, boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.55)' }}>
               {employeePhotoPreview ? <img src={employeePhotoPreview} alt="Employee preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : String(`${values.firstName || ''} ${values.lastName || ''}`.trim() || 'EP').split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()}
@@ -470,59 +561,11 @@ export default function FormDrawer() {
               const property=fd.key==='branch',department=fd.key==='department'
               const choices=property?registrationOptions?.properties||[]:department?registrationOptions?.departments||[]:(registrationOptions?.designations||[]).filter(row=>String(row.department)===String(values.registrationDepartmentId))
               const key=property?'registrationPropertyId':department?'registrationDepartmentId':'registrationDesignationId'
-              return <div key={fd.key}><label style={{fontSize:12,fontWeight:700,color:'var(--text-muted)'}}>{property?'Property':fd.label}</label><select aria-label={property?'Property':fd.label} disabled={!registrationOptions||app.formSaving||(!property&&!department&&!values.registrationDepartmentId)} value={String(values[key]||'')} onChange={e=>{const id=e.target.value;const chosen=choices.find(row=>String(row.id)===id);setValues(old=>({...old,[key]:id,[fd.key]:String(chosen?.name||chosen?.title||''),...(department?{registrationDesignationId:'',designation:''}:{})}))}} style={{display:'block',width:'100%',height:42,padding:'0 12px',border:'1px solid var(--border)',background:'var(--surface-2)',color:'var(--text)',borderRadius:10,marginTop:7}}><option value="">{fd.key==='designation'?'Choose designation or enter job title below':'Select '+(property?'property':'department')}</option>{choices.map(row=><option key={String(row.id)} value={String(row.id)}>{String(row.name||row.title)}{property&&row.hotel?' · '+String(row.hotel):''}</option>)}</select>{fd.key==='designation'&&!values.registrationDesignationId&&<input aria-label="Job title" disabled={!values.registrationDepartmentId} value={String(values.designation||'')} onChange={e=>setVal('designation',e.target.value,false)} placeholder="Enter job title if not configured" maxLength={100} style={{width:'100%',height:42,marginTop:8,padding:10,border:'1px solid var(--border)',background:'var(--surface-2)',color:'var(--text)',borderRadius:10}}/>}</div>
+              return <div key={fd.key}><label htmlFor={'form-field-'+fd.key} style={{fontSize:12,fontWeight:700,color:'var(--text-muted)'}}>{property?'Property':fd.label}{(property||department)&&<span className="axis-required-star" aria-hidden="true"> *</span>}</label><select id={'form-field-'+fd.key} aria-required={property||department||undefined} aria-label={property?'Property':fd.label} disabled={!registrationOptions||app.formSaving||(!property&&!department&&!values.registrationDepartmentId)} value={String(values[key]||'')} onChange={e=>{const id=e.target.value;const chosen=choices.find(row=>String(row.id)===id);setValues(old=>({...old,[key]:id,[fd.key]:String(chosen?.name||chosen?.title||''),...(department?{registrationDesignationId:'',designation:''}:{})}))}} style={{display:'block',width:'100%',height:42,padding:'0 12px',border:'1px solid var(--border)',background:'var(--surface-2)',color:'var(--text)',borderRadius:10,marginTop:7}}><option value="">{fd.key==='designation'?'Choose designation or enter job title below':'Select '+(property?'property':'department')}</option>{choices.map(row=><option key={String(row.id)} value={String(row.id)}>{String(row.name||row.title)}{property&&row.hotel?' · '+String(row.hotel):''}</option>)}</select>{fd.key==='designation'&&!values.registrationDesignationId&&<input aria-label="Job title" disabled={!values.registrationDepartmentId} value={String(values.designation||'')} onChange={e=>setVal('designation',e.target.value,false)} placeholder="Enter job title if not configured" maxLength={100} style={{width:'100%',height:42,marginTop:8,padding:10,border:'1px solid var(--border)',background:'var(--surface-2)',color:'var(--text)',borderRadius:10}}/>}</div>
             }
             const isSelect = fd.type === 'select'
             const numeric = fd.type === 'number'
-            let options = fd.opts === 'categoryParents'
-              ? categoryParentOptions(getOptions(fd.opts, app.data), app.data.categories, editingCategoryName)
-              : getOptions(fd.opts || '', app.data)
-            if (fd.opts === 'branches' && f.entity === 'employees' && roleKey === 'hr manager') {
-              const assigned = app.data.branches.find((branch) =>
-                String(branch.id) === String(app.user.branchId)
-              )
-              options = assigned
-                ? app.data.branches
-                    .filter((branch) => assigned.hotelId
-                      ? branch.hotelId === assigned.hotelId
-                      : branch.id === assigned.id)
-                    .map((branch) => String(branch.name))
-                : []
-            }
-            if (fd.opts === 'branches' && f.entity === 'locations' && roleKey === 'cost controller') {
-              const assigned = app.data.branches.find((branch) =>
-                String(branch.id) === String(app.user.branchId)
-              )
-              options = assigned
-                ? app.data.branches
-                  .filter((branch) => assigned.hotelId
-                    ? branch.hotelId === assigned.hotelId
-                    : branch.id === assigned.id)
-                  .map((branch) => String(branch.name))
-                : []
-            }
-            if (fd.opts === 'categories' && values[fd.key] && !options.includes(String(values[fd.key]))) {
-              options = [String(values[fd.key]), ...options]
-            }
-            if (fd.opts === 'itemGroups') {
-              options = app.data.categories
-                .filter((category) => String(category.parent) === String(values.majorGroup))
-                .map((category) => String(category.name))
-              if (values[fd.key] && !options.includes(String(values[fd.key]))) options = [String(values[fd.key]), ...options]
-            }
-            if (fd.opts === 'uoms' && f.entity === 'itemUnits' && values.item) {
-              const article = app.data.items.find((item) => item.name === values.item)
-              options = values.role === 'Base unit'
-                ? options.filter((option) => option === article?.uom)
-                : options.filter((option) => option !== article?.uom)
-            }
-            if (fd.opts === 'uoms' && f.entity === 'supplierItems' && values.article) {
-              const article = app.data.items.find((item) => item.name === values.article)
-              const configured = app.data.itemUnits
-                .filter((entry) => entry.itemId === article?.id && entry.status === 'Active' && ['Purchase unit', 'Alternate unit'].includes(String(entry.role)))
-                .map((entry) => String(entry.unit))
-              options = Array.from(new Set([String(article?.uom || ''), ...configured].filter(Boolean)))
-            }
+            const options = optionsFor(fd)
             const identityLocked = false
             const fieldLocked = baseUnitLocked && fd.key === 'uom'
             const dependencyLocked = f.entity === 'items' && fd.opts === 'itemGroups' && !values.majorGroup
@@ -531,9 +574,14 @@ export default function FormDrawer() {
             const selectLocked = fieldLocked || dependencyLocked || storeBranchLocked
             const quotationSearchField = f.entity === 'supplierItems' && ['supplier', 'article'].includes(fd.key)
             const searchableSelect = !selectLocked && (quotationSearchField || options.length > 6)
+            const required=fieldRequired(target,fd.key)
+            const invalid=Boolean(fieldErrors[fd.key])
+            const fieldId='form-field-'+fd.key
+            const fieldLabel=(f.entity==='categories'&&f.preset==='itemGroup'&&fd.key==='parent'?'Major group':fd.label).replace(/\s*\*$/,'')
+            const describedBy=[fd.hint?fieldId+'-hint':'',invalid?fieldId+'-error':''].filter(Boolean).join(' ')||undefined
             return (
-              <div key={fd.key}>
-                <label><HelpLabel label={f.entity === 'categories' && f.preset === 'itemGroup' && fd.key === 'parent' ? 'Major group' : fd.label} style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 7 }} /></label>
+              <div key={fd.key} className="axis-form-field">
+                <label htmlFor={fieldId} className="axis-form-label"><HelpLabel label={fieldLabel} style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)' }} />{required&&<span className="axis-required-star" aria-hidden="true"> *</span>}</label>
                 {identityLocked ? (
                   <div style={{ minHeight: 42, display: 'flex', alignItems: 'center', gap: 9, border: '1px solid var(--border)', background: 'var(--surface-2)', borderRadius: 10, padding: '0 12px', color: 'var(--text)', fontSize: 13.5 }}>
                     <Icon name={fd.key === 'department' ? 'account_tree' : fd.key === 'request_type' ? 'request_quote' : fd.key === 'store' ? 'warehouse' : 'person'} size={18} color="var(--text-faint)" />
@@ -544,7 +592,7 @@ export default function FormDrawer() {
                   <div style={{ position: 'relative', display: quotationSearchField ? 'grid' : 'block', gridTemplateColumns: quotationSearchField ? 'minmax(0,1fr) auto' : undefined, gap: quotationSearchField ? 8 : undefined }}>
                     {searchableSelect ? (
                       <>
-                        <input ref={(element) => { searchInputRefs.current[fd.key] = element }} list={`form-options-${fd.key}`} value={String(values[fd.key] ?? '')}
+                        <input id={fieldId} aria-required={required||undefined} aria-invalid={invalid||undefined} aria-describedby={describedBy} disabled={app.formSaving} ref={(element) => { searchInputRefs.current[fd.key] = element }} list={`form-options-${fd.key}`} value={String(values[fd.key] ?? '')}
                           onChange={(e) => setVal(fd.key, e.target.value, false)}
                           aria-label={`Search ${fd.label}`} placeholder={`Search ${fd.label.toLowerCase()}…`}
                           autoComplete="off"
@@ -553,7 +601,7 @@ export default function FormDrawer() {
                         {quotationSearchField && <button type="button" onClick={() => showSearchOptions(fd.key)} aria-label={`Open ${fd.label} search`} style={{ height: 42, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '0 13px', border: '1px solid var(--border)', borderRadius: 10, background: 'var(--surface)', color: 'var(--accent)', cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 750 }}><Icon name="search" size={16} />Search</button>}
                       </>
                     ) : (
-                      <select disabled={selectLocked} value={values[fd.key] ?? ''} onChange={(e) => setVal(fd.key, e.target.value, false)} style={{ width: '100%', height: 42, border: '1px solid var(--border)', background: selectLocked ? 'var(--surface-3)' : 'var(--surface-2)', borderRadius: 10, padding: '0 12px', fontSize: 13.5, color: 'var(--text)' }}>
+                      <select id={fieldId} aria-label={fieldLabel} aria-required={required||undefined} aria-invalid={invalid||undefined} aria-describedby={describedBy} disabled={selectLocked||app.formSaving} value={values[fd.key] ?? ''} onChange={(e) => setVal(fd.key, e.target.value, false)} style={{ width: '100%', height: 42, border: '1px solid var(--border)', background: selectLocked ? 'var(--surface-3)' : 'var(--surface-2)', borderRadius: 10, padding: '0 12px', fontSize: 13.5, color: 'var(--text)' }}>
                         <option value="">{dependencyLocked ? 'Select a Major Group first' : 'Select an option'}</option>
                         {options.map(opt => <option key={opt} value={opt}>{['categories', 'itemGroups'].includes(fd.opts || '') ? categoryOptionLabel(opt, app.data.categories) : optionLabel(opt)}</option>)}
                       </select>
@@ -561,14 +609,14 @@ export default function FormDrawer() {
                     {selectLocked && <Icon name="lock" size={16} color="var(--text-faint)" style={{ position: 'absolute', right: 11, top: 13, pointerEvents: 'none' }} />}
                   </div>
                 ) : fd.type === 'textarea' ? (
-                  <textarea
+                  <textarea id={fieldId} aria-label={fieldLabel} aria-required={required||undefined} aria-invalid={invalid||undefined} aria-describedby={describedBy} disabled={app.formSaving}
                     value={values[fd.key] ?? ''}
                     onChange={(e) => setVal(fd.key, e.target.value, false)}
                     placeholder={fd.placeholder || fd.label}
                     style={{ width: '100%', minHeight: 92, border: '1px solid var(--border)', background: 'var(--surface-2)', borderRadius: 10, padding: '11px 12px', fontSize: 13.5, color: 'var(--text)', outline: 'none', resize: 'vertical' }}
                   />
                 ) : (
-                  <input
+                  <input id={fieldId} aria-label={fieldLabel} aria-required={required||undefined} aria-invalid={invalid||undefined} aria-describedby={describedBy} disabled={app.formSaving} step={numeric?'any':undefined}
                     value={values[fd.key] ?? ''}
                     readOnly={systemGenerated}
                     aria-readonly={systemGenerated}
@@ -597,17 +645,19 @@ export default function FormDrawer() {
                     </div>
                   </div>
                 )}
-                {fd.hint && <div style={{ marginTop: 6, color: 'var(--text-faint)', fontSize: 12, lineHeight: 1.45 }}>{fd.hint}</div>}
+                {invalid&&<p id={fieldId+'-error'} className="axis-field-error">{fieldErrors[fd.key]}</p>}
+                {fd.hint && <div id={fieldId+'-hint'} style={{ marginTop: 6, color: 'var(--text-faint)', fontSize: 12, lineHeight: 1.45 }}>{fd.hint}</div>}
               </div>
             )
           })}
         </div>
 
         <div className="form-footer" style={{ padding: '14px 22px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 9 }}>
+          <span className="axis-form-save-state" role="status">{app.formSaving?'Saving changes…':hasChanges?'Unsaved changes':'Ready to edit'}</span>
           <button type="button" onClick={closeDrawer} disabled={app.formSaving} className="hover-surface2" style={{ height: 40, padding: '0 15px', border: '1px solid var(--border)', cursor: app.formSaving ? 'wait' : 'pointer', background: 'var(--surface)', color: 'var(--text-muted)', borderRadius: 6, font: 'inherit', fontSize: 12.5, fontWeight: 550 }}>Cancel</button>
-          {wizard && step > 0 && <button onClick={() => setStep((value) => value - 1)} className="hover-surface2" style={{ height: 40, padding: '0 15px', border: '1px solid var(--border)', cursor: 'pointer', background: 'var(--surface)', color: 'var(--text)', borderRadius: 6, font: 'inherit', fontSize: 12.5, fontWeight: 550 }}>Back</button>}
+          {wizard && step > 0 && <button type="button" disabled={app.formSaving} onClick={() => setStep((value) => value - 1)} className="hover-surface2" style={{ height: 40, padding: '0 15px', border: '1px solid var(--border)', cursor: 'pointer', background: 'var(--surface)', color: 'var(--text)', borderRadius: 6, font: 'inherit', fontSize: 12.5, fontWeight: 550 }}>Back</button>}
           {wizard && step < pageCount - 1
-            ? <button type="button" disabled={app.formSaving} onClick={() => {if(validateRegistrationStep(step))setStep((value) => value + 1)}} className="hover-accent" style={{ height: 40, padding: '0 17px', border: 0, cursor: 'pointer', background: 'var(--accent)', color: '#fff', borderRadius: 6, font: 'inherit', fontSize: 12.5, fontWeight: 600 }}>Continue</button>
+            ? <button type="button" disabled={app.formSaving} onClick={() => {if(checkFields(pageFields)&&validateRegistrationStep(step))setStep((value) => value + 1)}} className="hover-accent" style={{ height: 40, padding: '0 17px', border: 0, cursor: 'pointer', background: 'var(--accent)', color: '#fff', borderRadius: 6, font: 'inherit', fontSize: 12.5, fontWeight: 600 }}>Continue</button>
             : <button type="button" onClick={submit} disabled={app.formSaving} className="hover-accent" style={{ height: 40, padding: '0 17px', border: 0, cursor: app.formSaving ? 'wait' : 'pointer', opacity: app.formSaving ? .65 : 1, background: 'var(--accent)', color: '#fff', borderRadius: 6, font: 'inherit', fontSize: 12.5, fontWeight: 600 }}>{app.formSaving ? 'Saving…' : newEmployee ? requestAccess?'Register & request access':'Register employee' : f.entity === 'storeRequisitions' && !f.id ? 'Save & add items' : 'Save'}</button>}
         </div>
       </div>

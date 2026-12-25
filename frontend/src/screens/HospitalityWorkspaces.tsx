@@ -1176,6 +1176,10 @@ export function BarPosWorkspace() {
 }
 
 export function POSManagementWorkspace() {
+  const app=useApp()
+  return <ScopedPOSManagement key={workspaceScope(getSessionGeneration(),app.user,app.currentBranch,'pos-operations-management')}/>
+}
+function ScopedPOSManagement() {
   const app = useApp()
   const canManage = ['bar supervisor', 'f&b manager'].includes(app.user.role.toLowerCase())
   const [outlets, setOutlets] = useState<Row[]>([])
@@ -1263,6 +1267,10 @@ export function POSManagementWorkspace() {
 }
 
 export function KitchenDisplayWorkspace() {
+  const app=useApp()
+  return <ScopedKitchenDisplay key={workspaceScope(getSessionGeneration(),app.user,app.currentBranch,'kitchen-display')}/>
+}
+function ScopedKitchenDisplay() {
   const [tickets, setTickets] = useState<Row[]>([])
   const [password, setPassword] = useState('')
   const [verified, setVerified] = useState(false)
@@ -1276,7 +1284,7 @@ export function KitchenDisplayWorkspace() {
   useEffect(() => {if (verified) void load()}, [verified, load])
   const unlock = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();setBusy(true);setError('')
-    try {await createBackendRecord('hospitality-kitchen-tickets/verify-access',{password});setPassword('');setVerified(true);setSuccess('Kitchen Display System unlocked for this browser session.')} catch(e) {setError(errorMessage(e))} finally {setBusy(false)}
+    try {await createBackendRecord('hospitality-kitchen-tickets/verify-access',{password});setPassword('');setVerified(true);setSuccess('Kitchen Display System unlocked. Review your assigned outlet tickets.')} catch(e) {setError(errorMessage(e))} finally {setBusy(false)}
   }
   const progress = async (id: string, action: 'seen'|'start'|'ready') => {
     setBusy(true);setError('');setSuccess('')
@@ -1290,9 +1298,9 @@ export function KitchenDisplayWorkspace() {
   }
   const groups: Array<[string,string]> = [['new','New'],['seen','Seen'],['processing','Processing'],['ready','Ready'],['cancelled','Cancelled']]
   return <div className="hs-workspace hs-kitchen-workspace">
-    <PageHeader eyebrow="Food & beverage · Chef station" title="Kitchen Display System" subtitle="Chef-controlled KOT queue. New, Seen, Processing and Ready are visible back in the POS order." refresh={()=>void load()} busy={busy}/>
+    <PageHeader eyebrow="Food & beverage · Chef station" title="Kitchen Display System" subtitle="Chef-controlled KOT queue. New, Seen, Processing and Ready are visible back in the POS order." refresh={()=>{if(verified)void load()}} busy={busy||!verified}/>
     <Notice message={error}/><Notice message={success} kind="success"/>
     {!verified ? <section className="hs-panel hs-kitchen-unlock"><div className="hs-panel-head"><h2>Enter chef password</h2><span>Uses the signed-in chef account; no password is stored by the POS.</span></div><form className="hs-panel-body hs-booking-form" onSubmit={e=>void unlock(e)}><label>Account password<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} /></label><button className="hs-button hs-button-primary" disabled={busy||!password}>Access kitchen queue</button></form></section>
-    : <div className="hs-kitchen-columns">{groups.map(([status,label]) => <section className="hs-kitchen-column" key={status}><header><h2>{label}</h2><span>{tickets.filter(ticket=>val(ticket.status)===status).length}</span></header><div>{tickets.filter(ticket=>val(ticket.status)===status).map(ticket=>{const lines=Array.isArray(ticket.lines)?ticket.lines as Row[]:[];const action=status==='new'?'seen':status==='seen'?'start':status==='processing'?'ready':'';return <article className={`hs-kot-card hs-kot-${status}`} key={val(ticket.id)}><div className="hs-kot-card-head"><strong>{val(ticket.ticket_number)}</strong><span>{val(ticket.table_reference)||'Walk-in'}</span></div><p>{val(ticket.outlet)} · Check {val(ticket.check_reference)}</p><ul>{lines.map(line=>{const cancellation=line.cancellation as Row|null|undefined;return <li key={val(line.id)}><strong>{val(line.quantity)}×</strong> {val(line.item_name_snapshot)}{line.order_note&&<small>{val(line.order_note)}</small>}{line.voided_at?<small>Cancelled — do not prepare</small>:cancellation?.status==='pending'&&<div><small>Cancellation requested: {val(cancellation.reason)}</small><button type="button" className="hs-button" disabled={busy} onClick={()=>void reviewCancellation(val(ticket.id),val(cancellation.id),'approved')}>Confirm not prepared</button><button type="button" className="hs-button" disabled={busy} onClick={()=>void reviewCancellation(val(ticket.id),val(cancellation.id),'rejected')}>Reject</button></div>}</li>})}</ul><footer><small>Sent {val(ticket.created_at).replace('T',' ').slice(0,16)}</small>{action&&<button className="hs-button hs-button-primary" disabled={busy||(action==='start'&&lines.some(line=>(line.cancellation as Row|null|undefined)?.status==='pending'))} onClick={()=>void progress(val(ticket.id),action as 'seen'|'start'|'ready')}>{action==='seen'?'Mark seen':action==='start'?'Start preparation':'Mark ready'}</button>}</footer></article>})}{!tickets.some(ticket=>val(ticket.status)===status)&&<p className="hs-kitchen-empty">No {label.toLowerCase()} KOTs.</p>}</div></section>)}</div>}
+    : <div className="hs-kitchen-columns">{groups.map(([status,label]) => <section className="hs-kitchen-column" key={status}><header><h2>{label}</h2><span>{tickets.filter(ticket=>val(ticket.status)===status).length}</span></header><div>{tickets.filter(ticket=>val(ticket.status)===status).map(ticket=>{const lines=Array.isArray(ticket.lines)?ticket.lines as Row[]:[];const action=status==='new'?'seen':status==='seen'?'start':status==='processing'?'ready':'';return <article className={`hs-kot-card hs-kot-${status}`} key={val(ticket.id)}><div className="hs-kot-card-head"><strong>{val(ticket.ticket_number)}</strong><span>{val(ticket.table_reference)||'Walk-in'}</span></div><p>{val(ticket.outlet_name)||'Assigned outlet'} · Check {val(ticket.check_reference)}</p><ul>{lines.map(line=>{const cancellation=line.cancellation as Row|null|undefined;return <li key={val(line.id)}><strong>{val(line.quantity).replace(/(?:\.0+|(\.\d*?[1-9])0+)$/,'$1')} ×</strong> {val(line.item_name_snapshot)}{line.order_note&&<small>{val(line.order_note)}</small>}{line.voided_at?<small>Cancelled — do not prepare</small>:cancellation?.status==='pending'&&<div><small>Cancellation requested: {val(cancellation.reason)}</small><button type="button" className="hs-button" disabled={busy} onClick={()=>void reviewCancellation(val(ticket.id),val(cancellation.id),'approved')}>Confirm not prepared</button><button type="button" className="hs-button" disabled={busy} onClick={()=>void reviewCancellation(val(ticket.id),val(cancellation.id),'rejected')}>Reject</button></div>}</li>})}</ul><footer><small>Sent {val(ticket.created_at).replace('T',' ').slice(0,16)}</small>{action&&<button className="hs-button hs-button-primary" disabled={busy||(action==='start'&&lines.some(line=>(line.cancellation as Row|null|undefined)?.status==='pending'))} onClick={()=>void progress(val(ticket.id),action as 'seen'|'start'|'ready')}>{action==='seen'?'Mark seen':action==='start'?'Start preparation':'Mark ready'}</button>}</footer></article>})}{!tickets.some(ticket=>val(ticket.status)===status)&&<p className="hs-kitchen-empty">No {label.toLowerCase()} KOTs.</p>}</div></section>)}</div>}
   </div>
 }
