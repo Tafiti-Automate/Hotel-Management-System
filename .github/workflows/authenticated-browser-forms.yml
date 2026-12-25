@@ -56,7 +56,7 @@ jobs:
         run: |
           python hotel_erp_backend/manage.py runserver 127.0.0.1:8000 --noreload > /tmp/axis-browser-backend.log 2>&1 &
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8000/api/v1/ready/ > /dev/null; then exit 0; fi
+            if curl --connect-timeout 2 --max-time 5 -fsS http://127.0.0.1:8000/api/v1/ready/ > /dev/null; then exit 0; fi
             sleep 1
           done
           tail -n 100 /tmp/axis-browser-backend.log
@@ -69,15 +69,20 @@ jobs:
           npm install --no-save --package-lock=false playwright@1.56.1
           npx playwright install --with-deps chromium
       - name: Exercise real browser forms
+        timeout-minutes: 5
         working-directory: frontend
         run: |
           npm run start -- --hostname localhost --port 3000 > /tmp/axis-browser-frontend.log 2>&1 &
           for i in $(seq 1 30); do
-            if curl -fsS http://localhost:3000/login > /dev/null; then break; fi
+            if curl --connect-timeout 2 --max-time 5 -fsS http://localhost:3000/login > /dev/null; then break; fi
             sleep 1
           done
-          curl -fsS http://localhost:3000/login > /dev/null
-          node scripts/authenticated-forms-smoke.mjs
+          curl --connect-timeout 2 --max-time 5 -fsS http://localhost:3000/login > /dev/null || { tail -n 80 /tmp/axis-browser-frontend.log; exit 1; }
+          timeout --kill-after=10s 210s node scripts/authenticated-forms-smoke.mjs
+      - name: Local test-server diagnostics
+        if: failure()
+        run: |
+          tail -n 100 /tmp/axis-browser-frontend.log /tmp/axis-browser-backend.log 2>/dev/null || true
       - name: Synthetic browser screenshots
         if: always()
         uses: actions/upload-artifact@v4

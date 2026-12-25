@@ -26,3 +26,7 @@ The materials regression suite, applicable visual checks, gateway acceptance and
 - On an approved staging site, test physical scanners, thermal printers, offline network restoration and real mobile browsers; do not post live cash, supplier payments or stock movements in production as tests.
 - Confirm payroll recurring/taxable affector semantics and applicable approved statutory/tax policy before altering payroll calculations. No statutory rate changes in this release.
 - Confirm deployment backup/restore, actual revisions, pending migrations and operational opening balances; independently reconcile stores, VAT and finance before client-operated rollout.
+
+## Retail cash exact-cent migration
+
+A mixed standard/zero/exempt VAT regression exposed SQLite binary arithmetic in the original retail receipt balance CHECK. Replace it with explicit SQL two-decimal arithmetic and per-field precision requirements; the one-cent imbalance regression remains rejected. The `sales.0008_retail_cash_cent_constraint` migration updates the check constraint without rewriting transaction values. Back up and inspect pending migrations on the intended deployment before controlled activation; confirm the migration and PostgreSQL acceptance on the tested SHA.

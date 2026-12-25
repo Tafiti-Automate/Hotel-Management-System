@@ -11,10 +11,15 @@ const origin = 'http://localhost:3000'
 const route = '/admin/usage-groups'
 const HOTEL = '22222222-2222-4222-8222-222222222222'
 const MARKET = '33333333-3333-4333-8333-333333333333'
-const browser = await chromium.launch({ headless: true })
+let stage = 'starting Chromium'
+const watchdog = setTimeout(() => { console.error('Authenticated form smoke exceeded 180 seconds at: ' + stage); process.exit(1) }, 180000)
+watchdog.unref()
+const progress = value => { stage = value; console.log('Authenticated form: ' + value) }
+const browser = await chromium.launch({ headless: true, timeout: 30000 })
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
 const page = await context.newPage()
 page.setDefaultTimeout(30000)
+page.setDefaultNavigationTimeout(30000)
 await mkdir('visual-artifacts', { recursive: true })
 const failures = []
 page.on('response', response => {
@@ -36,7 +41,7 @@ async function create(name, expectedBranch, expectedStatus = 201) {
     page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/usage-groups/' && r.request().method() === 'POST'),
     page.getByRole('button', { name: 'Save usage group', exact: true }).click(),
   ])
-  assert.equal(response.status(), expectedStatus, await response.text())
+  if (response.status() !== expectedStatus) assert.equal(response.status(), expectedStatus, await response.text())
   if (expectedStatus === 201) {
     const result = await response.json()
     assert.equal(result.name, name)
@@ -51,6 +56,7 @@ async function switchTo(sectorLabel) {
   await chip().filter({ hasText: sectorLabel }).waitFor()
 }
 try {
+  progress('opening actual login')
   await page.goto(origin + '/login')
   await page.getByLabel('Username or email', { exact: true }).fill('qa-hotel-controller')
   await page.getByLabel('Password', { exact: true }).fill(process.env.AXIS_BROWSER_CI_PASSWORD)
@@ -58,8 +64,10 @@ try {
     page.waitForResponse(r => new URL(r.url()).pathname === '/api/session' && r.request().method() === 'POST'),
     page.getByRole('button', { name: 'LOGIN', exact: true }).click(),
   ])
-  assert.equal(session.status(), 200, await session.text())
+  if (session.status() !== 200) assert.equal(session.status(), 200, await session.text())
+  progress('secure session registered')
   await chip().filter({ hasText: 'Hotel' }).waitFor()
+  progress('creating hotel usage group')
   await openGroups()
   await create('Synthetic hotel waste', HOTEL)
   await create('Synthetic hotel waste', HOTEL, 400)
@@ -68,20 +76,23 @@ try {
   await group('Synthetic hotel waste').waitFor()
   assert.equal(await group('Synthetic hotel waste').count(), 1)
 
+  progress('switching into supermarket')
   await switchTo('Supermarket')
   await openGroups()
   await page.getByText('No usage groups are configured for this property.', { exact: true }).waitFor()
   assert.equal(await group('Synthetic hotel waste').count(), 0)
+  progress('creating supermarket usage group')
   const retailId = await create('Synthetic market waste', MARKET)
   const [deactivated] = await Promise.all([
     page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/usage-groups/' + retailId + '/' && r.request().method() === 'PATCH'),
     group('Synthetic market waste').getByRole('button', { name: 'Deactivate', exact: true }).click(),
   ])
-  assert.equal(deactivated.status(), 200, await deactivated.text())
+  if (deactivated.status() !== 200) assert.equal(deactivated.status(), 200, await deactivated.text())
   assert.equal((await deactivated.json()).is_active, false)
   await group('Synthetic market waste').getByRole('button', { name: 'Activate', exact: true }).waitFor()
   await page.screenshot({ path: 'visual-artifacts/real-market-usage-groups.png', fullPage: true })
 
+  progress('switching back and verifying isolation')
   await switchTo('Hotel')
   await openGroups()
   await group('Synthetic hotel waste').waitFor()
@@ -95,4 +106,5 @@ try {
 } finally {
   await context.close()
   await browser.close()
+  clearTimeout(watchdog)
 }

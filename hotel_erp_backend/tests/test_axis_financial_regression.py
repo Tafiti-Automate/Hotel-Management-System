@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.db import IntegrityError, transaction
 from django.test import override_settings
 from django.utils import timezone
 
@@ -227,6 +228,14 @@ def test_retail_mixed_vat_rounding_and_posted_gl_reconcile_exact_cents(operation
             {"category":"zero","rate":"0","net":"2.35","tax":"0.00","gross":"2.35"},
             {"category":"exempt","rate":"0","net":"4.21","tax":"0.00","gross":"4.21"},
         ]
+        # A valid cent-valued receipt must survive both database engines,
+        # and even an ORM update bypassing model immutability must not break
+        # either exact monetary equation.
+        for field in ("net", "change"):
+            with pytest.raises(IntegrityError), transaction.atomic():
+                RetailCashSale.objects.filter(pk=sale.pk).update(**{field:getattr(sale,field)+D("0.01")})
+        sale.refresh_from_db()
+        assert (sale.gross,sale.net,sale.tax,sale.change) == (D("19.59"),D("17.60"),D("1.99"),D("0.41"))
         assert CashFlow.objects.filter(reference=sale.receipt_number).count() == 1
         assert sum(l.debit for l in sale.journal.lines.all()) == sum(l.credit for l in sale.journal.lines.all()) == D("25.26")
         url = FIN+"journals/"+str(sale.journal_id)+"/"
