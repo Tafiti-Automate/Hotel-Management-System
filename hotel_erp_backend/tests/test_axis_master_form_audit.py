@@ -91,8 +91,8 @@ def test_cost_control_master_forms_create_and_save(combined_form_context, sector
         "tin_number": "AUDIT-FORM-TIN", "registration_number": None,
         "payment_terms": "Net 30", "is_active": True,
     }
-    supplier = post(api, "suppliers", supplier_payload)
-    patch(api, "suppliers", supplier["id"], dict(supplier_payload, payment_terms="Net 15"))
+    supplier = post(api, "vendors", supplier_payload)
+    patch(api, "vendors", supplier["id"], dict(supplier_payload, payment_terms="Net 15"))
     assert Supplier.objects.get(pk=supplier["id"]).payment_terms == "Net 15"
 
     today = timezone.localdate()
@@ -169,7 +169,7 @@ def test_cost_control_master_forms_create_and_save(combined_form_context, sector
     for path, body in (
         ("categories", {"name": "Cashier unauthorized group"}),
         ("units", {"name": "Cashier unauthorized unit", "abbreviation": "x"}),
-        ("suppliers", dict(supplier_payload, tin_number="DENIED-TIN")),
+        ("vendors", dict(supplier_payload, tin_number="DENIED-TIN")),
         ("stores", dict(store_payload, name="Cashier unauthorized store")),
     ):
         response = denied.post(API + path + "/", body, format="json")
