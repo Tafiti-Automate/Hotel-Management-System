@@ -63,6 +63,7 @@ try{
  await cc.locator('.neo-workspace[data-route="dashboard"]').waitFor()
  await cc.getByRole('region',{name:'Start your work'}).waitFor()
  assert.ok(await cc.locator('.neo-metric-grid').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Mobile KPI cards are fully visible')
+ assert.ok(await cc.locator('.neo-metric-card').evaluateAll(cards=>cards.every(card=>{const icon=card.querySelector('.neo-metric-icon'),copy=card.querySelector('.neo-metric-copy');return !!icon&&!!copy&&icon.getBoundingClientRect().right<=copy.getBoundingClientRect().left-2})), 'Mobile KPI icons never overlap readable labels')
  await cc.evaluate(()=>window.dispatchEvent(new Event('tafiti-sidebar-open')))
  const nav=cc.getByRole('navigation',{name:'Primary navigation'})
  await nav.getByRole('button',{name:'Overview',exact:true}).waitFor()
