@@ -21,7 +21,6 @@ from apps.materials_control.models import (
 
 admin.site.register(
     (
-        WasteRecord,
         UsageGroup,
         Recipe,
         RecipeIngredient,
@@ -42,3 +41,17 @@ admin.site.register(
 @admin.register(OutletAssignment)
 class ReadOnlyOutletAssignmentAdmin(ReadOnlyIdentityAdminMixin,admin.ModelAdmin):
     list_display=("employee","outlet","is_primary","is_active")
+
+
+@admin.register(WasteRecord)
+class WasteRecordAuditAdmin(admin.ModelAdmin):
+    list_display = ("outlet", "item", "quantity", "status", "reported_by", "submitted_at")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

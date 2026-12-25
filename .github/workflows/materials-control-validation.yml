@@ -13,6 +13,9 @@ on:
       - 'feature/operational-rehearsal-20261224'
       - 'feature/retail-evergreen-20261224'
       - 'fix/usage-group-branch-20261225'
+      - 'audit/axis-system-regression-20261225'
+  pull_request:
+    branches: ['back$front']
   workflow_dispatch:
 
 jobs:
@@ -99,6 +102,10 @@ jobs:
           hotel_erp_backend/tests/test_retail_barcode_acceptance.py
           hotel_erp_backend/tests/test_hotel_operational_journey.py
           hotel_erp_backend/tests/test_combined_finance_rehearsal.py
+          hotel_erp_backend/tests/test_axis_master_form_audit.py
+          hotel_erp_backend/tests/test_axis_stock_regressions.py
+          hotel_erp_backend/tests/test_axis_financial_regression.py
+          hotel_erp_backend/tests/test_axis_access_regressions.py
 
   frontend:
     runs-on: ubuntu-latest

@@ -49,7 +49,7 @@ def effective_modules(user):
     if any(name.lower() in TECHNICAL_ROLE_NAMES for name in user.groups.values_list('name', flat=True)):
         return ('core',)
     employee = getattr(user, 'employee_profile', None)
-    if not employee or not employee.is_active or not employee.branch_id or not employee.branch.is_active:
+    if not employee or not employee.is_active or not employee.branch_id or not employee.branch.is_active or not employee.department.is_active:
         return ('core',)
     sector = branch_sector(employee.branch_id)
     return tuple(module for module in modules if module == 'core' or

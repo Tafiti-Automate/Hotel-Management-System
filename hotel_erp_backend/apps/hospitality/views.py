@@ -48,6 +48,9 @@ class PropertyGuestViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = (HotelDjangoModelPermissions,)
     queryset = PropertyGuest.objects.select_related('customer', 'branch')
     serializer_class = PropertyGuestSerializer
+    # The API exposes Customer UUIDs, not internal registration UUIDs.
+    lookup_field = 'customer_id'
+    lookup_url_kwarg = 'pk'
     http_method_names = ('get', 'head', 'options')
 
     def get_queryset(self):
@@ -57,7 +60,16 @@ class PropertyGuestViewSet(viewsets.ReadOnlyModelViewSet):
         if term:
             from django.db.models import Q
             rows = rows.filter(Q(customer__name__icontains=term) | Q(customer__phone__icontains=term))
-        return rows.order_by('customer__name')[:100]
+        return rows.order_by('customer__name', 'pk')
+
+    def list(self, request, *args, **kwargs):
+        # Apply the search limit only after filtering. Detail requests must
+        # retain an unsliced property-scoped queryset for object lookup.
+        rows = self.filter_queryset(self.get_queryset())[:100]
+        page = self.paginate_queryset(rows)
+        if page is not None:
+            return self.get_paginated_response(self.get_serializer(page, many=True).data)
+        return Response(self.get_serializer(rows, many=True).data)
 
 
 class GuestRegistrationView(APIView):

@@ -206,7 +206,9 @@ async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit = {}
 }
 
 function singleFlightMutation<T>(key: string, operation: () => Promise<T>): Promise<T> {
-  key=String(sessionGeneration)+':'+key
+  // A remembered credential can be replaced by another tab without incrementing
+  // this tab's generation. Never join that tab's old in-flight operation.
+  key=JSON.stringify([sessionGeneration,getToken(),key])
   const existing = inFlightMutations.get(key)
   if (existing) return existing as Promise<T>
 
@@ -876,10 +878,11 @@ export function toBackendPayload(entity: EntityKey, values: Row, data: Record<En
   }
 
   if (entity === 'uoms') {
+    // No status control exists on this editor. Let create use the backend
+    // default and never reactivate an inactive unit through an ordinary edit.
     return {
       name: text(values.name),
       abbreviation: text(values.abbr),
-      is_active: true,
     }
   }
 
@@ -1015,8 +1018,9 @@ export function toBackendPayload(entity: EntityKey, values: Row, data: Record<En
       batch_tracking: text(values.batchTracking, 'No') === 'Yes',
       expiry_tracking: text(values.expiryTracking, 'No') === 'Yes',
       requires_delivery_temperature: text(values.requiresDeliveryTemperature, 'No') === 'Yes',
+      // This editor has no status control. Omit is_active so a PATCH
+      // preserves the existing state while a POST uses the model default.
       business_type: toBackendBusinessType(values.businessType),
-      is_active: true,
     }
   }
 
@@ -1057,16 +1061,18 @@ export function toBackendPayload(entity: EntityKey, values: Row, data: Record<En
 
 async function sendJson(path: string, method: string, body?: Row): Promise<unknown> {
   const serializedBody = body ? JSON.stringify(body) : ''
+  const current=captureSessionGuard()
+  const headers={Accept:'application/json','Content-Type':'application/json',...authHeaders()}
+  const requireCurrent=()=>{if(!current())throw new Error('Session changed during the operation. Verify the original record before retrying.')}
   const request = async () => {
+    requireCurrent()
     const response = await fetchWithTimeout(endpointUrl(path), {
       method,
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        ...authHeaders(),
-      },
+      headers,
       body: serializedBody || undefined,
+      cache: 'no-store',
     })
+    requireCurrent()
 
     if (!response.ok) {
       let errorBody: unknown = null
@@ -1075,6 +1081,7 @@ async function sendJson(path: string, method: string, body?: Row): Promise<unkno
       } catch {
         /* non-JSON response */
       }
+      requireCurrent()
       throw new ApiHttpError(
         apiErrorDetail(errorBody, `The operation could not be completed (${response.status}).`),
         response.status,
@@ -1082,7 +1089,9 @@ async function sendJson(path: string, method: string, body?: Row): Promise<unkno
     }
 
     if (response.status === 204) return null
-    return response.json()
+    const result=await response.json()
+    requireCurrent()
+    return result
   }
 
   if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(method.toUpperCase())) {
@@ -1165,11 +1174,17 @@ export async function readBackendRecords(path: string): Promise<Row[]> {
 }
 
 export async function readBackendPayload<T = Record<string, Row[]>>(path: string): Promise<T> {
+  const current=captureSessionGuard()
+  const requireCurrent=()=>{if(!current())throw new Error('Session changed during record retrieval.')}
+  requireCurrent()
   const response = await fetchWithTimeout(endpointUrl(path), {
-    headers: { Accept: 'application/json', ...authHeaders() },
+    headers: { Accept: 'application/json', ...authHeaders() }, cache:'no-store',
   })
+  requireCurrent()
   if (!response.ok) throw new ApiHttpError(explainReadFailure(path, response.status), response.status)
-  return response.json() as Promise<T>
+  const result=await response.json() as T
+  requireCurrent()
+  return result
 }
 
 export type OperationalReportId =

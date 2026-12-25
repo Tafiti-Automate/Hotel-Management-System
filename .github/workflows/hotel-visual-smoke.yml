@@ -8,6 +8,12 @@ on:
       - 'feature/front-office-operations-20261224'
       - 'feature/gui-polish-20261224'
       - 'feature/retail-evergreen-20261224'
+      - 'audit/axis-system-regression-20261225'
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/hotel-visual-smoke.yml'
+  pull_request:
+    branches: ['back$front']
     paths:
       - 'frontend/**'
       - '.github/workflows/hotel-visual-smoke.yml'
