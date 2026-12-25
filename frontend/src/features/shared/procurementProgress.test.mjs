@@ -33,7 +33,11 @@ test('internal stock requests distinguish issue from supplier purchase and never
   assert.equal(states('store',{status:'pending_department_approval'})[1],'current')
   assert.equal(states('store',{status:'awaiting_procurement',procurement_requisition:'r1'})[2],'current')
   assert.equal(states('store',{status:'partially_issued',procurement_requisition:'r1'})[4],'waiting')
-  assert.deepEqual(states('store',{status:'issued'}),['done','done','skipped','done','done'])
+  assert.deepEqual(states('store',{status:'issued'}),['done','done','skipped','current','waiting'])
+  assert.match(procurementProgress('store',{status:'issued'}).message,/signed pickup or acknowledgement/)
+  assert.deepEqual(states('store',{status:'issued',procurement_requisition:'r1'}),['done','done','done','current','waiting'])
+  assert.deepEqual(states('store',{status:'completed'}),['done','done','skipped','done','done'])
+  assert.match(procurementProgress('store',{status:'submitted'}).message,/Cost Control or Stores/)
   assert.deepEqual(states('store',{status:'completed',procurement_requisition:'r1'}),['done','done','done','done','done'])
 })
 test('actual procurement and department record panels render progress and direct LPO handoff', () => {

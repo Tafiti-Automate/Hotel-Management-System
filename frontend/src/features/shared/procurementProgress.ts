@@ -30,7 +30,7 @@ export function procurementProgress(kind: ProgressKind, row: ProgressRow, requis
     if (status === 'rejected') return result(1, 'Request rejected. Review the recorded reason.', { stopped: true })
     if (status === 'cancelled') return result(0, 'Request cancelled. No further action is expected.', { stopped: true })
     if (status === 'pending_department_approval') return result(1, 'Waiting for department approval.')
-    if (status === 'submitted') return result(1, 'Waiting for Stores to review the requested quantities.')
+    if (status === 'submitted') return result(1, 'Waiting for Cost Control or Stores to review the requested quantities.')
     if (status === 'awaiting_procurement') return result(2, 'Stores has requested a purchase for the shortage.')
     if (status === 'approved' || status === 'partially_approved') return result(hasPurchase ? 2 : 3,
       hasPurchase ? 'Stores has approved stock and linked a purchase request. Waiting for the remaining fulfillment.'
@@ -38,8 +38,10 @@ export function procurementProgress(kind: ProgressKind, row: ProgressRow, requis
       { purchaseUnconfirmed: !hasPurchase })
     if (status === 'partially_issued') return result(hasPurchase ? 2 : 3,
       'Some stock has been issued. Remaining approved items are still outstanding.', { purchaseUnconfirmed: !hasPurchase })
-    if (status === 'completed' || status === 'issued') return result(4,
-      'Approved stock issue completed.', { skipPurchase: !hasPurchase, complete: true })
+    if (status === 'issued') return result(3,
+      'Approved stock dispatched. Waiting for signed pickup or acknowledgement.', { skipPurchase: !hasPurchase })
+    if (status === 'completed') return result(4,
+      'Approved stock issue completed and acknowledged.', { skipPurchase: !hasPurchase, complete: true })
   }
   if (kind === 'requisition') {
     if (status === 'draft') return result(0, 'Draft: complete and submit the purchase request.')
