@@ -30,7 +30,11 @@ page.on('response', response => {
 const chip = () => page.getByRole('button', { name: 'Operating workspace' })
 const group = name => page.locator('.mc-list-row').filter({ hasText: name })
 async function openGroups() {
-  await page.goto(origin + route)
+  const navigation = page.getByRole('navigation', { name: 'Primary navigation' })
+  await navigation.waitFor()
+  const search = page.getByRole('searchbox', { name: 'Find a menu' })
+  if (await search.isVisible()) await search.fill('Usage Groups')
+  await navigation.getByRole('button', { name: 'Usage Groups', exact: true }).click()
   await page.getByRole('heading', { name: 'Usage groups', exact: true }).waitFor()
   await page.getByRole('heading', { name: 'Configured groups', exact: true }).waitFor()
 }
@@ -71,7 +75,9 @@ try {
   await openGroups()
   await create('Synthetic hotel waste', HOTEL)
   await create('Synthetic hotel waste', HOTEL, 400)
-  // Reload to dismiss duplicate-validation UI; the server must retain exactly one.
+  // Reload the application entry point and use actual role navigation again.
+  // The server must retain exactly one group, independent of the prior modal.
+  await page.goto(origin + '/')
   await openGroups()
   await group('Synthetic hotel waste').waitFor()
   assert.equal(await group('Synthetic hotel waste').count(), 1)
@@ -98,6 +104,11 @@ try {
   await group('Synthetic hotel waste').waitFor()
   assert.equal(await group('Synthetic market waste').count(), 0)
   await page.screenshot({ path: 'visual-artifacts/real-hotel-usage-groups.png', fullPage: true })
+  progress('checking authenticated direct deep link')
+  const deepLink = await page.goto(origin + route)
+  assert.equal(deepLink?.status(), 200, 'Authenticated deep link must resolve without a server error')
+  await page.getByRole('heading', { name: 'Usage groups', exact: true }).waitFor()
+  await group('Synthetic hotel waste').waitFor()
   assert.deepEqual(failures, [], 'Unexpected API 5xx during the actual browser operation')
   console.log('Real browser authenticated usage groups: create, duplicate rejection, switch, deactivate, isolation passed.')
 } catch (error) {
