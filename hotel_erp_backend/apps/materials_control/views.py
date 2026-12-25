@@ -418,6 +418,14 @@ class UsageGroupViewSet(CreatedByModelMixin, ModelViewSet):
             raise PermissionDenied("Only the Cost Controller can maintain usage groups.")
         return employee
 
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        if self.action == "create":
+            # Never trust a branch ID supplied by the browser. The switched
+            # workspace token identifies the active Cost Controller account.
+            context["usage_group_branch"] = self._require_cost_controller().branch
+        return context
+
     def perform_create(self, serializer):
         employee = self._require_cost_controller()
         serializer.save(branch=employee.branch, created_by=self.request.user)

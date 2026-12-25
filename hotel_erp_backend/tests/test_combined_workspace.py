@@ -167,3 +167,95 @@ def test_workspace_link_rejects_unreviewed_or_changed_identity(operational_conte
         retail.user.save(update_fields=['is_active'])
         assert client.get('/api/v1/auth/workspaces/').data['workspaces'] == []
         assert client.post('/api/v1/auth/workspaces/', {'sector': 'retail'}, format='json').status_code == 404
+
+
+@pytest.mark.django_db
+def test_usage_groups_follow_the_authenticated_workspace_and_reject_cross_branch_changes(operational_context):
+    from django.core.management import call_command
+    from apps.materials_control.models import UsageGroup
+
+    c = operational_context
+    hotel_branch = c["a"]
+    market = Branch.objects.create(name="Usage Group Market")
+    _, hotel = c["staff"]("Cost Controller", "usage-hotel", hotel_branch)
+    _, retail = c["staff"]("Cost Controller", "usage-market", market)
+    _, supervisor = c["staff"]("Department Supervisor", "usage-supervisor", market)
+    _, cashier = c["staff"]("Cashier", "usage-cashier", market)
+    for person in (hotel, retail):
+        person.user.first_name = "Usage"
+        person.user.last_name = "Controller"
+        person.user.save(update_fields=["first_name", "last_name"])
+
+    endpoint = "/api/v1/usage-groups/"
+    payload = {"name": "Waste", "description": "Waste products", "is_active": True}
+    with override_settings(
+        AXIS_DEPLOYMENT_PROFILE="combined",
+        AXIS_INDUSTRY_MODULES=MODULES,
+        AXIS_COMBINED_BRANCH_SECTORS={str(hotel_branch.pk): "hospitality", str(market.pk): "retail"},
+    ):
+        call_command("manager_workspace_link", hotel=hotel.user.username,
+                     retail=retail.user.username, confirm_same_person=True)
+        client = token_client(hotel)
+        first = client.post(endpoint, payload, format="json")
+        assert first.status_code == 201, first.data
+        assert str(first.data["branch"]) == str(hotel_branch.pk)
+        hotel_id = str(first.data["id"])
+
+        switched = client.post("/api/v1/auth/workspaces/", {"sector": "retail"}, format="json")
+        assert switched.status_code == 200, switched.data
+        client.credentials(HTTP_AUTHORIZATION="Token " + switched.data["token"])
+        assert client.get(endpoint).data["count"] == 0
+        # Exact payload used by the Usage groups screen: no branch supplied.
+        second = client.post(endpoint, payload, format="json")
+        assert second.status_code == 201, second.data
+        assert str(second.data["branch"]) == str(market.pk)
+        retail_id = str(second.data["id"])
+        assert UsageGroup.objects.get(pk=retail_id).created_by_id == retail.user_id
+
+        duplicate = client.post(endpoint, payload, format="json")
+        assert duplicate.status_code == 400, duplicate.data
+        assert UsageGroup.objects.filter(branch=market, name="Waste").count() == 1
+        # Client-supplied branch and creator are read-only and never override scope.
+        forged = client.post(endpoint, dict(payload, name="Expired", branch=str(hotel_branch.pk),
+                                           created_by=str(hotel.user_id)), format="json")
+        assert forged.status_code == 201, forged.data
+        assert str(forged.data["branch"]) == str(market.pk)
+        assert UsageGroup.objects.get(pk=forged.data["id"]).created_by_id == retail.user_id
+        assert client.get(endpoint + hotel_id + "/").status_code == 404
+        assert client.patch(endpoint + hotel_id + "/", {"is_active": False}, format="json").status_code == 404
+
+        retail_url = endpoint + retail_id + "/"
+        supervisor_client = token_client(supervisor)
+        assert supervisor_client.get(endpoint).data["count"] == 2
+        assert supervisor_client.post(endpoint, payload, format="json").status_code == 403
+        assert supervisor_client.patch(retail_url, {"is_active": False}, format="json").status_code == 403
+        assert token_client(cashier).get(endpoint).data["count"] == 0
+        assert token_client(cashier).post(endpoint, payload, format="json").status_code == 403
+        changed = client.patch(retail_url, {"is_active": False, "branch": str(hotel_branch.pk)}, format="json")
+        assert changed.status_code == 200, changed.data
+        assert str(changed.data["branch"]) == str(market.pk)
+        assert changed.data["is_active"] is False
+        assert supervisor_client.get(endpoint).data["count"] == 1
+        assert client.delete(retail_url).status_code == 400
+        assert UsageGroup.objects.filter(pk=retail_id, is_active=False).exists()
+        restored = client.patch(retail_url, {"is_active": True}, format="json")
+        assert restored.status_code == 200, restored.data
+        assert supervisor_client.get(endpoint).data["count"] == 2
+        assert UsageGroup.objects.get(pk=hotel_id).is_active is True
+
+
+@pytest.mark.django_db
+def test_usage_group_creation_requires_an_active_assigned_cost_controller(operational_context):
+    c = operational_context
+    _, person = c["staff"]("Cost Controller", "usage-unassigned", c["a"])
+    client = APIClient()
+    client.force_authenticate(user=person.user)
+    endpoint = "/api/v1/usage-groups/"
+    payload = {"name": "Waste", "branch": str(c["a"].pk)}
+    person.branch = None
+    person.save(update_fields=["branch"])
+    assert client.post(endpoint, payload, format="json").status_code == 403
+    person.branch = c["a"]
+    person.is_active = False
+    person.save(update_fields=["branch", "is_active"])
+    assert client.post(endpoint, payload, format="json").status_code == 403
