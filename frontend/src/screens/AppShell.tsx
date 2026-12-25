@@ -9,7 +9,7 @@ import Header from '../components/Header'
 import ConnectionNotice from '../components/ConnectionNotice'
 import WorkspaceErrorBoundary from '../components/WorkspaceErrorBoundary'
 import Dashboard from './DashboardV2'
-import { canAccessRoute } from '../lib/access'
+import { canAccessRoute, operationsLandingFor } from '../lib/access'
 import { retailWorkspaceTheme } from '../lib/industryModules'
 import { DocumentDrawerProvider, EnterpriseDocumentHotspots } from '../features/enterprise/workspaceKit'
 
@@ -76,6 +76,8 @@ const SupportingDepartment = lazy(() => import('./SupportingDepartment'))
 const AccommodationBilling = lazy(() => import('./AccommodationBilling'))
 const HotelNightAudit = lazy(() => import('./HotelNightAudit'))
 const BarPosWorkspace = lazy(() => import('./HospitalityWorkspaces').then(module => ({default: module.BarPosWorkspace})))
+const KitchenDisplayWorkspace = lazy(() => import('./HospitalityWorkspaces').then(module => ({default: module.KitchenDisplayWorkspace})))
+const POSManagementWorkspace = lazy(() => import('./HospitalityWorkspaces').then(module => ({default: module.POSManagementWorkspace})))
 const UnitManagement = lazy(() => import('./UnitManagement'))
 const MaterialsControl = lazy(() => import('./MaterialsControl'))
 const POSMenuManagement = lazy(() => import('./POSMenuManagement'))
@@ -165,6 +167,8 @@ export default function AppShell() {
   else if (['front-office-booking-centre','front-office-billing-windows','front-office-day-close'].includes(route)) content = <FrontOfficeExtension route={route} />
   else if (['front-office-dashboard', 'front-office-arrivals', 'front-office-inhouse', 'front-office-departures', 'front-office-assignments', 'front-office-housekeeping', 'front-office-guests', 'front-office-folios', 'front-office-cashier', 'front-office-night-audit', 'front-office-reports', 'front-office-config'].includes(route)) content = <FrontOfficeWorkspace section={route} />
   else if (route === 'bar-pos') content = <BarPosWorkspace />
+  else if (route === 'kitchen-display') content = <KitchenDisplayWorkspace />
+  else if (route === 'pos-operations-management') content = <POSManagementWorkspace />
   else if (route === 'retail-checkout-preview') content = <RetailCheckoutPreview />
   else if (route === 'retail-catalogue') content = <RetailCatalogue />
   else if (route === 'retail-barcodes') content = <RetailBarcodeCentre />
@@ -268,7 +272,7 @@ export default function AppShell() {
       <ConnectionNotice />
       <main ref={workspaceRef} id="main-workspace" tabIndex={-1} className={`neo-workspace route-${route}`} data-route={route} data-snapshot-mode={app.apiSnapshotMode}>
         <EnterpriseDocumentHotspots>
-          <WorkspaceErrorBoundary key={scrollScope} onHome={() => app.navTo('dashboard', 'Overview')}>
+          <WorkspaceErrorBoundary key={scrollScope} onHome={() => { const home=app.activeModule==='hr'&&canAccessRoute(app.user,'hr-dashboard')?{route:'hr-dashboard',crumb:'Human resources'}:operationsLandingFor(app.user); if(canAccessRoute(app.user,home.route))app.navTo(home.route,home.crumb) }}>
             <Suspense fallback={<RouteSkeleton />}>{content}</Suspense>
           </WorkspaceErrorBoundary>
         </EnterpriseDocumentHotspots>

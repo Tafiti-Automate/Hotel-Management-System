@@ -128,3 +128,34 @@ count = StockCount.objects.create(store=store, conducted_by=controller, created_
                                    note="Synthetic blind count acceptance")
 StockCountItem.objects.create(stock_count=count, item=article, system_quantity=Decimal("20"),
                               physical_quantity=None, unit_cost_snapshot=Decimal("1000"))
+
+# Synthetic Chef and F&B onboarding: two hotel outlets, one assigned. No
+# payment, stock movement or provider operation occurs in these fixtures.
+from apps.hospitality.models import POSCheck, POSOrderLine, KitchenOrderTicket, KitchenOrderTicketLine, POSTable
+from apps.materials_control.models import OutletAssignment, Recipe
+restaurant = StoreLocation.objects.create(branch=buyer.branch, name="Synthetic QA Restaurant", is_active=True)
+other_restaurant = StoreLocation.objects.create(branch=buyer.branch, name="Synthetic Unassigned Restaurant", is_active=True)
+def role_person(role, username, code, outlets):
+    user = get_user_model().objects.create_user(
+        username=username, employee_code=code, password=password, first_name="Synthetic", last_name=role,
+    )
+    user.groups.add(Group.objects.get(name=role))
+    person = Employee.objects.create(user=user, branch=buyer.branch, department=department, designation=role, is_active=True)
+    for outlet in outlets:
+        OutletAssignment.objects.create(employee=person, outlet=outlet, is_active=True)
+    return person
+
+chef = role_person("Chef", "qa-hotel-chef", "QA-CHEF", [restaurant])
+fb_manager = role_person("F&B Manager", "qa-hotel-fb", "QA-FB", [restaurant])
+waiter = role_person("Waiter", "qa-hotel-waiter", "QA-WAITER", [restaurant, other_restaurant])
+for suffix, outlet in (("ASSIGNED",restaurant),("UNASSIGNED",other_restaurant)):
+    table = POSTable.objects.create(branch=buyer.branch, outlet=outlet, code="QA-"+suffix, name="QA table "+suffix, seats=4)
+    recipe = Recipe.objects.create(name="QA meal "+suffix, outlet=outlet, yield_quantity=1, target_food_cost_percent=30, selling_price=4500)
+    check = POSCheck.objects.create(branch=buyer.branch, outlet=outlet, table=table, reference="QA-CHECK-"+suffix, opened_by=waiter)
+    ticket = KitchenOrderTicket.objects.create(branch=buyer.branch, outlet=outlet, pos_check=check,
+        ticket_number="QA-KOT-"+suffix, sequence=1, sent_by=waiter)
+    line = POSOrderLine.objects.create(pos_check=check, recipe=recipe, client_reference="QA-LINE-"+suffix,
+        item_name_snapshot="QA meal "+suffix, quantity=1, unit_price_snapshot=4500, line_total=4500,
+        entered_by=waiter, kitchen_ticket=ticket, order_note="Synthetic no onions")
+    KitchenOrderTicketLine.objects.create(ticket=ticket,pos_order_line=line,item_name_snapshot=line.item_name_snapshot,
+        quantity=line.quantity,order_note=line.order_note)

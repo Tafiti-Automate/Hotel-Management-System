@@ -188,20 +188,45 @@ try {
   }
  }
  // Role workspace entry checks use synthetic identities and mock responses.
+ const posView=['hospitality.view_poscheck']
+ const kitchen=['hospitality.view_kitchenorderticket','hospitality.change_kitchenorderticket']
+ const fb=['hospitality.view_postable','hospitality.view_posmembership','hospitality.view_posreservation','hospitality.view_poscheck']
+ const hr=['employees.view_employee','departments.view_department']
+ const purchasing=['procurement.view_purchaserequisition','procurement.view_purchaseorder']
+ const finance=['finance.view_supplierinvoice','finance.view_supplierpayment','procurement.view_purchaseorder']
+ const stock=['inventory.view_storerequisition','inventory.view_inventorybalance','inventory.view_storelocation']
  const roles=[
+  ['System Administrator','dashboard',[]],
+  ['HR Manager','hr-dashboard',hr],
+  ['Payroll Officer','hr-dashboard',hr],
+  ['Department Supervisor','dashboard',[...stock,'inventory.add_storerequisition','materials_control.view_wasterecord']],
+  ['Department Head','dashboard',[...stock,'materials_control.view_wasterecord']],
+  ['Cost Controller','dashboard',[...stock,'inventory.view_item','inventory.view_inventorybatch','vendors.view_supplier']],
+  ['Store Keeper','dashboard',stock],
+  ['Procurement Manager','dashboard',purchasing],
+  ['Financial Manager','dashboard',finance],
+  ['Accounts Payable Clerk','workflow-pay',finance],
+  ['General Manager','dashboard',finance],
+  ['Receiving Clerk','dashboard',[...purchasing,'procurement.view_goodsreceiptnote']],
   ['Receptionist','front-desk-reservations',['hospitality.view_reservation','hospitality.view_room','hospitality.view_customer','hospitality.view_guestfolio']],
+  ['Reservations Agent','front-desk-reservations',['hospitality.view_reservation']],
   ['Front Office Manager','front-office-dashboard',['hospitality.view_reservation','hospitality.view_room','hospitality.view_roomtype','hospitality.view_customer','hospitality.view_guestfolio']],
-  ['Bartender','bar-pos',['hospitality.view_poscheck']],
-  ['Cashier','bar-pos',['hospitality.view_poscheck']],
-  ['Store Keeper','dashboard',['inventory.view_storerequisition','inventory.view_inventorybalance','inventory.view_storelocation']],
-  ['Procurement Manager','dashboard',['procurement.view_purchaserequisition','procurement.view_purchaseorder']],
-  ['Financial Manager','dashboard',['finance.view_supplierinvoice','finance.view_supplierpayment','procurement.view_purchaseorder']],
-  ['HR Manager','hr-dashboard',['employees.view_employee','departments.view_department']],
+  ['Bartender','bar-pos',posView],
+  ['Waiter','bar-pos',posView],
+  ['Cashier','bar-pos',posView],
+  ['Bar Supervisor','bar-pos',fb],
+  ['F&B Manager','pos-operations-management',fb],
+  ['Chef','kitchen-display',kitchen],
   ['Housekeeper','housekeeping-centre',['hospitality.view_room']],
-  ['Engineering Supervisor','maintenance-centre',['hospitality.view_room']]
+  ['Housekeeping Supervisor','housekeeping-centre',['hospitality.view_room']],
+  ['Engineering Supervisor','maintenance-centre',['hospitality.view_room']],
+  ['Laundry Supervisor','laundry-centre',['hospitality.view_room']],
+  ['Minibar Supervisor','minibar-centre',['hospitality.view_room']],
+  ['Banquet & Events Supervisor','events-centre',['hospitality.view_room']],
+  ['Recreation Supervisor','recreation-centre',['hospitality.view_room']]
  ]
  for(const [role,expected,permissions] of roles){
-  const identity={...user,id:'qa-'+role.toLowerCase().replace(/[^a-z]+/g,'-'),name:'Synthetic '+role,role,permissions}
+  const identity={...user,id:'qa-'+role.toLowerCase().replace(/[^a-z]+/g,'-'),name:'Synthetic '+role,employee_id:'qa-assigned-employee',role,permissions}
   for(const viewport of [widths[0],widths[2]]){
    const ctx=await browser.newContext({viewport:{width:viewport.width,height:viewport.height},reducedMotion:'reduce'})
    try{
@@ -221,14 +246,21 @@ try {
     })
     await page.goto(base)
     await page.locator('.neo-workspace[data-route="'+expected+'"]').waitFor()
-    const independentlyLoaded=['front-desk-reservations','front-office-dashboard','bar-pos','housekeeping-centre','maintenance-centre'].includes(expected)
+    const independentlyLoaded=['front-desk-reservations','front-office-dashboard','bar-pos','housekeeping-centre','maintenance-centre','laundry-centre','minibar-centre','events-centre','recreation-centre','kitchen-display','pos-operations-management'].includes(expected)
     await page.locator('.neo-workspace[data-snapshot-mode="'+(independentlyLoaded?'core':'full')+'"]').waitFor({state:'attached'})
     await page.locator('.neo-route-skeleton').waitFor({state:'hidden'})
     if(independentlyLoaded)assert.equal(catalogueReads,0,role+' must not load the unrelated catalogue at startup')
     const label='role-'+identity.id+'-'+viewport.label
     await screen(page,label)
     assert.equal(await page.locator('.neo-sidebar [data-icon-unmapped]').count(),0,label+' has unmapped navigation icons')
-    assert.equal(await page.locator('.neo-nav-item').filter({hasText:'Security Centre'}).count(),0,label+' must not display security centre')
+    const navItems=page.locator('.neo-nav-item')
+    assert.equal(await navItems.first().getAttribute('data-route'),expected,label+' primary menu must open first')
+    const routes=await navItems.evaluateAll(items=>items.map(item=>item.getAttribute('data-route')))
+    assert.equal(routes.length,new Set(routes).size,label+' duplicate navigation routes')
+    if(role!=='System Administrator')assert.equal(await navItems.filter({hasText:'Security Centre'}).count(),0,label+' must not display security centre')
+    if(role!=='Chef')assert.equal(routes.includes('kitchen-display'),false,label+' must not expose kitchen actions')
+    if(!['F&B Manager','Bar Supervisor'].includes(role))assert.equal(routes.includes('pos-operations-management'),false,label+' must not expose POS administration')
+    if(['Chef','F&B Manager','Cost Controller'].includes(role))assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+' must fit viewport')
    }finally{await ctx.close()}
   }
  }

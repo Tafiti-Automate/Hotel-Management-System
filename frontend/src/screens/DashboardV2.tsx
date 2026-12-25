@@ -5,6 +5,7 @@ import OverviewAnalytics from '../components/OverviewAnalytics'
 import { useState } from 'react'
 import { Icon } from '../components/Icon'
 import { useApp } from '../state/AppContext'
+import { canAccessRoute, roleKey } from '../lib/access'
 import { money } from '../lib/theme'
 import { operationalStatus, signalStyle } from '../lib/operationalSignals'
 import { metricDependencies, resourcesConfirmed, queueDependencies } from '../features/shared/snapshotReadPlan'
@@ -38,10 +39,12 @@ const dateText = (value: unknown) => {
 
 export default function DashboardV2() {
   const app = useApp()
-  const role = key(app.user.role)
-  const view = buildDashboard(role, app.data)
+  const role = roleKey(app.user).replace(/ /g,'_')
+  const rawView = buildDashboard(role, app.data)
+  const allowed=(route:string)=>canAccessRoute(app.user,route)
+  const view={...rawView,metrics:rawView.metrics.filter(m=>allowed(m.route)),activities:rawView.activities.filter(a=>allowed(a.route)),quickLinks:rawView.quickLinks.filter(l=>allowed(l.route))}
   const confirmed=(keys:readonly string[])=>resourcesConfirmed(app.apiResourceStatus,keys)
-  const metrics=view.metrics.map(metric=>confirmed(metricDependencies(metric.label))?metric:{...metric,value:'—',hint:'Required records are not available to this account',records:undefined})
+  const metrics=view.metrics.map(metric=>confirmed(metricDependencies(metric.label))?{...metric,records:metric.records?.filter(a=>allowed(a.route))}:{...metric,value:'—',hint:'Required records are not available to this account',records:undefined})
   const queueComplete=confirmed(queueDependencies(role))
   const [selection, setSelection] = useState<{scope:string;label:string} | null>(null)
   const [limit, setLimit] = useState(7)
@@ -50,7 +53,10 @@ export default function DashboardV2() {
   const queue = (selected?.records ?? view.activities).slice().sort((a,b)=>b.timestamp-a.timestamp)
   const firstName = app.user.name.split(/\s+/).filter(Boolean)[0] || 'there'
   const branch = app.currentBranch || app.user.branchName || 'Current property'
-  const department = app.user.departmentName || 'All departments'
+  const department = app.user.departmentName || 'No department assigned'
+  const queueTarget=selected?.route ?? view.queueRoute
+  const hasQueue=allowed(queueTarget)||view.activities.length>0
+  const primaryLinks=view.quickLinks.slice(0,3)
 
   // A network failure must not be shown as a confirmed zero balance or zero tasks.
   if (app.apiStatus !== 'live') {
@@ -58,7 +64,7 @@ export default function DashboardV2() {
     return <div className="neo-dashboard">
       <section className="neo-data-state" role="status" aria-live="polite">
         <span><Icon name={offline ? 'cloud_off' : 'sync'} size={24} /></span>
-        <h2>{offline ? 'Operational data is unavailable' : 'Connecting to hotel records'}</h2>
+        <h2>{offline ? 'Operational data is unavailable' : 'Connecting to property records'}</h2>
         <p>{offline
           ? 'The dashboard cannot confirm current stock, orders or approval totals. Check the server connection and retry.'
           : 'The latest accessible stock, purchasing and approval records are being retrieved.'}</p>
@@ -83,24 +89,19 @@ export default function DashboardV2() {
     </section>
 
     <ProcurementNextActions />
-    <section className="neo-metric-grid" aria-label="Key metrics">
+    {primaryLinks.length>0&&<section className="axis-role-start" aria-label="Start your work"><div><h2>Start your work</h2><p>Open the work areas assigned to your role.</p></div><div className="axis-role-start-actions">{primaryLinks.map(link=><button type="button" key={link.route} onClick={()=>app.navTo(link.route,link.routeLabel)} className="axis-role-start-action"><Icon name={link.icon} size={20}/><span><strong>{link.label}</strong><small>{link.hint}</small></span><Icon name="chevron_right" size={16}/></button>)}</div></section>}
+    {!metrics.length&&!primaryLinks.length&&!view.activities.length&&<section className="neo-data-state" role="status"><span><Icon name="info" size={22}/></span><h2>No dashboard records available</h2><p>Use your permitted navigation areas. If you cannot find your assigned work, contact the system administrator.</p></section>}
+    {metrics.length>0&&<section className="neo-metric-grid" aria-label="Key metrics">
       {metrics.map((metric) => <button type="button" key={metric.label} className={`neo-metric-card tone-${metric.tone}`} aria-pressed={metric.records !== undefined ? selected?.label === metric.label : undefined} onClick={() => { if(metric.records !== undefined){setSelection({scope,label:metric.label});setLimit(7)}else app.navTo(metric.route, metric.routeLabel) }}>
         <span className="neo-metric-icon"><Icon name={metric.icon} size={19} /></span>
         <span className="neo-metric-copy"><small>{metric.label}</small><strong>{metric.value}</strong><em>{metric.hint}</em></span>
         <Icon name="arrow_forward" size={14} />
       </button>)}
-    </section>
+    </section>}
 
-    <OverviewAnalytics title="Operational analytics" scope={scope} ready={app.apiStatus==='live'&&queueComplete} dateLabel="Latest recorded activity date" groups={Array.from(new Set(view.activities.map(a=>a.title.split(' ')[0]))).map(label=>({label:({PR:'Purchase requisitions',LPO:'Purchase orders',GRN:'Goods receipts',Request:'Department requisitions'} as Record<string,string>)[label]||label,rows:view.activities.filter(a=>a.title.split(' ')[0]===label).map(a=>({reference:a.title,status:a.status,analytics_date:a.timestamp?new Date(a.timestamp).toISOString():''}))}))}/>
-    {['cost_controller','store_keeper'].includes(role)&&confirmed(['balances','stores'])&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,320px),1fr))',gap:12}}>
-      <ValueAnalytics title="Stock availability by store" description="Number of recorded stock positions with positive available quantity; not stock valuation." monetary={false} scope={scope} records={app.data.balances.filter(r=>Number.isFinite(Number(r.available))&&Number(r.available)>0).map(r=>({label:String(r.item||r.id),group:String(r.store||'Unassigned'),amount:1}))}/>
-      <ValueAnalytics title="Stock availability exceptions" description="Stock positions with zero or negative recorded availability, grouped by store." monetary={false} scope={scope} records={app.data.balances.filter(r=>r.available!==null&&r.available!==undefined&&r.available!==''&&Number.isFinite(Number(r.available))&&Number(r.available)<=0).map(r=>({label:String(r.item||r.id),group:String(r.store||'Unassigned'),amount:1}))}/>
-    </div>}
-    {['procurement_manager','procurement_officer','financial_manager','general_manager'].includes(role)&&confirmed(['orders','stores','employees'])&&<ValueAnalytics title="Recorded LPO book by supplier" description="Recorded UGX order amounts, excluding draft, rejected and cancelled orders. Not recognized expenditure or settled payments; other or unknown currencies excluded." scope={scope} records={app.data.orders.filter(r=>String(r.orderCurrency).toUpperCase()==='UGX'&&!['draft','rejected','cancelled','canceled'].includes(key(r.statusCode||r.status))).map(r=>({label:String(r.id),group:String(r.supplier||'Unknown supplier'),amount:r.recordedTotal}))}/>}
-    {['cost_controller','financial_manager','general_manager'].includes(role)&&<FinancialOverview/>}
     <section className="neo-dashboard-grid">
-      <article className="neo-dashboard-card neo-work-queue">
-        <header className="neo-card-head"><div><span>Priority queue</span><h2>{selected?.label ?? view.queueTitle}</h2><p>{selected ? `${queue.length} matching records · ${selected.hint}` : view.queueHint}</p>{selected && <button type="button" onClick={()=>{setSelection(null);setLimit(7)}}>Clear filter</button>}</div><button type="button" onClick={() => app.navTo(selected?.route ?? view.queueRoute, selected?.routeLabel ?? view.queueLabel)}>Open queue <Icon name="arrow_forward" size={14} /></button></header>
+      {hasQueue&&<article className="neo-dashboard-card neo-work-queue">
+        <header className="neo-card-head"><div><span>Work queue</span><h2>{selected?.label ?? view.queueTitle}</h2><p>{selected ? `${queue.length} matching records · ${selected.hint}` : view.queueHint}</p>{selected && <button type="button" onClick={()=>{setSelection(null);setLimit(7)}}>Clear filter</button>}</div>{allowed(queueTarget)&&<button type="button" onClick={() => app.navTo(queueTarget, selected?.routeLabel ?? view.queueLabel)}>Open queue <Icon name="arrow_forward" size={14} /></button>}</header>
         {!queueComplete&&<p className="mc-state" role="status">Showing accessible records only; this queue is not a complete operational count.</p>}
         <div className="neo-activity-list">
           {queue.slice(0, limit).map((activity) => <button type="button" key={`${activity.id}-${activity.title}`} className="neo-activity-row" onClick={() => app.navTo(activity.route, activity.routeLabel)}>
@@ -110,9 +111,9 @@ export default function DashboardV2() {
             <Icon name="chevron_right" size={15} />
           </button>)}
           {queue.length > limit && <button type="button" className="mc-action" onClick={()=>setLimit(value=>value+25)}>Show more ({queue.length-limit} remaining)</button>}
-          {!queue.length && <div className="neo-dashboard-empty"><span><Icon name="task_alt" size={22} /></span><strong>{!queueComplete?'Queue coverage restricted':selected ? 'No matching records' : 'No pending records'}</strong><small>{!queueComplete?'One or more queue sources are unavailable to this account.':selected ? 'No accessible records currently match this metric.' : 'No records in this queue.'}</small></div>}
+          {!queue.length && <div className="neo-dashboard-empty"><span><Icon name="task_alt" size={22} /></span><strong>{!queueComplete?'Queue coverage restricted':selected ? 'No matching records' : 'No accessible records'}</strong><small>{!queueComplete?'One or more queue sources are unavailable to this account.':selected ? 'No accessible records currently match this metric.' : 'No records in this queue.'}</small></div>}
         </div>
-      </article>
+      </article>}
 
       <aside className="neo-dashboard-side">
         <section className="neo-dashboard-card neo-welcome-card">
@@ -125,16 +126,23 @@ export default function DashboardV2() {
           </div>
         </section>
 
-        <section className="neo-dashboard-card neo-quick-card">
+        {view.quickLinks.length>3&&<section className="neo-dashboard-card neo-quick-card">
           <header><span>Shortcuts</span><h2>Quick access</h2></header>
           <div>
-            {view.quickLinks.map((link) => <button type="button" key={link.label} onClick={() => app.navTo(link.route, link.routeLabel)}>
+            {view.quickLinks.slice(3).map((link) => <button type="button" key={link.label} onClick={() => app.navTo(link.route, link.routeLabel)}>
               <span><Icon name={link.icon} size={16} /></span><span><strong>{link.label}</strong><small>{link.hint}</small></span><Icon name="chevron_right" size={14} />
             </button>)}
           </div>
-        </section>
+        </section>}
       </aside>
     </section>
+    {(hasQueue||view.activities.length>0)&&<OverviewAnalytics title="Operational analytics" scope={scope} ready={app.apiStatus==='live'&&queueComplete} dateLabel="Latest recorded activity date" groups={Array.from(new Set(view.activities.map(a=>a.title.split(' ')[0]))).map(label=>({label:({PR:'Purchase requisitions',LPO:'Purchase orders',GRN:'Goods receipts',Request:'Department requisitions'} as Record<string,string>)[label]||label,rows:view.activities.filter(a=>a.title.split(' ')[0]===label).map(a=>({reference:a.title,status:a.status,analytics_date:a.timestamp?new Date(a.timestamp).toISOString():''}))}))}/>}
+    {['cost_controller','store_keeper'].includes(role)&&confirmed(['balances','stores'])&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,320px),1fr))',gap:12}}>
+      <ValueAnalytics title="Stock availability by store" description="Number of recorded stock positions with positive available quantity; not stock valuation." monetary={false} scope={scope} records={app.data.balances.filter(r=>Number.isFinite(Number(r.available))&&Number(r.available)>0).map(r=>({label:String(r.item||r.id),group:String(r.store||'Unassigned'),amount:1}))}/>
+      <ValueAnalytics title="Stock availability exceptions" description="Stock positions with zero or negative recorded availability, grouped by store." monetary={false} scope={scope} records={app.data.balances.filter(r=>r.available!==null&&r.available!==undefined&&r.available!==''&&Number.isFinite(Number(r.available))&&Number(r.available)<=0).map(r=>({label:String(r.item||r.id),group:String(r.store||'Unassigned'),amount:1}))}/>
+    </div>}
+    {['procurement_manager','procurement_officer','financial_manager','general_manager'].includes(role)&&confirmed(['orders','stores','employees'])&&<ValueAnalytics title="Recorded LPO book by supplier" description="Recorded UGX order amounts, excluding draft, rejected and cancelled orders. Not recognized expenditure or settled payments; other or unknown currencies excluded." scope={scope} records={app.data.orders.filter(r=>String(r.orderCurrency).toUpperCase()==='UGX'&&!['draft','rejected','cancelled','canceled'].includes(key(r.statusCode||r.status))).map(r=>({label:String(r.id),group:String(r.supplier||'Unknown supplier'),amount:r.recordedTotal}))}/>}
+    {['cost_controller','financial_manager','general_manager'].includes(role)&&<FinancialOverview/>}
   </div>
 }
 
@@ -176,7 +184,7 @@ function buildDashboard(role: string, data: any): DashboardView {
       quickLinks: [
         quick('New store request', 'Enter an internal requisition', 'assignment_add', 'new-store-request', 'New internal requisition'),
         quick('Confirm pickup', 'Sign for posted stock', 'fact_check', 'incoming-pickup', 'Incoming transfers'),
-        quick('Waste log', 'Record outlet waste at source', 'delete_sweep', 'waste-control', 'Waste control'),
+        quick('Record waste', 'Record outlet waste at source', 'delete_sweep', 'waste-new', 'Record waste'),
       ],
       context: [{ label: 'Total requests', value: String(storeRequests.length) }],
     }
@@ -198,15 +206,15 @@ function buildDashboard(role: string, data: any): DashboardView {
   if (role === 'store_keeper') {
     const approved = storeRequests.filter((row: any) => ['approved','partially_issued'].includes(key(row.statusCode || row.status)))
     const completed = storeRequests.filter((row: any) => ['issued','completed'].includes(key(row.statusCode || row.status)))
-    const low = balances.filter((row: any) => Number(row.available ?? row.on_hand ?? 0) <= 0)
+    const low = balances.filter((row: any) => row.available!==null&&row.available!==undefined&&row.available!==''&&Number.isFinite(Number(row.available))&&Number(row.available)<=0)
     return {
       eyebrow: 'Stores & inventory', title: 'Stores overview', description: 'Stock availability, issues and shortages.',
-      metrics: [metric('Ready to issue', approved.length, 'Approved requests in queue', 'inventory_2', 'blue', 'transfer-dispatch', 'Transfer fulfillment', activity(approved, 'transfer-dispatch', 'Transfer fulfillment', 'Request')), metric('Stock lines', balances.length, 'Balances in your accessible stores', 'warehouse', 'green', 'stock-on-hand', 'Stock on hand'), metric('Stock alerts', low.length, 'Zero or unavailable stock lines', 'warning', 'red', 'stock-on-hand', 'Stock on hand'), metric('Completed', completed.length, 'Issued requests', 'task_alt', 'purple', 'workflow-stores', 'Issue queue', activity(completed, 'workflow-stores', 'Issue queue', 'Request'))],
+      metrics: [metric('Ready to issue', approved.length, 'Approved requests in queue', 'inventory_2', 'blue', 'transfer-dispatch', 'Transfer fulfillment', activity(approved, 'transfer-dispatch', 'Transfer fulfillment', 'Request')), metric('Stock lines', balances.length, 'Balances in your accessible stores', 'warehouse', 'green', 'stock-on-hand', 'Stock on hand'), metric('Stock alerts', low.length, 'Recorded zero or negative availability', 'warning', 'red', 'stock-on-hand', 'Stock on hand'), metric('Completed', completed.length, 'Issued requests', 'task_alt', 'purple', 'workflow-stores', 'Issue queue', activity(completed, 'workflow-stores', 'Issue queue', 'Request'))],
       activities: activity(storeRequests, 'workflow-stores', 'Issue queue', 'Request'), queueTitle: 'Stores issue queue', queueHint: 'Approved department requests that require physical preparation or handover.', queueRoute: 'transfer-dispatch', queueLabel: 'Transfer fulfillment',
       quickLinks: [
-        quick('GRN posting', 'Verify supplier deliveries', 'move_to_inbox', 'grn-posting', 'GRN posting'),
         quick('Dispatch transfers', 'Pick and pack approved requests', 'local_shipping', 'transfer-dispatch', 'Transfer fulfillment'),
         quick('Stock on hand', 'Check live availability', 'inventory_2', 'stock-on-hand', 'Stock on hand'),
+        quick('Review legacy receipts', 'Only older unposted GRNs require review', 'move_to_inbox', 'grn-posting', 'GRN posting'),
         quick('Purchase requests', 'Review shortage handoffs', 'shopping_cart', 'store-purchase-requests', 'Purchase requests'),
       ],
       context: [{ label: 'Articles', value: String(items.length) }, { label: 'Stock records', value: String(balances.length) }],
@@ -256,7 +264,7 @@ function buildDashboard(role: string, data: any): DashboardView {
       eyebrow: 'Accounts payable', title: 'Accounts payable', description: 'Supplier invoices, receipts and payments.',
       metrics: [metric('Verified GRNs', received.length, 'Receipts available for matching', 'receipt_long', 'green', 'workflow-pay', 'Invoices & payments'), metric('Purchase orders', orders.length, 'LPO evidence in scope', 'shopping_cart', 'blue', 'workflow-pay', 'Invoices & payments'), metric('Receipt exceptions', exceptions.length, 'Rejected or disputed receipt lines', 'warning', 'red', 'reports', 'Reports'), metric('Suppliers', suppliers.length, 'Supplier accounts in scope', 'business', 'purple', 'reports', 'Reports')],
       activities: [...activity(grns, 'workflow-pay', 'Invoices & payments', 'GRN'), ...activity(orders, 'workflow-pay', 'Invoices & payments', 'LPO')], queueTitle: 'Three-way match evidence', queueHint: 'Recent receipts and purchase orders available for invoice matching.', queueRoute: 'workflow-pay', queueLabel: 'Invoices & payments',
-      quickLinks: [quick('Invoices & payments', 'Match, review and pay suppliers', 'payments', 'workflow-pay', 'Invoices & payments'), quick('AP reports', 'Review receipts and invoice controls', 'bar_chart', 'reports', 'Reports')],
+      quickLinks: [quick('Invoices & payments', 'Match invoices and prepare payment documentation', 'payments', 'workflow-pay', 'Invoices & payments'), quick('AP reports', 'Review receipts and invoice controls', 'bar_chart', 'reports', 'Reports')],
       context: [{ label: 'Visible suppliers', value: String(suppliers.length) }],
     }
   }

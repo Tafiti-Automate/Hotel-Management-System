@@ -9,3 +9,7 @@
 .neo-nav-empty{color:#e0e8e4;font-size:12px;padding:10px 12px;margin:0}
 .neo-sidebar .neo-nav-items[hidden]{display:none!important}
 @media(max-width:1040px){.neo-nav-search{margin:2px 12px 8px}.neo-nav-search-field input,.neo-nav-search-clear{min-height:44px}}
+
+.neo-sidebar .axis-start-heading{cursor:default}
+.neo-sidebar .neo-nav-group:first-child .neo-nav-item{font-weight:700}
+@media(max-width:1040px){.neo-sidebar .neo-nav-item,.neo-sidebar .neo-nav-heading{min-height:44px}}
