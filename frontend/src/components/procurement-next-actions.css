@@ -5,7 +5,7 @@
 .axis-next-heading p{margin:3px 0 0;color:var(--text-muted);font-size:12px;overflow-wrap:anywhere}
 .axis-next-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--accent-soft);color:var(--accent)}
 .axis-next-primary,.axis-next-refresh{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;border-radius:8px;cursor:pointer;font:inherit;font-weight:650}
-.axis-next-primary{padding:0 14px;background:var(--accent);color:#fff;border:1px solid var(--accent)}
+.axis-next-primary{padding:0 14px;background:var(--hotel-gold,#d4a62a);color:var(--hotel-gold-ink,#23312e);border:1px solid var(--hotel-gold,#d4a62a)}
 .axis-next-refresh{width:44px;padding:0;border:1px solid var(--border);background:var(--surface);color:var(--text-muted)}
 .axis-next-actions button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .axis-next-actions button:disabled{opacity:.6;cursor:not-allowed}
