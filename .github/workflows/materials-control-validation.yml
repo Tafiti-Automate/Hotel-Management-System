@@ -12,6 +12,7 @@ on:
       - 'feature/gui-polish-20261224'
       - 'feature/operational-rehearsal-20261224'
       - 'feature/retail-evergreen-20261224'
+      - 'fix/usage-group-branch-20261225'
   workflow_dispatch:
 
 jobs:

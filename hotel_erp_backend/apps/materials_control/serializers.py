@@ -46,6 +46,16 @@ class OutletAssignmentSerializer(CleanModelSerializer):
 class UsageGroupSerializer(CleanModelSerializer):
     branch_name = serializers.CharField(source="branch.name", read_only=True)
 
+    def validate(self, attrs):
+        # full_clean runs before perform_create. Resolve the authorized branch
+        # first so required-field and per-branch uniqueness checks see it.
+        if self.instance is None:
+            branch = self.context.get("usage_group_branch")
+            if branch is None:
+                raise serializers.ValidationError({"branch": "An assigned property is required."})
+            attrs["branch"] = branch
+        return super().validate(attrs)
+
     class Meta:
         model = UsageGroup
         fields = "__all__"
