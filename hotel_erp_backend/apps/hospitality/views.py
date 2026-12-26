@@ -455,17 +455,34 @@ class POSTableViewSet(POSOutletScopedMixin, viewsets.ModelViewSet):
         outlet = request.query_params.get("outlet")
         if outlet:
             rows = rows.filter(outlet_id=outlet)
+        from django.db.models import OuterRef, Subquery
+        latest=POSCheck.objects.filter(table_id=OuterRef("pk")).order_by("-created_at","-pk")
+        rows=rows.annotate(last_check_id=Subquery(latest.values("pk")[:1]),
+                           last_check_status=Subquery(latest.values("status")[:1]),
+                           last_bill_requested=Subquery(latest.values("bill_requested_at")[:1]),
+                           last_cleared=Subquery(latest.values("table_cleared_at")[:1]))
         open_checks = {
-            str(row.table_id): {"id": str(row.pk), "reference": row.reference}
-            for row in POSCheck.objects.filter(table__in=rows, status=POSCheck.STATUS_OPEN).only("id", "table_id", "reference")
+            str(row.table_id): {"id": str(row.pk), "reference": row.reference,
+                                "bill_requested": bool(row.bill_requested_at), "pax": row.pax}
+            for row in POSCheck.objects.filter(table__in=rows, status=POSCheck.STATUS_OPEN).only(
+                "id", "table_id", "reference", "bill_requested_at", "pax")
         }
         payload = []
         for table in rows:
             value = POSTableSerializer(table).data
             value["open_check"] = open_checks.get(str(table.pk))
             value["state"] = "occupied" if value["open_check"] else "available"
+            value["service_state"] = ("bill_requested" if value["open_check"]["bill_requested"] else "occupied") if value["open_check"] else "available"
+            value["clear_check"] = None
+            # Existing settled checks without an explicit service marker remain
+            # available; never create a retrospective cleanup obligation.
+            if not value["open_check"] and table.last_check_status == POSCheck.STATUS_SETTLED and table.last_bill_requested and not table.last_cleared:
+                value["service_state"]="to_clear"
+                value["clear_check"]=str(table.last_check_id)
             payload.append(value)
-        return Response(payload)
+        response=Response(payload)
+        response["Cache-Control"]="no-store"
+        return response
 
 
 class POSMembershipViewSet(PropertyScopedMixin, viewsets.ReadOnlyModelViewSet):
@@ -632,6 +649,18 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
         response["Cache-Control"]="no-store"
         return response
 
+    @action(detail=True, methods=("post",), url_path="request-table-bill")
+    def request_table_bill(self,request,pk=None):
+        from apps.hospitality.table_service import record_table_service
+        check=record_table_service(request.user,self.get_object(),"request_bill")
+        return Response(self.get_serializer(check).data)
+
+    @action(detail=True, methods=("post",), url_path="clear-table")
+    def clear_table(self,request,pk=None):
+        from apps.hospitality.table_service import record_table_service
+        check=record_table_service(request.user,self.get_object(),"clear")
+        return Response(self.get_serializer(check).data)
+
     @action(detail=True, methods=("post",), url_path="room-service-deliver")
     def room_service_deliver(self,request,pk=None):
         check=confirm_delivery(request.user,self.get_object(),request.data.get("note"))
@@ -662,12 +691,14 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
         recipes = Recipe.objects.filter(
             outlet_id=outlet_id, status=Recipe.STATUS_PUBLISHED,
             is_sub_recipe=False, selling_price__gt=0,
-        ).exclude(pos_menu_profile__hidden=True).select_related('pos_menu_profile').order_by('name')
+        ).exclude(pos_menu_profile__hidden=True).select_related('pos_menu_profile').defer('pos_menu_profile__photo_thumbnail').order_by('name')
         from apps.hospitality.menu_availability import menu_availability
         recipes = list(recipes)
         availability = menu_availability(recipes, outlet_id)
         response=Response([{'id': str(row.pk), 'name': row.name, 'price': str(row.selling_price),
             'category':getattr(getattr(row,'pos_menu_profile',None),'category','') or 'Uncategorized',
+            'subcategory':getattr(getattr(row,'pos_menu_profile',None),'subcategory',''),
+            'photo_revision':getattr(getattr(row,'pos_menu_profile',None),'photo_revision',''),
             **availability[row.pk]} for row in recipes])
         response['Cache-Control']='no-store'
         return response
@@ -960,6 +991,10 @@ class POSCheckViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
             from apps.hospitality.day_close import require_open_day
             require_open_day(payload["outlet"].pk)
             table = payload.get("table")
+            if table:
+                latest=POSCheck.objects.filter(table=table).order_by("-created_at","-pk").first()
+                if latest and latest.status==POSCheck.STATUS_SETTLED and latest.bill_requested_at and not latest.table_cleared_at:
+                    raise ValidationError({"table": "Confirm the settled table has been cleared before opening a new check."})
             if table and not payload.get("table_reference"):
                 payload["table_reference"] = table.code
             reservation = payload.get("pos_reservation")

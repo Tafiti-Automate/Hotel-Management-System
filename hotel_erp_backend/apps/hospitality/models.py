@@ -147,6 +147,9 @@ class POSCheck(BaseModel):
     room_service_delivered_at = models.DateTimeField(null=True, blank=True)
     room_service_delivered_by = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, null=True, blank=True, related_name="delivered_room_service_checks")
     room_service_delivery_note = models.CharField(max_length=250, blank=True)
+    # Optional restaurant-service signals; no financial or occupancy posting.
+    bill_requested_at = models.DateTimeField(null=True, blank=True)
+    table_cleared_at = models.DateTimeField(null=True, blank=True)
     notes = models.TextField(blank=True)
 
     class Meta(BaseModel.Meta):
@@ -717,6 +720,9 @@ class POSMenuProfile(models.Model):
     category = models.CharField(max_length=80, blank=True)
     description = models.CharField(max_length=250, blank=True)
     hidden = models.BooleanField(default=False)
+    subcategory = models.CharField(max_length=80, blank=True)
+    photo_thumbnail = models.TextField(blank=True, editable=False)
+    photo_revision = models.CharField(max_length=64, blank=True, editable=False)
 
 
 class POSMenuChange(models.Model):

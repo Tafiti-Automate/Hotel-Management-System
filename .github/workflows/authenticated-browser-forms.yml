@@ -83,6 +83,7 @@ jobs:
           timeout --kill-after=10s 180s node scripts/authenticated-stock-ux-smoke.mjs
           timeout --kill-after=10s 180s node scripts/authenticated-role-navigation-smoke.mjs
           timeout --kill-after=10s 200s node scripts/authenticated-form-table-ux-smoke.mjs
+          timeout --kill-after=10s 190s node scripts/authenticated-fb-design-smoke.mjs
       - name: Local test-server diagnostics
         if: failure()
         run: |

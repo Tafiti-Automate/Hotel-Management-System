@@ -8,7 +8,11 @@ import { ApiHttpError } from '../features/shared/httpError'
 import { exactMenuItem, mergeConfirmedLine, matchesPendingLine, type PendingDraft } from '../features/shared/posDraftInteraction'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Icon } from '../components/Icon'
-import { createBackendRecord, errorMessage, readBackendPayload, readBackendRecords, runBackendAction } from '../lib/api'
+import MenuItemPhoto from '../components/MenuItemPhoto'
+import RestaurantTableCard from '../components/RestaurantTableCard'
+import { tableServiceState,tableServiceLabel,tableServiceCounts,openTableCheck,type TableServiceState } from '../features/shared/fbPresentation'
+import { menuSubcategory } from '../features/shared/menuCatalogue'
+import { createBackendRecord, updateBackendRecord, errorMessage, readBackendPayload, readBackendRecords, runBackendAction } from '../lib/api'
 import type { Row } from '../lib/data'
 import { configurePrint, type PrinterProfile, type DocumentOptions } from '../lib/posPrint'
 import { useApp } from '../state/AppContext'
@@ -311,6 +315,9 @@ export function BarPosWorkspace() {
   const [reservations, setReservations] = useState<Row[]>([])
   const [outlet, setOutlet] = useState('')
   const [selectedTable, setSelectedTable] = useState('')
+  const [tableFilter,setTableFilter]=useState<TableServiceState|''>('')
+  const [floorLoaded,setFloorLoaded]=useState(false)
+  const tableServiceLock=useRef(false)
   const [roomOptions,setRoomOptions]=useState<Row[]>([])
   const [roomFolio,setRoomFolio]=useState('')
   const [roomNote,setRoomNote]=useState('')
@@ -336,6 +343,7 @@ export function BarPosWorkspace() {
   const [selectedRecipe, setSelectedRecipe] = useState('')
   const [menuSearch, setMenuSearch] = useState('')
   const [menuCategory,setMenuCategory]=useState('')
+  const [menuSub,setMenuSub]=useState('')
   const [menuRevision,setMenuRevision]=useState(0)
   const [customOrder,setCustomOrder]=useState(false)
   const addLock=useRef(false)
@@ -406,18 +414,18 @@ export function BarPosWorkspace() {
   const [adjustHistory,setAdjustHistory]=useState<Row[]>([])
   useEffect(()=>{setAdjustLines([]);setPartialQuantities({});setDiscountAmount('');setAdjustTarget('');setAdjustReason('');setAdjustHistory([]);setAdjustWaiters([])},[selectedCheck,outlet])
   const load = useCallback(async () => {
-    setBusy(true); setError('')
+    setBusy(true); setError('');setFloorLoaded(false)
     try {
       const [outletRows, checkRows, sessionRows, tableRows, memberRows, reservationRows] = await Promise.all([
         readBackendPayload('hospitality-pos-checks/outlets') as unknown as Promise<Row[]>,
         readBackendRecords('hospitality-pos-checks'),
         app.user.permissions.includes('hospitality.view_cashiersession') ? readBackendRecords('hospitality-cashier-sessions') : Promise.resolve([] as Row[]),
-        readBackendRecords('hospitality-pos-tables'),
+        readBackendPayload<Row[]>('hospitality-pos-tables/availability'),
         readBackendRecords('hospitality-pos-memberships'),
         readBackendRecords('hospitality-pos-reservations'),
       ])
       setOutlets(outletRows); setChecks(checkRows); setCashierSessions(sessionRows)
-      setTables(tableRows); setMemberships(memberRows); setReservations(reservationRows)
+      setTables(tableRows);setFloorLoaded(true); setMemberships(memberRows); setReservations(reservationRows)
       setOutlet(current => outletRows.some(r => val(r.id) === current) ? current : val(outletRows[0]?.id))
     } catch (e) { setError(errorMessage(e)) }
     finally { setBusy(false) }
@@ -426,6 +434,7 @@ export function BarPosWorkspace() {
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!canCreate || !propertyId || !outlet || openingCheckLock.current || saving || pendingAdd.current) return
+    if(!openingCheckDraft.current&&selectedTable&&(!floorLoaded||tableServiceState(tables.find(t=>val(t.id)===selectedTable)||{})!=='available')){setError('Refresh and select an available or cleared table before opening a check.');return}
     openingCheckLock.current=true
     const retry=Boolean(openingCheckDraft.current)
     const payload=openingCheckDraft.current||{
@@ -465,7 +474,7 @@ export function BarPosWorkspace() {
     finally { openingCheckLock.current=false;setSaving(false) }
   }
   useEffect(() => {
-    setLoadedOutlet('');setMenu([]);setSelectedRecipe('');setMenuCategory('')
+    setLoadedOutlet('');setMenu([]);setSelectedRecipe('');setMenuCategory('');setMenuSub('')
   },[outlet])
   useEffect(() => {
     if (!outlet) return
@@ -928,22 +937,43 @@ export function BarPosWorkspace() {
   }
   const selectedChecks = checks.filter(r => !outlet || val(r.outlet) === outlet)
   const roomOrder=selectedChecks.find(row=>val(row.id)===selectedCheck&&Boolean(row.reservation))
+  const canTableService=['waiter','bartender','bar supervisor'].includes(app.user.role.toLowerCase())&&app.user.permissions.includes('hospitality.change_poscheck')
+  const tableServiceAction=async(id:string,action:'request-table-bill'|'clear-table')=>{
+    if(!canTableService||!id||saving||billBusy||busy||pendingDraft||tableServiceLock.current)return
+    if(action==='clear-table'&&!window.confirm('Confirm this settled table has been cleared for the next guests?'))return
+    tableServiceLock.current=true;setSaving(true);setError('');setSuccess('')
+    try{await runBackendAction('hospitality-pos-checks',id,action)
+      setSuccess(action==='clear-table'?'Table cleared.':'Bill requested. Cashier can review the current check; no payment has been posted.')
+      await load()
+    }catch(e){setError(errorMessage(e))}
+    finally{tableServiceLock.current=false;setSaving(false)}
+  }
   const chooseTable = (table: Row) => {
-    if(pendingAdd.current||addLock.current)return
-    const open = selectedChecks.find(check => val(check.table) === val(table.id) && val(check.status) === 'open')
-    if (open) {setSelectedCheck(val(open.id));setPosPane('selling');return}
+    if(pendingAdd.current||addLock.current||!floorLoaded||busy||saving||billBusy)return
+    const state=tableServiceState(table)
+    const openId=openTableCheck(table)
+    if(openId) {
+      const open=selectedChecks.find(check=>val(check.id)===openId&&val(check.status)==='open')
+      if(!open){setError('The open check is not in your current register. Refresh the floor plan before continuing.');return}
+      setSelectedTable(val(table.id));setSelectedCheck(openId);setPosPane(canOpenSession&&state==='bill_requested'?'settle':'selling');return
+    }
+    if(state==='to_clear'){setSelectedTable('');setSelectedCheck('');setTableRef('');setPosPane('tabs');setError('Confirm the table has been cleared before seating the next guests.');return}
+    if(state!=='available')return
     setSelectedTable(val(table.id));setTableRef(val(table.code));setSelectedCheck('');setPosPane('tabs')
     const booking = reservations.find(row => val(row.table) === val(table.id) && val(row.status) === 'reserved')
     setPosReservation(booking ? val(booking.id) : '')
   }
-  const outletTables = tables.filter(row => (!outlet || val(row.outlet) === outlet) && row.is_active !== false)
+  const outletTables = floorLoaded&&outlet?tables.filter(row => val(row.outlet) === outlet && row.is_active !== false):[]
+  const floorCounts=tableServiceCounts(outletTables)
+  const visibleTables=outletTables.filter(table=>!tableFilter||tableServiceState(table)===tableFilter)
   const canSendKot = app.user.permissions.includes('hospitality.add_kitchenorderticket')
   const currentCheck=selectedChecks.find(row=>val(row.id)===selectedCheck&&val(row.outlet)===outlet)
   const readyCheck=Boolean(currentCheck&&loadedCheck===selectedCheck)
   const canOrder=!openingUncertain&&readyCheck&&currentCheck?.status==='open'&&!roomOrder?.room_service_delivered_at&&canAddLine&&loadedOutlet===outlet&&!saving&&!billBusy&&!pendingDraft
   const canDispatch=!openingUncertain&&readyCheck&&currentCheck?.status==='open'&&canSendKot&&!roomOrder?.room_service_delivered_at&&!saving&&!billBusy&&!pendingDraft&&orderLines.some(row=>!row.voided_at&&!row.kitchen_ticket)
   const menuCategories=Array.from(new Set(menu.map(row=>val(row.category)||'Uncategorized'))).sort()
-  const menuResults=loadedOutlet===outlet?menu.filter(row=>(!menuCategory||(val(row.category)||'Uncategorized')===menuCategory)&&val(row.name).toLowerCase().includes(menuSearch.trim().toLowerCase())):[]
+  const menuSubcategories=Array.from(new Set(menu.filter(row=>!menuCategory||(val(row.category)||'Uncategorized')===menuCategory).map(menuSubcategory))).sort()
+  const menuResults=loadedOutlet===outlet?menu.filter(row=>(!menuCategory||(val(row.category)||'Uncategorized')===menuCategory)&&(!menuSub||menuSubcategory(row)===menuSub)&&val(row.name).toLowerCase().includes(menuSearch.trim().toLowerCase())):[]
   const navigateBill=(pane:'bill'|'settle'|'options')=>{if(pendingAdd.current||addLock.current)return;setPosPane(pane);if(currentCheck?.status==='open'&&readyCheck)void previewBill()}
   useEffect(()=>{
     if(posPane==='selling'&&canOrder)menuInput.current?.focus({preventScroll:true})
@@ -956,11 +986,11 @@ export function BarPosWorkspace() {
     return()=>window.removeEventListener('keydown',key)
   },[posPane,canOrder])
   return <div className="hs-workspace hs-selling-workspace">
-    <PageHeader eyebrow="Food & beverage · Point of sale" title="Selling Interface"
+    <PageHeader eyebrow="Food & beverage · Point of sale" title="POS"
       subtitle="Select a table, tap menu items and review the order." refresh={() => void refreshSelling()} busy={busy || saving || billBusy}/>
     <Notice message={error}/><Notice message={success} kind="success"/><Notice message={billError}/>
     <section className="hs-panel hs-selling-top">
-      <div className="hs-selling-context">          <label>Assigned outlet<select value={outlet} disabled={busy || saving || billBusy || openingUncertain || Boolean(pendingDraft) || !outlets.length} onChange={e => {setOutlet(e.target.value);setPosPane('tabs');setLoadedOutlet('');setLoadedCheck('');setSelectedCheck('');setSelectedTable('');setTableRef('');setPosReservation('');setSelectedRecipe('');setMenuSearch('')}}><option value="">Choose an outlet</option>{outlets.map(r => <option key={val(r.id)} value={val(r.id)}>{val(r.name)}</option>)}</select></label>
+      <div className="hs-selling-context">          <label>Assigned outlet<select value={outlet} disabled={busy || saving || billBusy || openingUncertain || Boolean(pendingDraft) || !outlets.length} onChange={e => {setOutlet(e.target.value);setTableFilter('');setPosPane('tabs');setLoadedOutlet('');setLoadedCheck('');setSelectedCheck('');setSelectedTable('');setTableRef('');setPosReservation('');setSelectedRecipe('');setMenuSearch('')}}><option value="">Choose an outlet</option>{outlets.map(r => <option key={val(r.id)} value={val(r.id)}>{val(r.name)}</option>)}</select></label>
         <label>Current check<select value={currentCheck?selectedCheck:''} disabled={saving||billBusy||busy||openingUncertain||Boolean(pendingDraft)||!outlet} onChange={e=>{setSelectedCheck(e.target.value);setPosPane(selectedChecks.find(row=>val(row.id)===e.target.value)?.status==='settled'?'settle':'selling')}}><option value="">Choose a check</option>{selectedChecks.filter(row=>val(row.outlet)===outlet).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.table_reference)||'Walk-in'} · {val(row.reference)} · {val(row.status)}</option>)}</select></label>
         <div className="hs-selling-context-status"><span>{currentCheck?val(currentCheck.status):'No check selected'}</span><strong>{currentCheck?val(currentCheck.table_reference)||'Walk-in':'Select or open a tab'}</strong></div>
       </div>
@@ -975,14 +1005,14 @@ export function BarPosWorkspace() {
     </section>
     <div hidden={posPane!=='tabs'} className="hs-selling-pane">
     <section className="hs-panel hs-pos-floor">
-      <div className="hs-panel-head"><h2>POS tables</h2><span>Select an available table to open a check, or an occupied table to resume its order.</span></div>
-      <div className="hs-pos-table-grid">{outletTables.map(table => {
-        const open = selectedChecks.find(check => val(check.table) === val(table.id) && val(check.status) === 'open')
-        const selected = selectedTable === val(table.id) || selectedCheck === val(open?.id)
-        return <button type="button" key={val(table.id)} className={`hs-pos-table ${open ? 'is-occupied' : 'is-available'} ${selected ? 'is-selected' : ''}`} disabled={saving||billBusy||openingUncertain} onClick={() => chooseTable(table)}>
-          <strong>{val(table.code)}</strong><span>{open ? `Open · ${val(open.reference)}` : `Available · ${val(table.seats)} seats`}</span>
-        </button>
-      })}{!outletTables.length && <div className="hs-empty">No active tables for this outlet. A Bar Supervisor or F&amp;B Manager can add them in POS management.</div>}</div>
+      <div className="hs-panel-head"><div><h2>Restaurant tables</h2><p className="axis-fb-hint">Select a table to open or resume its assigned check. Physical clearing is a service action, not a payment.</p></div><button className="hs-button" type="button" disabled={busy||saving||billBusy||openingUncertain||Boolean(pendingDraft)} onClick={()=>void load()}><Icon name="refresh" size={16}/>Refresh tables</button></div>
+      {floorLoaded&&outlet&&<div className="axis-floor-summary" aria-label="Table status filters">{(['available','occupied','bill_requested','to_clear'] as const).map(state=><button key={state} type="button" className={'axis-table-'+state} aria-pressed={tableFilter===state} onClick={()=>setTableFilter(old=>old===state?'':state)}><span><i/>{tableServiceLabel[state]}</span><strong>{floorCounts[state]}</strong></button>)}</div>}
+      <div className="hs-pos-table-grid" aria-busy={!floorLoaded||busy}>{visibleTables.map(table => {
+        const openId=openTableCheck(table)
+        const selected = selectedTable === val(table.id) || Boolean(openId&&selectedCheck===openId)
+        return <RestaurantTableCard key={val(table.id)} table={table} selected={selected} disabled={!floorLoaded||busy||saving||billBusy||openingUncertain||Boolean(pendingDraft)} onSelect={()=>chooseTable(table)} onClear={canTableService&&tableServiceState(table)==='to_clear'&&table.clear_check?()=>void tableServiceAction(val(table.clear_check),'clear-table'):undefined}/>
+      })}{!floorLoaded?<div className="hs-empty">Table status unavailable. Refresh before selecting a table.</div>:!visibleTables.length&&<div className="hs-empty">{outletTables.length?'No tables match this status.':'No active tables for this outlet. A Bar Supervisor or F&B Manager can add them in POS management.'}</div>}</div>
+
     </section>
 
       <div className="hs-columns">
@@ -1021,9 +1051,10 @@ export function BarPosWorkspace() {
         <section className="hs-panel"><div className="hs-panel-head"><h2>Published menu</h2><span>{menuResults.length} items · outlet stock estimate</span></div><div className="hs-panel-body">
           <form className="hs-selling-menu-form" onSubmit={e=>{e.preventDefault();if(customOrder&&selectedRecipe)void addOrderLine(selectedRecipe,orderQuantity,orderNote)}}>
             <label>Find menu item <span className="axis-pos-key">F2</span><input ref={menuInput} value={menuSearch} onChange={e => {setMenuSearch(e.target.value);setSelectedRecipe('')}} onCompositionStart={()=>{menuComposing.current=true}} onCompositionEnd={()=>{menuComposing.current=false}} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();setMenuSearch('');setSelectedRecipe('')}if(e.key==='Enter'&&!e.nativeEvent.isComposing&&!menuComposing.current){e.preventDefault();const item=exactMenuItem(menuResults,menuSearch);if(item){if(customOrder)setSelectedRecipe(val(item.id));else void addOrderLine(val(item.id),'1','')}else setError('Enter requires one exact menu item name. Select a matching product instead.')}}} placeholder="Search published menu" disabled={!canOrder}/></label>
-            {menuCategories.length>0&&<div className="hs-category-pills" aria-label="Menu categories">{['',...menuCategories].map(category=><button key={category||'all'} type="button" aria-pressed={menuCategory===category} disabled={saving||billBusy} onClick={()=>{setMenuCategory(category);setSelectedRecipe('')}}>{category||'All'}</button>)}</div>}
+            {menuCategories.length>0&&<div className="hs-category-pills" aria-label="Menu categories">{['',...menuCategories].map(category=><button key={category||'all'} type="button" aria-pressed={menuCategory===category} disabled={saving||billBusy} onClick={()=>{setMenuCategory(category);setMenuSub('');setSelectedRecipe('')}}>{category||'All'}</button>)}</div>}
+            {menuSubcategories.some(sub=>sub!=='No subcategory')&&<label>Subcategory<select value={menuSub} disabled={saving||billBusy} onChange={e=>{setMenuSub(e.target.value);setSelectedRecipe('')}}><option value="">All subcategories</option>{menuSubcategories.map(sub=><option key={sub}>{sub}</option>)}</select></label>}
             <label className="hs-custom-order-toggle"><input type="checkbox" checked={customOrder} disabled={saving||billBusy} onChange={e=>{setCustomOrder(e.target.checked);setSelectedRecipe('');setOrderQuantity('1');setOrderNote('')}}/> Custom quantity / kitchen note</label>
-            <div className="hs-selling-products" aria-label="Published menu items">{menuResults.map(row=><button type="button" className="hs-selling-product" key={val(row.id)} aria-pressed={customOrder&&selectedRecipe===val(row.id)} disabled={!canOrder} onClick={()=>{if(customOrder)setSelectedRecipe(val(row.id));else void addOrderLine(val(row.id),'1','')}}><span className="hs-product-icon"><Icon name={/drink|beer|wine|cocktail|juice|coffee|beverage/i.test(val(row.category))?'local_bar':'restaurant_menu'} size={24}/></span><strong>{val(row.name)}</strong><span className="hs-product-price">{Number(row.price).toLocaleString('en-UG',{maximumFractionDigits:2})} UGX</span><small className="hs-product-stock" style={{fontSize:11,lineHeight:1.3,color:val(row.stock_status)==='out_of_stock'?'var(--danger,#a33)':undefined}}>{val(row.stock_status)==='recipe_unavailable'?'Stock mapping unavailable':val(row.stock_status)==='stock_review'?'Stock requires review':val(row.available_servings)===''?'Stock unavailable':val(row.available_servings)==='0'?'0 full servings available':Number(row.available_servings).toLocaleString('en-UG')+' servings available'}</small></button>)}{!menuResults.length&&<p className="hs-empty">{loadedOutlet===outlet?'No matching published menu items.':'Choose an outlet or load its menu.'}</p>}</div>
+            <div className="hs-selling-products" aria-label="Published menu items">{menuResults.map(row=><button type="button" className="hs-selling-product" key={val(row.id)} aria-pressed={customOrder&&selectedRecipe===val(row.id)} disabled={!canOrder} onClick={()=>{if(customOrder)setSelectedRecipe(val(row.id));else void addOrderLine(val(row.id),'1','')}}><MenuItemPhoto item={row}/><small className="axis-fb-product-category">{val(row.category)}{val(row.subcategory)?' · '+val(row.subcategory):''}</small><strong>{val(row.name)}</strong><span className="hs-product-price">{Number(row.price).toLocaleString('en-UG',{maximumFractionDigits:2})} UGX</span><small className="hs-product-stock" style={{fontSize:11,lineHeight:1.3,color:val(row.stock_status)==='out_of_stock'?'var(--danger,#a33)':undefined}}>{val(row.stock_status)==='recipe_unavailable'?'Stock mapping unavailable':val(row.stock_status)==='stock_review'?'Stock requires review':val(row.available_servings)===''?'Stock unavailable':val(row.available_servings)==='0'?'0 full servings available':Number(row.available_servings).toLocaleString('en-UG')+' servings available'}</small></button>)}{!menuResults.length&&<p className="hs-empty">{loadedOutlet===outlet?'No matching published menu items.':'Choose an outlet or load its menu.'}</p>}</div>
             {!customOrder&&<p className="hs-selling-choice">Tap a menu item to add one serving. Availability is estimated from posted outlet stock, not reserved by draft orders. Final settlement validates all ingredients.</p>}
             {customOrder&&<div className="hs-custom-order-fields">
             <p className="hs-selling-choice">{selectedRecipe?'Selected: '+val(menu.find(row=>val(row.id)===selectedRecipe)?.name):'Select an item to add to the order.'}</p>
@@ -1040,10 +1071,10 @@ export function BarPosWorkspace() {
         <div className="hs-panel-head hs-panel-divider"><h2>Current Order</h2><span>Menu items and kitchen status</span></div>
         <div className="hs-panel-body">
 
-          {roomOrder&&<div className="hs-panel-body"><h3>Room Service · {val(roomOrder.table_reference)}</h3><p>{roomOrder.room_service_delivered_at?`Delivered ${val(roomOrder.room_service_delivered_at).replace("T"," ").slice(0,16)}`:"Awaiting delivery"}</p><button className="hs-button" type="button" disabled={saving} onClick={()=>void refreshRoomOrder()}>Refresh KOT progress</button>{!roomOrder.room_service_delivered_at&&canCreate&&roomOrder.status==="open"&&<button className="hs-button hs-button-primary" type="button" disabled={saving} onClick={()=>void deliverRoomService()}>Confirm room delivery</button>}</div>}
+          {roomOrder&&<div className="hs-panel-body"><h3>Room Service · {val(roomOrder.table_reference)}</h3><div className="axis-fb-service-steps" aria-label="Room service stages">{[['Order open',true],['Kitchen dispatched',orderLines.some(row=>!row.voided_at&&row.kitchen_ticket)],['Ready',orderLines.some(row=>!row.voided_at)&&orderLines.filter(row=>!row.voided_at).every(row=>row.kitchen_ticket&&tickets.some(t=>val(t.id)===val(row.kitchen_ticket)&&t.status==='ready'))],['Delivered',Boolean(roomOrder.room_service_delivered_at)],['Folio charged',roomOrder.status==='settled']].map(([label,done])=><span key={String(label)} data-done={Boolean(done)}><Icon name={done?'check_circle':'radio_button_unchecked'} size={15}/>{label}</span>)}</div><p>{roomOrder.room_service_delivered_at?`Delivered ${val(roomOrder.room_service_delivered_at).replace("T"," ").slice(0,16)}`:"Awaiting delivery"}</p><button className="hs-button" type="button" disabled={saving} onClick={()=>void refreshRoomOrder()}>Refresh KOT progress</button>{!roomOrder.room_service_delivered_at&&canCreate&&roomOrder.status==="open"&&<button className="hs-button hs-button-primary" type="button" disabled={saving} onClick={()=>void deliverRoomService()}>Confirm room delivery</button>}</div>}
           <div className="hs-order-list" aria-label="Current order lines">{pendingDraft&&pendingDraft.check===selectedCheck&&<article className="hs-order-item axis-pos-pending" role="status"><div className="hs-order-line-main"><strong>{pendingDraft.quantity} × {pendingDraft.name}</strong><b>{draftUncertain?'Unconfirmed':'Adding…'}</b></div><div className="hs-order-line-meta"><span>Not included in confirmed subtotal</span>{draftUncertain&&<button type="button" className="hs-button" disabled={saving||billBusy||!readyCheck} onClick={()=>void addOrderLine(pendingDraft.recipe,pendingDraft.quantity,pendingDraft.note,true)}>Retry original item</button>}</div></article>}{(readyCheck?orderLines:[]).map(line=>{const ticket=tickets.find(row=>val(row.id)===val(line.kitchen_ticket));const cancellation=line.cancellation as Row|null|undefined;return <article className={'hs-order-item'+(line.voided_at?' is-voided':'')} key={val(line.id)}><div className="hs-order-line-main"><strong>{val(line.quantity)} × {val(line.item_name_snapshot)}</strong><b>{Number(line.line_total||0).toLocaleString('en-UG',{maximumFractionDigits:2})}</b></div><div className="hs-order-line-meta"><span>UGX {val(line.unit_price_snapshot)} / serving{line.order_note?' · '+val(line.order_note):''}</span>{line.voided_at ? <span className="hs-pill">Voided — {val(line.void_reason)}</span> : ticket ? <><span className={`hs-pill hs-kot-${val(ticket.status)}`}>KOT · {val(ticket.status)}</span>{cancellation?.status==='pending'?<small>Awaiting chef review</small>:canAdjustBill&&['new','seen'].includes(val(ticket.status))&&<button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void requestKitchenCancellation(val(line.id))}>Delete Item(s)</button>}</> : canVoidLine ? <button className="hs-button" disabled={saving} type="button" onClick={() => void voidLine(val(line.id))}>Void</button> : <span className="hs-pill">Draft</span>}</div></article>})}{readyCheck&&!orderLines.length&&!pendingDraft&&<p className="hs-empty">No items yet. Select a product to begin.</p>}</div>
           <strong className="hs-order-total hs-menu-subtotal"><span>{currentCheck?val(currentCheck.table_reference)||'Walk-in':'No check selected'}</span>Menu subtotal: {(readyCheck?orderLines:[]).filter(row=>!row.voided_at).reduce((sum,row)=>sum+Number(row.line_total||0),0).toLocaleString('en-UG',{maximumFractionDigits:2})} UGX<small>Review bill for discounts and extra charges</small></strong>
-          <div className="hs-inline-actions"><button type="button" className="hs-button hs-button-primary" disabled={!canDispatch} onClick={() => void sendKot()}><Icon name="restaurant" size={16}/> Send KOT to kitchen</button><button type="button" className="hs-button" disabled={!readyCheck||currentCheck?.status!=='open'||saving||billBusy||Boolean(pendingDraft)} onClick={()=>navigateBill('bill')}>Review / Print Bill</button>{(readyCheck?tickets:[]).map(ticket=><span key={val(ticket.id)}><span className={`hs-pill hs-kot-${val(ticket.status)}`}>{val(ticket.ticket_number)} · {val(ticket.status)}</span><button className="hs-button" type="button" disabled={saving||billBusy} onClick={()=>void printKotCopy(val(ticket.id))}>Print KOT copy</button></span>)}</div>
+          <div className="hs-inline-actions"><button type="button" className="hs-button hs-button-primary" disabled={!canDispatch} onClick={() => void sendKot()}><Icon name="restaurant" size={16}/> Send KOT to kitchen</button><button type="button" className="hs-button" disabled={!readyCheck||currentCheck?.status!=='open'||saving||billBusy||Boolean(pendingDraft)} onClick={()=>navigateBill('bill')}>Review / Print Bill</button>{canTableService&&readyCheck&&currentCheck?.table&&!currentCheck?.reservation&&currentCheck?.status==='open'&&<button type="button" className="hs-button hs-button-primary" disabled={saving||billBusy||Boolean(pendingDraft)||Boolean(currentCheck.bill_requested_at)||!orderLines.some(row=>!row.voided_at)} onClick={()=>void tableServiceAction(selectedCheck,'request-table-bill')}>{currentCheck.bill_requested_at?'Bill requested':'Request bill'}</button>}{(readyCheck?tickets:[]).map(ticket=><span key={val(ticket.id)}><span className={`hs-pill hs-kot-${val(ticket.status)}`}>{val(ticket.ticket_number)} · {val(ticket.status)}</span><button className="hs-button" type="button" disabled={saving||billBusy} onClick={()=>void printKotCopy(val(ticket.id))}>Print KOT copy</button></span>)}</div>
         </div>
 
         </section>
@@ -1188,6 +1219,7 @@ function ScopedPOSManagement() {
   const [reservations, setReservations] = useState<Row[]>([])
   const [outlet, setOutlet] = useState('')
   const [table, setTable] = useState({code:'', name:'', seats:'2', sort_order:'0'})
+  const [editingTable,setEditingTable]=useState('')
   const [member, setMember] = useState({name:'', phone:'', email:'', membership_number:'', notes:''})
   const [reservation, setReservation] = useState({reference:'', table:'', membership:'', guest_name:'', guest_phone:'', booked_for:'', party_size:'2', notes:''})
   const [busy, setBusy] = useState(false)
@@ -1200,7 +1232,7 @@ function ScopedPOSManagement() {
     try {
       const [outletRows, tableRows, memberRows, reservationRows] = await Promise.all([
         readBackendPayload('hospitality-pos-checks/outlets') as unknown as Promise<Row[]>,
-        readBackendRecords('hospitality-pos-tables'), readBackendRecords('hospitality-pos-memberships'), readBackendRecords('hospitality-pos-reservations'),
+        readBackendPayload<Row[]>('hospitality-pos-tables/availability'), readBackendRecords('hospitality-pos-memberships'), readBackendRecords('hospitality-pos-reservations'),
       ])
       setOutlets(outletRows);setTables(tableRows);setMemberships(memberRows);setReservations(reservationRows)
       setOutlet(current => outletRows.some(row=>val(row.id)===current) ? current : val(outletRows[0]?.id))
@@ -1213,8 +1245,12 @@ function ScopedPOSManagement() {
     if (!canManage || !propertyId || !outlet || !table.code.trim()) return
     setSaving(true);setError('');setSuccess('')
     try {
-      await createBackendRecord('hospitality-pos-tables', {branch:propertyId,outlet,code:table.code.trim(),name:table.name.trim(),seats:table.seats,sort_order:table.sort_order,is_active:true})
-      setTable({code:'',name:'',seats:'2',sort_order:'0'});setSuccess('POS table added to the selected outlet.');await load()
+      if(editingTable){
+        const existing=tables.find(row=>val(row.id)===editingTable)
+        if(!existing||val(existing.outlet)!==outlet||tableServiceState(existing)!=='available'||!app.user.permissions.includes('hospitality.change_postable'))throw Error('Only an available table in the selected outlet can be edited.')
+        await updateBackendRecord('hospitality-pos-tables',editingTable,{code:table.code.trim(),name:table.name.trim(),seats:table.seats,sort_order:table.sort_order})
+      }else await createBackendRecord('hospitality-pos-tables', {branch:propertyId,outlet,code:table.code.trim(),name:table.name.trim(),seats:table.seats,sort_order:table.sort_order,is_active:true})
+      setTable({code:'',name:'',seats:'2',sort_order:'0'});setEditingTable('');setSuccess(editingTable?'POS table updated.':'POS table added to the selected outlet.');await load()
     } catch(e) {setError(errorMessage(e))}
     finally {setSaving(false)}
   }
@@ -1248,12 +1284,12 @@ function ScopedPOSManagement() {
     <Notice message={error}/><Notice message={success} kind="success"/>
     <div className="hs-columns hs-pos-management-grid">
       <section className="hs-panel"><div className="hs-panel-head"><h2>POS tables</h2><span>{selectedTables.length} configured</span></div><form className="hs-panel-body hs-booking-form" onSubmit={e=>void saveTable(e)}>
-        <label>Outlet<select value={outlet} disabled={saving} onChange={e=>setOutlet(e.target.value)}><option value="">Choose outlet</option>{outlets.map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.name)}</option>)}</select></label>
+        <label>Outlet<select value={outlet} disabled={saving} onChange={e=>{setOutlet(e.target.value);setEditingTable('');setTable({code:'',name:'',seats:'2',sort_order:'0'})}}><option value="">Choose outlet</option>{outlets.map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.name)}</option>)}</select></label>
         <label>Table code<input value={table.code} maxLength={30} disabled={!canManage||saving} onChange={e=>setTable({...table,code:e.target.value})} placeholder="T01"/></label>
         <label>Display name (optional)<input value={table.name} maxLength={100} disabled={!canManage||saving} onChange={e=>setTable({...table,name:e.target.value})} placeholder="Garden table"/></label>
         <div className="hs-fields"><label>Seats<input type="number" min="1" max="255" value={table.seats} disabled={!canManage||saving} onChange={e=>setTable({...table,seats:e.target.value})}/></label><label>Display order<input type="number" min="0" value={table.sort_order} disabled={!canManage||saving} onChange={e=>setTable({...table,sort_order:e.target.value})}/></label></div>
-        <button className="hs-button hs-button-primary" disabled={!canManage||!outlet||!table.code.trim()||saving}>Add table</button>
-      </form><div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Code</th><th>Name</th><th>Seats</th><th>Active</th></tr></thead><tbody>{selectedTables.map(row=><tr key={val(row.id)}><td><strong>{val(row.code)}</strong></td><td>{val(row.name)||'—'}</td><td>{val(row.seats)}</td><td><span className="hs-pill">{row.is_active===false?'inactive':'active'}</span></td></tr>)}</tbody></table></div></section>
+        <button className="hs-button hs-button-primary" disabled={!canManage||!outlet||!table.code.trim()||saving}>{editingTable?'Save table':'Add table'}</button>{editingTable&&<button type="button" className="hs-button" disabled={saving} onClick={()=>{setEditingTable('');setTable({code:'',name:'',seats:'2',sort_order:'0'})}}>Cancel edit</button>}
+      </form><div className="axis-fb-manager-table-grid">{selectedTables.map(row=><RestaurantTableCard key={val(row.id)} table={row} selected={editingTable===val(row.id)} configuration={row.is_active===false} disabled={!canManage||row.is_active===false||tableServiceState(row)!=='available'||saving||busy} onSelect={()=>{if(!app.user.permissions.includes('hospitality.change_postable'))return;setEditingTable(val(row.id));setOutlet(val(row.outlet));setTable({code:val(row.code),name:val(row.name),seats:val(row.seats),sort_order:val(row.sort_order)})}}/>)}</div><div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Code</th><th>Name</th><th>Seats</th><th>Active</th></tr></thead><tbody>{selectedTables.map(row=><tr key={val(row.id)}><td><strong>{val(row.code)}</strong></td><td>{val(row.name)||'—'}</td><td>{val(row.seats)}</td><td><span className="hs-pill">{row.is_active===false?'inactive':'active'}</span></td></tr>)}</tbody></table></div></section>
       <section className="hs-panel"><div className="hs-panel-head"><h2>POS membership</h2><span>Customer loyalty directory</span></div><form className="hs-panel-body hs-booking-form" onSubmit={e=>void saveMember(e)}>
         <label>Member name<input value={member.name} maxLength={200} disabled={saving} onChange={e=>setMember({...member,name:e.target.value})}/></label><label>Membership number<input value={member.membership_number} maxLength={40} disabled={saving} onChange={e=>setMember({...member,membership_number:e.target.value})} placeholder="MEM-001"/></label>
         <div className="hs-fields"><label>Phone<input value={member.phone} maxLength={30} disabled={saving} onChange={e=>setMember({...member,phone:e.target.value})}/></label><label>Email<input type="email" value={member.email} disabled={saving} onChange={e=>setMember({...member,email:e.target.value})}/></label></div><label>Notes<textarea rows={2} value={member.notes} maxLength={250} disabled={saving} onChange={e=>setMember({...member,notes:e.target.value})}/></label>
