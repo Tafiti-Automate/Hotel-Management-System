@@ -32,3 +32,12 @@ AXIS_RETAIL_FICTIONAL_DEMO = False
 AXIS_RETAIL_REFUND_PILOT = False
 AXIS_RETAIL_STOCK_RECOVERY = False
 MEDIA_ROOT = str(db.parent / "media")
+
+# All synthetic staff sign in via the same loopback proxy. Seven independent
+# browser journeys share its IP and can exceed the production 10/min limit.
+# Keep a finite throttle here only; deployment and security tests retain
+# their own configured login limits.
+REST_FRAMEWORK = {
+    **REST_FRAMEWORK,
+    "DEFAULT_THROTTLE_RATES": {**REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"], "login": "60/min"},
+}
