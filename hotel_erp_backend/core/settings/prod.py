@@ -1,6 +1,20 @@
 import os
 
+from django.core.exceptions import ImproperlyConfigured
+
 from .base import *  # noqa: F403,F401
+
+# Do not run an internet-facing installation with the development fallback,
+# an empty secret, or a trivially guessable key. Never log the configured value.
+_production_secret = os.environ.get("DJANGO_SECRET_KEY", "")
+if (
+    len(_production_secret) < 50
+    or len(set(_production_secret)) < 5
+    or _production_secret.startswith("django-insecure-")
+):
+    raise ImproperlyConfigured("Set a strong DJANGO_SECRET_KEY in production.")
+SECRET_KEY = _production_secret
+del _production_secret
 
 
 # ---------------------------------------------------------

@@ -3,5 +3,5 @@
 coverage>=7.5,<8.0
 factory-boy>=3.3,<4.0
 faker>=25.0,<38.0
-pytest>=8.2,<9.0
+pytest>=9.0.3,<10.0
 pytest-django>=4.8,<5.0
