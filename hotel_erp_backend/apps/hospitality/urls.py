@@ -1,5 +1,5 @@
 from django.urls import path
-from .menu_management import MenuManagement, MenuManagementDetail
+from .menu_management import MenuManagement, MenuManagementDetail, MenuPhoto
 from .front_office_reports import FrontOfficeReports, GuestNationality
 from .member_delivery import MembershipCentre, DeliveryCentre
 from .accommodation_billing import AccommodationBilling
@@ -38,4 +38,5 @@ urlpatterns = [path('hospitality-guests/register/', GuestRegistrationView.as_vie
     path('hospitality-delivery-centre/',DeliveryCentre.as_view()),
     path('hospitality-menu-management/',MenuManagement.as_view()),
     path('hospitality-menu-management/<uuid:recipe_id>/details/',MenuManagementDetail.as_view()),
+    path('hospitality-menu-photo/<uuid:recipe_id>/',MenuPhoto.as_view()),
 ] + router.urls

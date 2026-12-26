@@ -21,3 +21,8 @@ test('currency preserves missing and zero separately and formats cents',()=>{
 test('audit history exposes only changed menu fields',()=>{
  assert.deepEqual(menuChanges({category:'Drinks',hidden:false,selling_price:'5000'},{category:'Drinks',hidden:true,selling_price:'5000'}),[{key:'hidden',before:false,after:true}])
 })
+test('subcategory filtering is category-scoped and preserves uncategorized items',()=>{
+ const menu=[{id:'a',category:'Food',subcategory:'Grills'}, {id:'b',category:'Drinks',subcategory:'Grills'}, {id:'c',category:'Food',subcategory:''}]
+ assert.deepEqual(filterMenu(menu,'Food','','Grills').map(r=>r.id),['a'])
+ assert.deepEqual(filterMenu(menu,'Food','','No subcategory').map(r=>r.id),['c'])
+})

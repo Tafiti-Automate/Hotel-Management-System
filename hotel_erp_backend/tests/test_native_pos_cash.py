@@ -7,7 +7,7 @@ from django.utils import timezone
 from django.test import override_settings
 from apps.finance.ledger_models import LedgerAccount, LedgerJournal
 from apps.finance.models import CashFlow, PaymentMethod
-from apps.hospitality.models import POSCashReceipt, POSCashReversal, CashierSession, POSCheck, POSOrderLine
+from apps.hospitality.models import POSCashReceipt, POSCashReversal, CashierSession, POSCheck, POSOrderLine, POSTable
 from apps.finance.ledger_service import approve_journal, post_journal
 from apps.hospitality.cash_settlement import inclusive_tax
 from apps.inventory.models import Category, Item, InventoryBalance, InventoryBatch, StockLedger
@@ -29,7 +29,8 @@ def test_cash_settlement_atomic_retry_and_draft_journal(operational_context,with
     c = operational_context
     cashier, employee = c["staff"]("Cashier", "cashier-native", c["a"])
     OutletAssignment.objects.create(employee=employee, outlet=c["outlet_a"], is_active=True)
-    check = POSCheck.objects.create(branch=c["a"], outlet=c["outlet_a"], reference="NATIVE-CASH",
+    table = POSTable.objects.create(branch=c["a"],outlet=c["outlet_a"],code="CASH-T01",seats=4)
+    check = POSCheck.objects.create(branch=c["a"], outlet=c["outlet_a"], table=table, reference="NATIVE-CASH",
                                     opened_by=c["bar_person"])
     item = Item.objects.create(category=Category.objects.create(name="Cash ingredients"),
         name="Cash item", unit="piece", reorder_level=0)
@@ -65,7 +66,21 @@ def test_cash_settlement_atomic_retry_and_draft_journal(operational_context,with
                                      kind=kind, is_cash=cash, report_group=code)
     PaymentMethod.objects.create(name="Native cash test")
     url=f"/api/v1/hospitality-pos-checks/{check.pk}/"
+    availability="/api/v1/hospitality-pos-tables/availability/"
+    def table_state():
+        rows=c["bartender"].get(availability,{"outlet":str(c["outlet_a"].pk)})
+        assert rows.status_code==200,rows.data
+        return next(r for r in rows.data if r["id"]==str(table.pk))
+    assert table_state()["service_state"]=="occupied"
+    assert c["bartender"].post(url+"clear-table/",{},format="json").status_code==400
+    assert cashier.post(url+"request-table-bill/",{},format="json").status_code==403
+    preview_before=cashier.get(url+"bill-preview/")
+    request_bill=c["bartender"].post(url+"request-table-bill/",{},format="json")
+    assert request_bill.status_code==200,request_bill.data
+    assert c["bartender"].post(url+"request-table-bill/",{},format="json").data["bill_requested_at"]==request_bill.data["bill_requested_at"]
+    assert table_state()["service_state"]=="bill_requested"
     preview=cashier.get(url+"bill-preview/")
+    assert preview.data["bill_fingerprint"]==preview_before.data["bill_fingerprint"]
     assert preview.status_code==200, preview.data
     data={"amount":"20000","bill_fingerprint":preview.data["bill_fingerprint"]}
     assert cashier.post(url+"settle-cash/",data,format="json").status_code==400
@@ -108,6 +123,16 @@ def test_cash_settlement_atomic_retry_and_draft_journal(operational_context,with
     check.refresh_from_db()
     bal.refresh_from_db()
     assert check.status=="settled"
+    assert table_state()["service_state"]=="to_clear"
+    premature=c["bartender"].post("/api/v1/hospitality-pos-checks/",{"branch":str(c["a"].pk),"outlet":str(c["outlet_a"].pk),"table":str(table.pk),"reference":"CASH-T01-NEXT"},format="json")
+    assert premature.status_code==400,premature.data
+    assert "cleared" in str(premature.data)
+    assert cashier.post(url+"clear-table/",{},format="json").status_code==403
+    cleared=c["bartender"].post(url+"clear-table/",{},format="json")
+    assert cleared.status_code==200,cleared.data
+    assert c["bartender"].post(url+"clear-table/",{},format="json").data["table_cleared_at"]==cleared.data["table_cleared_at"]
+    assert table_state()["service_state"]=="available"
+    assert POSCashReceipt.objects.filter(pos_check=check).count()==1
     report_client,_=c["staff"]("Financial Manager","native-report-fm",c["a"])
     report_url="/api/v1/financial-reports/pos-sales/"
     report=report_client.get(report_url,{"start":today.isoformat(),"end":today.isoformat(),"view_by":"receipt","reference":receipt.receipt_number})

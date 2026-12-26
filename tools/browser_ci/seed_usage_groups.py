@@ -159,3 +159,11 @@ for suffix, outlet in (("ASSIGNED",restaurant),("UNASSIGNED",other_restaurant)):
         entered_by=waiter, kitchen_ticket=ticket, order_note="Synthetic no onions")
     KitchenOrderTicketLine.objects.create(ticket=ticket,pos_order_line=line,item_name_snapshot=line.item_name_snapshot,
         quantity=line.quantity,order_note=line.order_note)
+
+# Real F&B catalogue/floor test uses an additional menu record and an available
+# table, solely in the disposable browser database.
+from apps.hospitality.models import POSMenuProfile
+photo_recipe=Recipe.objects.create(name="QA catalogue grilled chicken",outlet=restaurant,yield_quantity=1,
+                                  target_food_cost_percent=30,selling_price=12500,status=Recipe.STATUS_PUBLISHED)
+POSMenuProfile.objects.create(recipe=photo_recipe,category="Mains")
+POSTable.objects.create(branch=buyer.branch,outlet=restaurant,code="QA-AVAILABLE",name="Available test table",seats=2)

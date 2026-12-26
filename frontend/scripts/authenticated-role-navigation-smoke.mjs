@@ -53,7 +53,7 @@ try{
  await fb.getByRole('option',{name:'Synthetic QA Restaurant',exact:true}).first().waitFor({state:'attached'})
  assert.equal(await fb.getByRole('option',{name:'Synthetic QA Restaurant',exact:true}).count(),2,'Assigned outlet appears in table and reservation selects')
  assert.equal(await fb.getByRole('option',{name:'Synthetic Unassigned Restaurant',exact:true}).count(),0)
- await fb.getByText('QA-ASSIGNED',{exact:true}).waitFor()
+ await fb.locator('table').getByText('QA-ASSIGNED',{exact:true}).waitFor()
  assert.equal(await fb.getByText('QA-UNASSIGNED',{exact:true}).count(),0)
  assert.equal(await fb.getByRole('navigation',{name:'Primary navigation'}).getByRole('button',{name:'Kitchen queue',exact:true}).count(),0)
  await fb.screenshot({path:'visual-artifacts/real-fb-management.png',fullPage:true})

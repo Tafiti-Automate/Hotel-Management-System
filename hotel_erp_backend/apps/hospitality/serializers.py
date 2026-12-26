@@ -61,9 +61,9 @@ class POSCheckSerializer(serializers.ModelSerializer):
         fields = (
             "id", "reference", "branch", "outlet", "table", "membership", "pos_reservation", "reservation",
             "table_reference", "status", "opened_by", "assigned_waiter", "notes", "created_at", "extra_charge",
-            "room_service_delivered_at", "room_service_delivered_by", "room_service_delivery_note", "pax", "footer_snapshot",
+            "room_service_delivered_at", "room_service_delivered_by", "room_service_delivery_note", "pax", "footer_snapshot", "bill_requested_at", "table_cleared_at",
         )
-        read_only_fields = ("id", "status", "opened_by", "assigned_waiter", "created_at", "extra_charge", "room_service_delivered_at", "room_service_delivered_by", "room_service_delivery_note", "footer_snapshot")
+        read_only_fields = ("id", "status", "opened_by", "assigned_waiter", "created_at", "extra_charge", "room_service_delivered_at", "room_service_delivered_by", "room_service_delivery_note", "footer_snapshot", "bill_requested_at", "table_cleared_at")
 
 
 class PropertyGuestSerializer(serializers.ModelSerializer):
