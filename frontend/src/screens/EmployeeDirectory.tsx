@@ -1,3 +1,4 @@
+import { OperationalHeader } from '../components/OperationalWorkspace'
 import { useEffect,useRef,useState } from 'react'
 import {getSessionGeneration} from '../lib/api'
 import {workspaceScope} from '../features/shared/registerContinuity'
@@ -85,7 +86,7 @@ function ScopedEmployeeDirectory(){
   })
  }
  return <section className="employee-directory enterprise-workspace">
-  <header className="ed-heading"><div><p>HUMAN RESOURCES / PEOPLE</p><h1>Employee Directory</h1><span>Employment records and system access, in one place.</span></div><div className="ed-actions"><button onClick={()=>{setPage(1);setRevision(v=>v+1)}} disabled={busy||transitionBusy||app.formSaving}><Icon name="refresh" size={18}/> Refresh</button>{canAdd&&<button className="ed-primary" onClick={()=>app.openCreate('employees','Employee management')} disabled={app.formSaving}><Icon name="person_add" size={18}/> Register employee</button>}</div></header>
+  <OperationalHeader area="Human Resources / People" title="Employee Directory" description="Employment records and system access, in one place." icon="badge" actions={<div className="ed-actions"><button onClick={()=>{setPage(1);setRevision(v=>v+1)}} disabled={busy||transitionBusy||app.formSaving}><Icon name="refresh" size={18}/> Refresh</button>{canAdd&&<button className="ed-primary" onClick={()=>app.openCreate('employees','Employee management')} disabled={app.formSaving}><Icon name="person_add" size={18}/> Register employee</button>}</div>}/>
   <div className="ed-stats">{[['Total employees','total','groups'],['Active employment','active','badge'],['Enabled logins','enabled','verified_user'],['Access / password pending','pending','pending_actions']].map(([label,key,icon])=><article key={key}><Icon name={icon} size={22}/><span>{label}</span><strong>{busy||error||summary[key]==null?'—':str(summary[key])}</strong></article>)}</div>
   <section className="ed-panel"><div className="ed-section-heading"><h2>People register</h2><span>Counts reflect the applied filters</span></div>
    <form className="ed-filters" onSubmit={e=>{e.preventDefault();search()}}>

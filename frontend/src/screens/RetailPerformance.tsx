@@ -1,3 +1,4 @@
+import { OperationalHeader } from '../components/OperationalWorkspace'
 import {useEffect,useState,useRef} from 'react'
 import ProcurementNextActions from '../components/ProcurementNextActions'
 import RetailTillControl from '../components/RetailTillControl'
@@ -32,7 +33,7 @@ export default function RetailPerformance(){
  ]:[]
  const categoryMax=Math.max(1,...(data?.categories||[]).map(c=>Number(c.gross)))
  return <section className="retail-preview retail-live retail-performance">
-  <header className="rp-pagehead"><div><h1>Sales dashboard</h1><p>Trading performance, gross margin and stock health</p></div><span className="rp-status is-neutral"><CalendarDays size={15}/>{data?data.start+' – '+data.end:'Reporting period'}</span></header>
+  <OperationalHeader className="rp-pagehead" area="Retail / Management" title="Sales dashboard" icon="bar_chart" description="Trading performance, gross margin and stock health" actions={<span className="rp-status is-neutral"><CalendarDays size={15}/>{data?data.start+' – '+data.end:'Reporting period'}</span>}/>
   <RetailTillControl />
   <ProcurementNextActions />
   <form className="rp-panel" onSubmit={e=>{e.preventDefault();void load()}}><div className="rc-toolbar"><label>Outlet<select value={store} onChange={e=>setStore(e.target.value)}><option value="">All assigned property outlets</option>{data?.stores.map(s=><option value={s.id} key={s.id}>{s.name}</option>)}</select></label><label>From<input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label><label>To<input type="date" value={end} onChange={e=>setEnd(e.target.value)}/></label><button className="rp-primary" disabled={loading}>Apply filters</button></div></form>

@@ -517,3 +517,14 @@
     display: none !important;
   }
 }
+
+@media screen {
+ .application-root.screen-app .reports-screen .axis-report-header{gap:16px;align-items:center;flex-wrap:wrap}
+ .reports-screen .tafiti-report-center-heading{flex:1 1 330px;min-width:0}
+ .reports-screen .tafiti-report-center-meta{flex-wrap:wrap;row-gap:6px}
+ .reports-screen .tafiti-report-search{flex:0 1 350px;max-width:100%}
+ .reports-screen .tafiti-report-link-copy{min-width:0;overflow-wrap:anywhere}
+}
+@media screen and (max-width:680px){
+ .reports-screen .tafiti-report-search{flex-basis:100%;width:100%}
+}

@@ -84,13 +84,13 @@ export default function Reports() {
 
   return (
     <section className="enterprise-workspace reports-screen tafiti-report-center">
-      <header className="tafiti-report-center-header">
+      <header className="tafiti-report-center-header axis-report-header">
         <div className="tafiti-report-center-heading">
           <span className="tafiti-report-center-icon"><Icon name="bar_chart" size={22} /></span>
           <div>
             <h1>Report Center</h1>
             <p>Operational, inventory, procurement and management reports available to your current role.</p>
-            <div className="tafiti-report-center-meta">
+            <div className="tafiti-report-center-meta" aria-label="Report scope">
               <span>{app.user.role}</span>
               <i />
               <span>{scope}</span>

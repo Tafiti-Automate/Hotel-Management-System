@@ -1,3 +1,4 @@
+import { OperationalHeader } from '../components/OperationalWorkspace'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {getSessionGeneration} from '../lib/api'
 import {workspaceScope} from '../features/shared/registerContinuity'
@@ -75,10 +76,7 @@ export function HRPage({ eyebrow, title, description, children, right }: {
   eyebrow: string; title: string; description: string; children: ReactNode; right?: ReactNode
 }) {
   return <div className="hr-workspace">
-    <header className="hr-page-head">
-      <div><p className="hr-eyebrow">{eyebrow}</p><h1>{title}</h1><p>{description}</p></div>
-      {right && <div className="hr-page-actions">{right}</div>}
-    </header>
+    <OperationalHeader area={eyebrow} title={title} description={description} icon="groups" actions={right}/>
     {children}
   </div>
 }

@@ -304,6 +304,9 @@ function ScopedStockOnHand() {
         </select>
       </div>
 
+      <div className="soh-filter-summary" role="status"><span>{loading?'Loading stock balances…':error?'Stock balances unavailable':visible.length+' matching article-store balance'+(visible.length===1?'':'s')}</span>
+        {(query||searchDraft||storeId||category||majorGroup||articleId||stockState!=='all'||lowOnly||sortBy!=='article'||sortByStore||!useBaseUnits)&&<button type="button" className="soh-filter" onClick={()=>{setQuery('');setSearchDraft('');setStoreId('');setCategory('');setMajorGroup('');setArticleId('');setStockState('all');setLowOnly(false);setSortBy('article');setSortByStore(false);setUseBaseUnits(true)}}>Clear filters</button>}
+      </div>
       <div className="soh-store-tabs" aria-label="Store filter">
         <button className={!storeId ? 'active' : ''} aria-pressed={!storeId} onClick={() => setStoreId('')}>All stores</button>
         {storeOptions.map((store) => <button key={id(store.id)} className={storeId === id(store.id) ? 'active' : ''} aria-pressed={storeId === id(store.id)} onClick={() => setStoreId(id(store.id))}>{id(store.name)}</button>)}
@@ -313,7 +316,7 @@ function ScopedStockOnHand() {
         : error ? <Empty icon="error" title="Stock balances unavailable" text="Refresh to retry before making stock decisions." />
         : !visible.length ? <Empty icon="inventory_2" title="No stock balances found" text="Try another store or filter. Accepted Receiving Clerk goods are posted immediately; legacy exceptions appear when posted." />
           : <>
-            <div className="soh-table-wrap">
+            <div className="soh-table-wrap" role="region" aria-label="Stock balances table" tabIndex={0}>
               <table className="soh-table">
                 <thead><tr>
                   <th scope="col">Article</th><th scope="col">Store</th><th scope="col">Unit</th><th scope="col" className="num">Physical on hand</th><th scope="col" className="num">Reserved</th><th scope="col" className="num">Quarantined</th><th scope="col" className="num soh-available">Available</th><th scope="col" className="num" title="Cumulative posted issues and transfers out; excludes pending reservations.">Issued / transferred</th><th scope="col" className="num">WAC / unit</th><th scope="col" className="num">Stock value</th><th scope="col">Status</th>

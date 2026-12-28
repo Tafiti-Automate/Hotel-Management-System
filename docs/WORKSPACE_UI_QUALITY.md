@@ -31,3 +31,39 @@ a manual audit of all populated production routes.
 
 Further screen-by-screen refinement should use the existing component vocabulary,
 not introduce global selectors or change financial workflow rules to improve looks.
+
+## System-wide operational presentation
+
+The follow-on UI release adopts the existing palette and semantic design tokens
+for role-specific workspaces, without changing any API authorization, transaction
+calculation, inventory posting, approval stage, or printed document.
+
+- Procurement, Finance and stocktaking: readable queue cards, clear current-step
+  explanations, confirmed-data counts, form geometry and scrollable registers.
+- Hotel front office, F&B, HR and payroll, Housekeeping, Engineering, Laundry,
+  Minibar, Events, Recreation and Lost & Found: compact, aligned headers and
+  role-appropriate actions. Housekeeping and supporting registers present explicit
+  statuses, accessible record detail and required evidence before confirmation.
+- Supermarket: consistent till, catalogue, returns, analytics, barcode and device
+  workspaces; the actual cash count, trading cutoff, and refund controls are unchanged.
+- Administration and reporting: role-labelled search, keyboard access to account
+  records, distinct navigation, and the same heading hierarchy.
+
+New `OperationalWorkspace` primitives are deliberately opt-in. The existing
+`design-foundation.css` owns the common components; route-owned styles retain
+specialized tables, workbenches and layouts. Screen-only styling does not affect
+the existing GRN, payslip, or receipt print output.
+
+### Authenticated visual coverage
+
+The `Authenticated role layout audit` GitHub Actions workflow uses a fresh,
+disposable SQLite database with real Django role templates, synthetic work
+records and synthetic credentials (not production accounts). The browser signs in
+through the actual Next.js session/proxy, follows the authorized sidebar, checks
+every role's landing page, role-sensitive workbenches, and representative distinct
+authorized menu routes at 1440, 820 and 390 pixels. It captures screenshots and
+JSON evidence, checks workspace/viewport overflow and shared queue/header geometry,
+and rejects unexpected writes or runtime/server failures. It is not a substitute
+for real-client acceptance, large production datasets, peripheral tests or fiscal
+compliance. Review the uploaded screenshots before deploying. No migration is
+introduced by this UI release.

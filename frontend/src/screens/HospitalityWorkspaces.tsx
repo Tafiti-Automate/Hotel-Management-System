@@ -1,3 +1,4 @@
+import { OperationalHeader } from '../components/OperationalWorkspace'
 import OverviewAnalytics from '../components/OverviewAnalytics'
 import RoomStatusBoard from '../components/RoomStatusBoard'
 import ConfirmTransaction from '../components/ConfirmTransaction'
@@ -27,10 +28,8 @@ function Notice({ message, kind = 'error' }: { message: string; kind?: 'error' |
   return <div className={`hs-notice hs-notice-${kind}`} role={kind === 'error' ? 'alert' : 'status'}>{message}</div>
 }
 function PageHeader({ eyebrow, title, subtitle, refresh, busy }: { eyebrow: string; title: string; subtitle: string; refresh: () => void; busy: boolean }) {
-  return <header className="hs-heading">
-    <div><span className="hs-eyebrow">{eyebrow}</span><h1>{title}</h1><p>{subtitle}</p></div>
-    <button type="button" className="hs-button" disabled={busy} onClick={refresh}><Icon name="refresh" size={16}/> Refresh</button>
-  </header>
+  return <OperationalHeader area={eyebrow} title={title} description={subtitle} icon={title.includes('Kitchen')?'restaurant':title.includes('POS')?'point_of_sale':'hotel'}
+    actions={<button type="button" className="hs-button" disabled={busy} onClick={refresh}><Icon name="refresh" size={16}/> Refresh</button>}/>
 }
 function Metric({ label, value }: { label: string; value: string | number }) {
   return <div className="hs-metric"><span>{label}</span><strong>{value}</strong></div>

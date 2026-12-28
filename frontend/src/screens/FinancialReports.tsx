@@ -1,3 +1,4 @@
+import { OperationalHeader } from '../components/OperationalWorkspace'
 import { Fragment, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { getSessionGeneration } from '../lib/api'
@@ -249,7 +250,7 @@ function ScopedFinancialReports() {
     const link = document.createElement('a'); link.href = url; link.download = section + '-provisional.csv'; link.click(); URL.revokeObjectURL(url)
   }
   return <section className="fr-workspace">
-    <header className="fr-heading"><div><span>Finance / Reporting</span><h1>Financial Reports</h1><p>Property: {app.user.branchName || 'Assigned property'} · UGX · Reported from posted, property-scoped evidence.</p></div></header>
+    <OperationalHeader className="fr-heading" area="Finance / Reporting" title="Financial Reports" icon="bar_chart" description={`Property: ${app.user.branchName||'Assigned property'} · UGX · Reported from posted, property-scoped evidence.`}/>
     <p className="fr-reconciliation-note" role="status">Statements draw automatically from posted internal journals. POS reports are operational evidence only; reconciliation remains required before revenue, cash, receivables, assets or opening balances are finalized.</p>
     <nav className="axis-finance-groups" aria-label="Financial report categories">{reportGroups.map(([group,keys])=>{const reports=availableReports(keys);return reports.length>0&&<button type="button" key={group} disabled={busy} aria-pressed={activeGroup===group} onClick={()=>{if(activeGroup!==group)selectReport(reports[0][0])}}>{groupLabel(group)}</button>})}</nav>
     <div className="fr-controls">

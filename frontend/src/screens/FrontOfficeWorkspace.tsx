@@ -1,3 +1,4 @@
+import { OperationalHeader } from '../components/OperationalWorkspace'
 import OverviewAnalytics from '../components/OverviewAnalytics'
 import FrontOfficeReports from './FrontOfficeReports'
 import RoomStatusBoard from '../components/RoomStatusBoard'
@@ -168,12 +169,9 @@ function ScopedFrontOffice({ section }: { section: string }) {
   }
 
   return <div className="hs-workspace">
-    <header className="hs-heading">
-      <div><span className="hs-eyebrow">Front Office Management · Property-scoped PMS</span>
-        <h1>{titles[section] || 'Front Office'}</h1>
-        <p>Current hotel operational records, with backend-controlled room and reservation changes.</p></div>
-      <button className="hs-button" type="button" disabled={loading || saving} onClick={() => void load()}>Refresh</button>
-    </header>
+    <OperationalHeader area="Front Office Management · Property-scoped PMS" title={titles[section]||'Front Office'} icon="hotel"
+      description="Current hotel operational records, with backend-controlled room and reservation changes."
+      actions={<button className="hs-button" type="button" disabled={loading||saving} onClick={()=>void load()}>{loading?'Refreshing…':'Refresh'}</button>}/>
     {!property && <div className="hs-notice hs-notice-error" role="alert">This account has no assigned property. Contact the administrator.</div>}
     {limitations[section] && <div className="hs-notice hs-notice-info" role="status">{limitations[section]}</div>}
     {section==='front-office-housekeeping'&&<button className="hs-button" onClick={()=>go('housekeeping-centre','Housekeeping Management')}>Open Housekeeping Management</button>}

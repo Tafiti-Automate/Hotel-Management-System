@@ -159,3 +159,93 @@
     transition-duration: .01ms;
   }
 }
+
+/* System-wide operational components: opt-in markup only, with canonical AXIS tokens.
+   Print layouts, POS receipt documents, and unconverted legacy controls are unaffected. */
+@media screen {
+  .application-root.screen-app .axis-operational-header {
+    /* Explicit grid wins against older generic header flex/stack rules. */
+    display:grid!important;grid-template-columns:44px minmax(0,1fr) auto;align-items:center!important;justify-items:stretch!important;
+    gap:14px!important;margin:0 0 16px;padding:16px 18px!important;
+    background:var(--ds-surface)!important;border:1px solid var(--ds-border)!important;border-radius:var(--ds-radius-panel);
+    min-width:0;
+  }
+  .axis-operational-icon {grid-column:1;grid-row:1;width:44px!important;height:44px!important;justify-self:start!important;align-self:center!important;margin:0!important;display:grid!important;place-items:center;background:var(--ds-primary-soft);color:var(--ds-primary);border-radius:10px}
+  .axis-operational-heading {grid-column:2;grid-row:1;min-width:0;text-align:left}
+  .axis-operational-area {display:block;color:var(--ds-primary);font-size:11px;font-weight:750;letter-spacing:.06em;text-transform:uppercase;margin-bottom:3px}
+  .axis-operational-heading h1 {margin:0!important;font-size:clamp(21px,2.4vw,28px)!important;line-height:1.2;letter-spacing:-.035em;color:var(--ds-text);overflow-wrap:anywhere}
+  .axis-operational-heading p {margin:5px 0 0;color:var(--ds-text-muted);font-size:13px;line-height:1.5}
+  .axis-operational-actions {grid-column:3;grid-row:1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;min-width:0}
+  .axis-operational-queues {min-width:0;margin:0 0 16px}
+  .axis-operational-queue-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:8px}
+  .axis-operational-queue {display:flex;align-items:center;gap:9px;min-width:0;min-height:75px;padding:11px 12px;border:1px solid var(--ds-border);border-radius:10px;background:var(--ds-surface);color:var(--ds-text);font:inherit;text-align:left;cursor:pointer}
+  .axis-operational-queue[aria-pressed=true]{border-color:var(--ds-primary);background:var(--ds-primary-soft);box-shadow:inset 0 -3px 0 var(--ds-primary)}
+  .axis-operational-queue:not(:disabled):hover {border-color:var(--ds-primary)}
+  .axis-operational-queue:disabled{cursor:not-allowed;opacity:.6}
+  .axis-operational-queue-icon{display:grid;place-items:center;width:33px;height:33px;flex:none;border-radius:8px;color:var(--ds-primary);background:var(--ds-primary-soft)}
+  .axis-operational-queue-copy{flex:1;min-width:0;display:grid;gap:4px}
+  .axis-operational-queue-copy strong{font-size:13px;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
+  .axis-operational-queue-count{font-size:21px;line-height:1;font-weight:750;font-variant-numeric:tabular-nums}
+  .axis-operational-queue-note{display:flex;align-items:flex-start;gap:8px;padding:11px 12px;margin:8px 0 0;border-radius:8px;background:var(--ds-primary-soft);color:var(--ds-text);font-size:12px;line-height:1.5}
+  .axis-operational-queue-note svg{flex:none;margin-top:1px;color:var(--ds-primary)}
+  .axis-operational-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin:0 0 16px}
+  .axis-operational-metric{padding:13px 15px;border:1px solid var(--ds-border);border-radius:var(--ds-radius-panel);background:var(--ds-surface);min-width:0;display:grid;align-content:start;gap:5px}
+  .axis-operational-metric span,.axis-operational-metric small{font-size:12px;color:var(--ds-text-muted);line-height:1.4}
+  .axis-operational-metric strong{font-size:24px;line-height:1.15;font-variant-numeric:tabular-nums;color:var(--ds-text);overflow-wrap:anywhere}
+  .axis-operational-metric[data-tone=attention]{border-left:3px solid var(--ds-warning)}
+  .axis-operational-metric[data-tone=good]{border-left:3px solid var(--ds-success)}
+  .axis-operational-metric[data-tone=danger]{border-left:3px solid var(--ds-danger)}
+  .axis-operational-status{display:inline-flex;align-items:center;gap:6px;max-width:100%;width:fit-content;padding:4px 9px;border-radius:999px;font-size:11px;font-weight:650;line-height:1.45;text-transform:capitalize;background:var(--ds-surface-muted);color:var(--ds-text);white-space:normal}
+  .axis-operational-status i{display:block;width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:currentColor}
+  .axis-operational-status[data-tone=good]{background:var(--ds-success-soft);color:var(--ds-success)}
+  .axis-operational-status[data-tone=attention]{background:var(--ds-warning-soft);color:var(--ds-warning)}
+  .axis-operational-status[data-tone=danger]{background:var(--ds-danger-soft);color:var(--ds-danger)}
+  .axis-operational-fields,.axis-operational-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;align-items:end;min-width:0}
+  .axis-operational-fields>label,.axis-operational-filters>label{display:flex!important;flex-direction:column;gap:6px;min-width:0;font-size:13px!important;font-weight:650}
+  .axis-operational-fields :is(input,select,textarea),.axis-operational-filters :is(input,select,textarea){width:100%;min-width:0;max-width:100%;min-height:42px}
+  .axis-operational-fields textarea{min-height:72px;resize:vertical}
+  .axis-operational-detail{border:1px solid var(--ds-border);border-radius:12px;background:var(--ds-surface-muted);padding:16px;scroll-margin-block:14px;min-width:0;display:grid;gap:12px}
+  .axis-operational-detail h3,.axis-operational-detail h4,.axis-operational-detail p{margin:0}
+  .axis-operational-detail dl{margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:10px}
+  .axis-operational-detail dl>div{display:grid!important;gap:4px!important;align-content:start;border:1px solid var(--ds-border);border-radius:8px;background:var(--ds-surface);padding:10px;overflow-wrap:anywhere}
+  .axis-operational-detail dt{font-size:11px;color:var(--ds-text-muted)}
+  .axis-operational-detail dd{font-size:13px;font-weight:650;color:var(--ds-text);margin:0}
+  .axis-operational-detail details{background:var(--ds-surface);border:1px solid var(--ds-border);padding:12px;border-radius:8px}
+  .axis-operational-detail summary{cursor:pointer;font-weight:650}
+  .axis-operational-checklist{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px}
+  .axis-operational-checklist label{display:flex!important;align-items:center;flex-direction:row!important;gap:10px;padding:10px;background:var(--ds-surface);border:1px solid var(--ds-border);border-radius:8px;min-height:44px}
+  .axis-operational-checklist input[type=checkbox]{width:18px!important;min-height:18px!important;flex:none;accent-color:var(--ds-primary)}
+  .axis-operational-queue:focus-visible,.axis-operational-filters :focus-visible,.axis-operational-detail:focus-visible{outline:2px solid var(--ds-focus);outline-offset:2px}
+}
+@media screen and (max-width:680px){
+  .application-root.screen-app .axis-operational-header{grid-template-columns:40px minmax(0,1fr);padding:12px!important;gap:10px!important}
+  .axis-operational-header>.axis-operational-icon{width:40px!important;height:40px!important;align-self:start!important}
+  .axis-operational-heading{grid-column:2;grid-row:1}
+  .axis-operational-actions{grid-column:1/-1;grid-row:2;justify-content:flex-start!important}
+  .axis-operational-actions>button:only-child{width:100%}
+  .axis-operational-queue-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .axis-operational-queue{min-height:83px;flex-wrap:wrap;padding:9px;gap:5px}
+  .axis-operational-queue>svg{display:none}
+  .axis-operational-queue-icon{width:25px;height:25px}
+  .axis-operational-queue-copy strong{font-size:12px}
+  .axis-operational-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .axis-operational-metrics>.axis-operational-metric:last-child:nth-child(odd){grid-column:1/-1}
+  .axis-operational-metric{padding:11px}
+  .axis-operational-metric strong{font-size:21px}
+}
+@media screen {
+ .axis-workbench-field {min-width:0;overflow-wrap:anywhere}
+ .axis-workbench-field:has(>input),.axis-workbench-field:has(>select),.axis-workbench-field:has(>textarea){display:grid!important;grid-template-columns:minmax(0,1fr);gap:5px}
+ .axis-workbench-field :is(input:not([type=checkbox]):not([type=radio]),select,textarea){max-width:100%;min-width:0;min-height:42px}
+ .axis-workbench-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;min-width:0}
+}
+@media screen {
+ .axis-operational-queue[data-count=no]{min-height:58px}
+}
+@media screen and (max-width:680px){
+ .axis-operational-queue[data-count=no]{min-height:58px}
+ .axis-operational-queue-grid>.axis-operational-queue:last-child:nth-child(odd){grid-column:1/-1}
+}
+@media screen and (min-width:681px){
+ .axis-operational-header>.axis-operational-actions{max-width:clamp(180px,35vw,420px)}
+}

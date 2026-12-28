@@ -1,3 +1,4 @@
+import { OperationalHeader } from '../components/OperationalWorkspace'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {Barcode,Search,Printer,Plus,Trash2,CheckCircle2,ChevronLeft,ChevronRight,ScanLine,Tag} from 'lucide-react'
 import {readBackendPayload,createBackendRecord,captureSessionGuard,errorMessage} from '../lib/api'
@@ -78,7 +79,7 @@ export default function RetailBarcodeCentre(){
  })
  if(!editor)return <section className="retail-preview"><div className="rp-panel"><h1>Barcode & labels</h1><p>This centre requires an assigned Cost Controller account.</p></div></section>
  return <section className="retail-preview barcode-centre">
-  <header className="rp-pagehead"><div><h1>Barcode & label management</h1><p>Register package barcodes, assign internal codes and print product labels.</p></div><span className="rp-count"><Tag size={15}/> {total} labels queued</span></header>
+  <OperationalHeader className="rp-pagehead" area="Retail / Catalogue" title="Barcode & label management" icon="qr_code_scanner" description="Register package barcodes, assign internal codes and print product labels." actions={<span className="rp-count"><Tag size={15}/> {total} labels queued</span>}/>
   {error&&<div role="alert" className="rp-alert bl-error">{error}</div>}
   {notice&&<div role="status" className="rp-success bl-notice"><CheckCircle2 size={17}/>{notice}</div>}
   <div className="rp-panel bl-filters">
