@@ -105,3 +105,48 @@ def test_failed_reconciliation_rolls_back_everything(target,monkeypatch):
     assert not Item.objects.filter(sku__startswith=seed.PREFIX).exists()
     assert not GoodsReceiptNote.objects.filter(purchase_order__requisition__branch=target[0]).exists()
     assert not AuditLog.objects.filter(action=seed.ACTION).exists()
+
+
+"""Rehearsal and committed accommodation history must use the actual hotel workflows."""
+from io import StringIO
+from types import SimpleNamespace
+import pytest
+from django.core.management import call_command
+from apps.accounts.management.commands import provision_hotel_staff as staff
+from apps.organization.management.commands import seed_hotel_front_office as front
+from apps.hospitality.models import Room, Reservation, AccommodationNight, GuestCheckout, HousekeepingTask
+from apps.finance.ledger_models import LedgerJournal
+
+
+
+def test_full_accommodation_lifecycle(target, monkeypatch):
+    hotel, retail, tenant, balance = target
+    call_command('setup_hotel_roles', verbosity=0)
+    marker = SimpleNamespace(tenant_id=tenant, initial_company_id=hotel.hotel_id)
+    for command in (staff, front):
+        monkeypatch.setattr(command, 'verified', lambda: marker)
+        monkeypatch.setattr(command, 'lock_database', lambda: None)
+    monkeypatch.setattr(front, 'ROOM_CLASSES', (('STD', 'Standard Double', 2, 118000, 2),))
+    run(target, '--apply', '--confirm-isolated', '--confirm-synthetic')
+    args = ('--tenant-id', str(tenant), '--branch-id', str(hotel.pk))
+    roles = ('manager', 'finance', 'receptionist', 'housekeeping', 'housekeeper')
+    call_command('provision_hotel_staff', *args, '--apply', '--confirm-isolated',
+                 *[v for role in roles for v in ('--role', role)], stdout=StringIO())
+    def populate(*extra):
+        out = StringIO()
+        call_command('seed_hotel_front_office', *args, '--arrivals-per-day', '1', *extra, stdout=out)
+        return out.getvalue()
+    flags = ('--confirm-isolated', '--confirm-synthetic')
+    assert 'preview_only' in populate()
+    assert 'ROLLED BACK' in populate('--rehearse', *flags)
+    assert not Room.objects.filter(branch=hotel).exists()
+    assert 'CREATED AND RECONCILED' in populate('--apply', *flags)
+    count = Reservation.objects.filter(branch=hotel, status='checked_out').count()
+    assert count >= 1
+    assert AccommodationNight.objects.filter(folio__branch=hotel, journal__status='posted').count() >= count
+    assert GuestCheckout.objects.filter(folio__branch=hotel).count() == count
+    assert HousekeepingTask.objects.filter(room__branch=hotel, status='inspected').count() == count
+    assert not Room.objects.filter(branch=retail).exists()
+    assert not LedgerJournal.objects.filter(branch=retail).exists()
+    assert 'already exists' in populate('--apply', *flags)
+    assert Reservation.objects.filter(branch=hotel).count() == count
