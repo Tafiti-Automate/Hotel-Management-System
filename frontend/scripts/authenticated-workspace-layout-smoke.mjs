@@ -64,6 +64,7 @@ async function navigate(page,route){
 }
 async function fit(page,label) {
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+' must fit the viewport')
+ assert.ok(await page.locator('.neo-workspace').evaluate(el=>el.scrollWidth<=el.clientWidth+2),label+' must not need horizontal workspace scrolling')
  const main=await page.locator('.neo-app-main').boundingBox()
  assert.ok(main&&main.width>200,label+' has usable workspace width')
 }
@@ -93,7 +94,7 @@ try {
    assert.ok(await region.evaluate(el=>el.getBoundingClientRect().right<=innerWidth+2),'Wide count table is contained, not page overflow')
    const generate=detail.getByRole('button',{name:'Generate GRN'})
    assert.equal(await generate.isDisabled(),true)
-   await page.screenshot({path:out+'/fresh-receiving-'+viewport.label+'.png',fullPage:true,animations:'disabled'})
+   await detail.screenshot({path:out+'/fresh-receiving-'+viewport.label+'.png',animations:'disabled'})
    await fit(page,'Receiving '+viewport.label)
    await detail.getByLabel('Supplier invoice (if supplied)').fill('QA-INVOICE-001')
    await detail.getByLabel('Counted quantity for Paper napkins 100 pack').fill('2')
@@ -127,10 +128,17 @@ try {
      await page.getByRole('alertdialog',{name:'Confirm check-in'}).getByRole('button',{name:'Cancel',exact:true}).click()
     }
     assert.equal(mutations.length,0,'Read, filter and cancel do not write to the backend')
-    // A long page must not scroll the header away.
+    // The document header is outside the sole vertical workspace scrollport.
     const header=page.locator('.neo-header')
-    await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight))
-    assert.ok((await header.boundingBox()).y>=-2,'Header stays at the top when scrolling')
+    const before=await header.boundingBox()
+    const scrolled=await page.locator('.neo-workspace').evaluate(async el=>{
+     el.scrollTop=el.scrollHeight
+     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+     return {top:el.scrollTop,height:el.scrollHeight,client:el.clientHeight}
+    })
+    assert.ok(scrolled.height>scrolled.client && scrolled.top>0,'Populated reservation workspace actually scrolls')
+    const after=await header.boundingBox()
+    assert.ok(after.y>=-2 && Math.abs(after.y-before.y)<=2,'Header stays at the top when scrolling')
    })
   }
  }

@@ -8,7 +8,7 @@ for every role. A route may not rely on style side effects from another lazy rou
   theme overrides. Both receiving and departmental/stores workspaces use them.
 - Do not add another theme. Use the existing semantic palette. Keep page-specific
   improvements in their owning CSS file and keep screen layout distinct from print.
-- Present labels above values and fields, allow wrapping, and contain wide tables
+- Keep the header and footer outside the vertical workspace scrollport. Present labels above values and fields, allow wrapping, and contain wide tables
   in named scrolling regions. Use the existing in-app confirmation before writes.
 
 ## Verification
