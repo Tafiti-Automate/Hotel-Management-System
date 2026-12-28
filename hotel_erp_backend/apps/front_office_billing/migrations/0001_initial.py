@@ -6,7 +6,9 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     initial = True
-    dependencies = [("hospitality", "__latest__")]
+    # Keep this dependency at the hospitality leaf present when this migration
+    # was introduced. A moving leaf invalidates already-applied history.
+    dependencies = [("hospitality", "0037_propertyguest_nationality")]
 
     operations = [
         migrations.CreateModel(
