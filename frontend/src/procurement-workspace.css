@@ -148,3 +148,22 @@
   .axis-procurement-progress { padding: 10px; }
   .axis-procurement-progress-step { flex-basis: 90px; }
 }
+
+@media screen {
+  .application-root.screen-app .procurement-workbench .workbench-hero {flex-wrap:wrap}
+  .application-root.screen-app .procurement-workbench .workbench-hero>div {flex:1 1 260px;min-width:0}
+  .application-root.screen-app .procurement-workbench .procurement-detail-panel {min-width:0;overflow-wrap:anywhere}
+  .application-root.screen-app .finance-workbench .finance-action-panel {min-width:0;overflow-wrap:anywhere}
+  .application-root.screen-app :is(.procurement-workbench,.finance-workbench,.finance-lpo-workspace) .workbench-grid {min-width:0}
+}
+@media screen and (max-width:1180px) {
+  .application-root.screen-app :is(.procurement-workbench,.finance-workbench,.finance-lpo-workspace) .workbench-grid {grid-template-columns:minmax(0,1fr)!important}
+}
+@media screen and (max-width:1180px) {
+  .application-root.screen-app .inventory-workbench .inventory-workbench-grid{grid-template-columns:minmax(0,1fr)!important}
+}
+
+@media screen {
+ .application-root.screen-app .neo-workspace .finance-workbench .finance-kpi-card strong{font-size:clamp(17px,1.5vw,23px)!important;line-height:1.15!important;font-variant-numeric:tabular-nums}
+ .application-root.screen-app .neo-workspace .finance-workbench .finance-kpi-card>div{min-width:0;overflow-wrap:anywhere}
+}

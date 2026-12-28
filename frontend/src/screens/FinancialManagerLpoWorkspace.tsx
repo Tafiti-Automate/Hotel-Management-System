@@ -1,3 +1,4 @@
+import { OperationalHeader, OperationalQueues } from '../components/OperationalWorkspace'
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Icon } from '../components/Icon'
 import { errorMessage, readBackendPayload, runBackendAction } from '../lib/api'
@@ -220,20 +221,9 @@ export default function FinancialManagerLpoWorkspace() {
 
   return (
     <div className="enterprise-workspace finance-lpo-workspace" style={{ maxWidth: 1480, margin: '0 auto' }}>
-      <header className="workbench-hero finance-lpo-hero" style={{ ...card, padding: 20, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-        <span style={heroIcon}><Icon name="account_balance_wallet" size={23} color="#fff" /></span>
-        <div style={{ flex: '1 1 280px' }}>
-          <div style={eyebrow}>Financial control</div>
-          <h1 style={{ margin: '3px 0', color: 'var(--text)', fontSize: 24 }}>Level 2 · LPO Approval</h1>
-          <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 12.5 }}>
-            Review purchasing-approved quantities and value. Finance may retain or reduce a quantity, never increase it.
-          </p>
-        </div>
-        <button type="button" onClick={() => void load()} disabled={loading || busy} style={secondaryButton}>
-          <Icon name="refresh" size={17} />{loading ? 'Refreshing…' : 'Refresh'}
-        </button>
-      </header>
-
+      <OperationalHeader area="Financial control / Purchasing" title="Level 2 · LPO Approval" icon="account_balance_wallet"
+        description="Review purchasing-approved quantities and value. Finance may retain or reduce a quantity, never increase it."
+        actions={<button type="button" onClick={()=>void load()} disabled={loading||busy} style={secondaryButton}><Icon name="refresh" size={17}/>{loading?'Refreshing…':'Refresh'}</button>}/>
       <section className="workbench-metrics" style={{ display: 'grid', gridTemplateColumns: 'repeat(4,minmax(150px,1fr))', gap: 10, marginBottom: 14 }}>
         <Metric label="Awaiting Finance" value={String(pendingOrders.length)} icon="approval" tone="warn" />
         <Metric label="Pending value" value={money(pendingValue)} icon="payments" />
@@ -241,11 +231,12 @@ export default function FinancialManagerLpoWorkspace() {
         <Metric label="Finance rejected" value={String(rejectedCount)} icon="cancel" tone="bad" />
       </section>
 
-      <div className="procurement-queue-tabs" style={{ ...card, padding: 7, marginBottom: 14, display: 'grid', gridTemplateColumns: 'repeat(2,minmax(150px,230px))', gap: 7 }}>
-        <TabButton active={tab === 'pending'} label="Pending review" count={pendingOrders.length} onClick={() => { setTab('pending'); setSelectedOrderId('') }} />
-        <TabButton active={tab === 'reviewed'} label="Reviewed / history" count={reviewedOrders.length} onClick={() => { setTab('reviewed'); setSelectedOrderId('') }} />
-      </div>
-
+      <OperationalQueues label="Finance LPO approvals" active={tab} loading={loading}
+        onSelect={key=>{setTab(key==='pending'?'pending':'reviewed');setSelectedOrderId('')}}
+        options={[
+          {key:'pending',label:'Pending review',icon:'approval',count:pendingOrders.length,description:'Review purchasing-approved orders needing your independent Finance decision.'},
+          {key:'reviewed',label:'Reviewed / history',icon:'history',count:reviewedOrders.length,description:'Review earlier decisions and order evidence without repeating approval.'},
+        ]}/>
       {error && <div style={{ ...card, marginBottom: 14, padding: 12, borderColor: 'rgba(214,69,93,.34)', color: 'var(--bad)', fontSize: 12 }}>{error}</div>}
 
       {loading ? (
@@ -378,10 +369,6 @@ function Metric({ label, value, icon, tone = 'accent' }: { label: string; value:
   return <div style={{ ...card, padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10 }}><span style={{ width: 34, height: 34, display: 'grid', placeItems: 'center', borderRadius: 8, background: 'var(--surface-2)', color }}><Icon name={icon} size={18} /></span><div><div style={{ color: 'var(--text-faint)', fontSize: 9.2, fontWeight: 800, textTransform: 'uppercase' }}>{label}</div><strong style={{ display: 'block', marginTop: 3, color: 'var(--text)', fontSize: 15 }}>{value}</strong></div></div>
 }
 
-function TabButton({ active, label, count, onClick }: { active: boolean; label: string; count: number; onClick: () => void }) {
-  return <button type="button" onClick={onClick} style={{ padding: '10px 12px', border: `1px solid ${active ? 'var(--accent)' : 'var(--border)'}`, borderRadius: 8, background: active ? 'var(--accent-soft)' : 'var(--surface)', color: active ? 'var(--accent)' : 'var(--text)', font: 'inherit', cursor: 'pointer', textAlign: 'left' }}><strong style={{ display: 'block', fontSize: 11.4 }}>{label}</strong><span style={{ display: 'block', marginTop: 3, fontSize: 17, fontWeight: 850 }}>{count}</span></button>
-}
-
 function ReadOnly({ label, value }: { label: string; value: string }) {
   return <div style={{ minWidth: 0, padding: '9px 10px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface-2)' }}><div style={{ color: 'var(--text-faint)', fontSize: 8.8, fontWeight: 800, textTransform: 'uppercase' }}>{label}</div><div style={{ marginTop: 4, color: 'var(--text)', fontSize: 11.2, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis' }}>{value}</div></div>
 }
@@ -412,15 +399,6 @@ const card: CSSProperties = {
   boxShadow: 'var(--shadow-sm)',
 }
 
-const heroIcon: CSSProperties = {
-  width: 42,
-  height: 42,
-  display: 'grid',
-  placeItems: 'center',
-  flex: '0 0 42px',
-  borderRadius: 10,
-  background: 'linear-gradient(145deg,var(--accent),#1f5fd6)',
-}
 
 const eyebrow: CSSProperties = {
   color: 'var(--accent)',

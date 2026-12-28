@@ -83,17 +83,24 @@ export default function ProcurementNextActions({onOpenFinance,financeData,onRefr
        <span><strong>{group.title}</strong><small>{group.available?overdue?overdue+' date'+(overdue===1?'':'s')+' passed':'Pending in this queue':'Unable to verify'}</small></span>
        <b>{group.available?group.rows.length:'—'}</b><Icon name="chevron_right" size={16}/>
       </button>
-      {group.available&&group.rows.length>0&&<ul className="axis-next-records">
+     </article>
+    })}
+   </div>}
+   {groups.some(group=>group.available&&group.rows.length>0)&&<div className="axis-next-preview" aria-label="Pending task previews">
+    {groups.filter(group=>group.available&&group.rows.length>0).map(group=><section key={group.key} className="axis-next-preview-group">
+      <div className="axis-next-preview-head"><strong>{group.title}</strong>
+        <button type="button" onClick={()=>open(group)}>Open queue <Icon name="arrow_forward" size={14}/></button>
+      </div>
+      <ul className="axis-next-records">
        {group.rows.slice(0,3).map(row=><li key={row.id}><strong>{row.reference}</strong><span>{row.detail}</span>
         {row.overdue&&<em data-tone="overdue">{row.deadlineLabel} passed · {prettyDate(row.deadline)}</em>}
         {!row.overdue&&row.deadline&&<small>{row.deadlineLabel}: {prettyDate(row.deadline)}</small>}
         {row.since&&<small>Recorded waiting since {prettyDate(row.since)}</small>}
         {!row.since&&!row.deadline&&<small>No waiting date available</small>}
        </li>)}
-       {group.rows.length>3&&<li className="axis-next-more">+ {group.rows.length-3} more in queue</li>}
-      </ul>}
-     </article>
-    })}
+      </ul>
+      {group.rows.length>3&&<small className="axis-next-more">+ {group.rows.length-3} more in queue</small>}
+    </section>)}
    </div>}
    <p className="axis-next-footnote">{pending>0?'Review oldest and past-due records first. ':''}A passed date refers to the recorded request, delivery or invoice payment target, not an assumed approval deadline. Waiting dates are shown when available.</p>
   </>}

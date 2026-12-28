@@ -182,3 +182,21 @@
 
 .retail-pos .rc-lot-check[data-verified="false"] summary small{color:var(--warn,#935b06)}
 .retail-pos .rc-lot-check[data-verified="true"] summary small{color:var(--good,#168568)}
+
+@media screen {
+ .retail-live .rc-till .rp-heading{margin-bottom:12px}
+ .retail-live .rc-till .rc-toolbar{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:12px;align-items:end}
+ .retail-live .rc-till .rc-toolbar>div{align-self:stretch;padding:8px 10px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;align-content:start}
+ .retail-live .rc-till .rc-toolbar>label{min-width:0}
+ .retail-live .rc-till .rc-toolbar>button{min-height:42px}
+ .retail-live .rc-till .rc-toolbar .rp-status{max-width:100%;width:max-content;white-space:normal}
+ .retail-pos>.axis-operational-header h1{font-size:24px!important}
+ .retail-live .rc-scan>label{min-width:0;flex:1 1 260px}
+ .retail-live .rc-grid>section{min-width:0}
+}
+@media screen and (max-width:540px){
+ .retail-live .rc-till .rc-toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .retail-live .rc-till .rc-toolbar>label:first-child{grid-column:1/-1}
+ .retail-live .rc-till .rc-toolbar>label:not(:first-child){grid-column:1/-1}
+ .retail-live .rc-scan>label{flex-basis:100%}
+}

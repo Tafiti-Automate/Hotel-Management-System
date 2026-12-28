@@ -37,3 +37,9 @@
  .application-root.screen-app .neo-workspace .soh-page .soh-kpi strong {font-size:clamp(16px,4.5vw,20px)!important;white-space:normal!important;overflow-wrap:anywhere}
  .application-root.screen-app .neo-workspace .soh-page .soh-reference-actions .soh-refresh {width:auto!important;min-width:0!important;min-height:44px!important;height:auto!important;padding:8px 12px!important;font-size:12px!important;white-space:normal!important;overflow:visible!important;justify-content:center;flex:1 1 125px}
 }
+
+@media screen {
+ .soh-filter-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--border);padding:9px 14px;color:var(--text-muted);font-size:12px}
+ .soh-filter-summary button{min-height:36px}
+ .soh-table-wrap:focus-visible{outline:2px solid var(--ds-focus);outline-offset:-2px}
+}

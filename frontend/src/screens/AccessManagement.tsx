@@ -1,3 +1,4 @@
+import { OperationalHeader } from '../components/OperationalWorkspace'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { Avatar } from '../components/Avatar'
@@ -91,17 +92,9 @@ export default function AccessManagement() {
   const outletRequired=Boolean(provisioning?.outlet_roles.includes(selectedRole))
   const outletAssignable=Boolean(provisioning?.assignable_roles.includes(selectedRole))
   return <div className="enterprise-workspace access-page">
-    <div className="access-heading">
-      <div>
-        <h1>Roles & system access</h1>
-        <p>Manage user accounts, role assignments and access status.</p>
-      </div>
-      {tab === 'accounts' && <button className="access-primary" onClick={() => editAccount()}>
-        <Icon name="person_add" size={18} color="#fff" />
-        Add system account
-      </button>}
-    </div>
-
+    <OperationalHeader area="Administration / Security" title="Roles & system access" icon="manage_accounts"
+      description="Manage user accounts, role assignments and access status."
+      actions={tab==='accounts'&&<button type="button" className="access-primary" onClick={()=>editAccount()}><Icon name="person_add" size={18}/> Add system account</button>}/>
     <div className="access-stats">
       <Stat icon="group" label="Total accounts" value={accounts.length} note={`${activeCount} currently active`} />
       <Stat icon="verified_user" label="Workflow roles" value={roles.length} note="Configured access profiles" />
@@ -111,17 +104,17 @@ export default function AccessManagement() {
     <section className="access-card">
       <div className="access-card-top">
         <div className="access-tabs">
-          <button className={tab === 'accounts' ? 'active' : ''} onClick={() => setTab('accounts')}><Icon name="manage_accounts" size={18} />User accounts <span>{accounts.length}</span></button>
-          <button className={tab === 'roles' ? 'active' : ''} onClick={() => setTab('roles')}><Icon name="admin_panel_settings" size={18} />Roles <span>{roles.length}</span></button>
+          <button className={tab === 'accounts' ? 'active' : ''} aria-pressed={tab==='accounts'} onClick={() => setTab('accounts')}><Icon name="manage_accounts" size={18} />User accounts <span>{accounts.length}</span></button>
+          <button className={tab === 'roles' ? 'active' : ''} aria-pressed={tab==='roles'} onClick={() => setTab('roles')}><Icon name="admin_panel_settings" size={18} />Roles <span>{roles.length}</span></button>
         </div>
-        <div className="access-search"><Icon name="search" size={18} /><input value={term} onChange={(event) => setTerm(event.target.value)} placeholder={`Search ${tab}`} /></div>
+        <div className="access-search"><Icon name="search" size={18} /><input aria-label={`Search ${tab}`} value={term} onChange={(event) => setTerm(event.target.value)} placeholder={`Search ${tab}`} /></div>
         <button className="access-icon-button" onClick={() => void load()} title="Refresh"><Icon name="refresh" size={18} /></button>
       </div>
 
       {error && <div className="access-error"><Icon name="error" size={17} />{error}<button onClick={() => setError('')}><Icon name="close" size={16} /></button></div>}
       {loading||provisionBusy ? <div className="access-empty">Loading access controls…</div> : tab === 'accounts' ? <>
         <div className="access-table-head account-grid"><span>User</span><span>Account</span><span>Role</span><span>Last sign-in</span><span>Status</span><span /></div>
-        {visibleAccounts.map((account) => <div className="access-table-row account-grid" key={account.id} role="button" tabIndex={0} onClick={() => setSelectedAccessRecord({ title: 'User account', subtitle: fullName(account), record: { ...account } })} onKeyDown={(event) => { if (event.key === 'Enter') setSelectedAccessRecord({ title: 'User account', subtitle: fullName(account), record: { ...account } }) }} style={{ cursor: 'pointer' }}>
+        {visibleAccounts.map((account) => <div className="access-table-row account-grid" key={account.id} role="button" tabIndex={0} onClick={() => setSelectedAccessRecord({ title: 'User account', subtitle: fullName(account), record: { ...account } })} onKeyDown={(event) => { if (event.target===event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { if(event.key===' ')event.preventDefault(); setSelectedAccessRecord({ title: 'User account', subtitle: fullName(account), record: { ...account } }) } }} style={{ cursor: 'pointer' }}>
           <div className="access-person"><Avatar className="access-avatar" src={account.linked_employee?.photo_url || ''} name={fullName(account)} size={35} radius={8} /><span><b>{fullName(account)}</b><small>{account.email || `@${account.username}`}</small></span></div>
           <span><code>{account.employee_code || '—'}</code><small style={{ display: 'block', marginTop: 3, color: 'var(--text-faint)' }}>{account.linked_employee ? account.linked_employee.department : 'System account'}</small></span>
           <span className="access-role"><Icon name="shield" size={15} />{account.role_name}</span>
@@ -132,7 +125,7 @@ export default function AccessManagement() {
         {!visibleAccounts.length && <div className="access-empty">No user accounts match your search.</div>}
       </> : <>
         <div className="access-table-head role-grid"><span>Role</span><span>Users</span><span>Permissions</span><span>Access level</span><span /></div>
-        {visibleRoles.map((role) => <div className="access-table-row role-grid" key={role.id} role="button" tabIndex={0} onClick={() => setSelectedAccessRecord({ title: 'Access role', subtitle: role.name, record: { ...role } })} onKeyDown={(event) => { if (event.key === 'Enter') setSelectedAccessRecord({ title: 'Access role', subtitle: role.name, record: { ...role } }) }} style={{ cursor: 'pointer' }}>
+        {visibleRoles.map((role) => <div className="access-table-row role-grid" key={role.id} role="button" tabIndex={0} onClick={() => setSelectedAccessRecord({ title: 'Access role', subtitle: role.name, record: { ...role } })} onKeyDown={(event) => { if (event.target===event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { if(event.key===' ')event.preventDefault(); setSelectedAccessRecord({ title: 'Access role', subtitle: role.name, record: { ...role } }) } }} style={{ cursor: 'pointer' }}>
           <div className="access-person"><span className="access-role-icon"><Icon name="admin_panel_settings" size={20} /></span><span><b>{role.name}</b><small>Hotel access role</small></span></div>
           <span className="muted">{role.user_count} user{role.user_count === 1 ? '' : 's'}</span>
           <span className="muted">{role.permission_ids.length} permissions</span>

@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
  * The existing Django action remains responsible for permission and status checks.
  */
 export default function ConfirmTransaction({
-  title, description, confirmLabel, disabled, busy, onConfirm, className, children,
+  title, description, confirmLabel, disabled, busy, onConfirm, className, children, beforeOpen,
 }: {
   title: string
   description: string
@@ -14,6 +14,7 @@ export default function ConfirmTransaction({
   busy?: boolean
   onConfirm: () => void | Promise<unknown>
   className?: string
+  beforeOpen?: () => boolean
   children: ReactNode
 }) {
   const [open, setOpen] = useState(false)
@@ -49,7 +50,7 @@ export default function ConfirmTransaction({
   }
 
   return <>
-    <button ref={triggerRef} type="button" className={className} disabled={disabled || busy} onClick={() => setOpen(true)}>{children}</button>
+    <button ref={triggerRef} type="button" className={className} disabled={disabled || busy} onClick={() => { if (!beforeOpen || beforeOpen()) setOpen(true) }}>{children}</button>
     {open && <div className="neo-transaction-overlay" onMouseDown={(event) => { if (event.currentTarget === event.target) close() }}>
       <section role="alertdialog" aria-modal="true" aria-labelledby={dialogTitleId} aria-describedby={dialogDescriptionId} className="neo-transaction-dialog" onKeyDown={(event) => {
         if (event.key !== 'Tab') return

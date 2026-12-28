@@ -1,3 +1,4 @@
+import { OperationalHeader } from '../components/OperationalWorkspace'
 import { operationalStatus, signalStyle } from '../lib/operationalSignals'
 import SearchableSelect from '../components/SearchableSelect'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -231,17 +232,12 @@ export default function InventoryWorkbench({ initialTab }: { initialTab?: Tab } 
   }
   const departmentPendingCount = scopedData.requests.filter((row: Row) => id(row.status) === 'pending_department_approval').length
   return <div className="enterprise-workspace inventory-workbench" style={{ maxWidth: 1460, margin: '0 auto' }} aria-busy={loading}>
-    {isDepartmentHead ? <header className="department-approval-page-header" style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 14 }}>
-      <div>
-        <h1 style={{ margin: '0 0 5px', color: 'var(--text)', fontSize: 29, fontWeight: 750 }}>Department Approvals</h1>
-        <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>{departmentPendingCount ? `${departmentPendingCount} request${departmentPendingCount === 1 ? '' : 's'} need your attention.` : 'Review department requisitions and previous decisions.'}</p>
-      </div>
-      <button type="button" className="inventory-refresh-button" onClick={() => void load()} disabled={loading} style={secondary}><Icon name="refresh" size={17} />{loading ? 'Refreshing…' : 'Refresh'}</button>
-    </header> : <section className="workbench-hero inventory-workbench-hero" style={{ ...card, padding: 20, display: 'flex', alignItems: 'center', gap: 13, marginBottom: 15 }}>
-      <span className="inventory-workbench-hero-icon" style={hero}><Icon name={role === 'requester' ? 'assignment' : 'warehouse'} size={24} color="#fff" /></span>
-      <div className="inventory-workbench-hero-copy"><div style={eyebrow}>{role === 'requester' ? 'Requisitions' : 'Inventory'}</div><h1 style={{ margin: '3px 0', fontSize: 23 }}>{tab === 'consumption' ? 'Department Consumption' : tab === 'transfers' ? 'Inter-store Transfers' : tab === 'returns' ? 'Department Returns' : isStoresApprover ? 'Store Keeper Queue' : 'My Requisitions'}</h1><div style={muted}>{tab === 'consumption' ? 'Review recorded usage against its signed stock issue or direct accepted receipt.' : tab === 'transfers' ? 'Separate source dispatch from confirmed destination receipt.' : tab === 'returns' ? 'Restore physical goods only against signed, unreturned department issues.' : role === 'store keeper' ? 'HOD-approved requisitions ready for store processing.' : isStoresApprover ? 'Review inventory requests.' : 'Create and track department requisitions.'}</div></div>
-      <button type="button" className="inventory-refresh-button" onClick={() => void load()} disabled={loading} style={{ ...secondary, marginLeft: 'auto' }}><Icon name="refresh" size={17} />{loading ? 'Refreshing…' : 'Refresh'}</button>
-    </section>}
+    <OperationalHeader
+      area={isDepartmentHead?'Inventory / Department approvals':role==='requester'?'Inventory / Requisitions':'Inventory / Store operations'}
+      title={isDepartmentHead?'Department Approvals':tab==='consumption'?'Department Consumption':tab==='transfers'?'Inter-store Transfers':tab==='returns'?'Department Returns':isStoresApprover?'Store Keeper Queue':'My Requisitions'}
+      icon={isDepartmentHead?'approval':role==='requester'?'assignment':'warehouse'}
+      description={isDepartmentHead?(departmentPendingCount?`${departmentPendingCount} request${departmentPendingCount===1?'':'s'} need your attention.`:'Review department requisitions and previous decisions.'):tab==='consumption'?'Review recorded usage against its signed stock issue or direct accepted receipt.':tab==='transfers'?'Separate source dispatch from confirmed destination receipt.':tab==='returns'?'Restore physical goods only against signed, unreturned department issues.':role==='store keeper'?'HOD-approved requisitions ready for store processing.':isStoresApprover?'Review inventory requests.':'Create and track department requisitions.'}
+      actions={<button type="button" className="inventory-refresh-button" onClick={()=>void load()} disabled={loading} style={secondary}><Icon name="refresh" size={17}/>{loading?'Refreshing…':'Refresh'}</button>}/>
     {(showSupplyNavigation || otherTabs.length > 0) && <nav className="inventory-workbench-navigation" aria-label="Inventory workspace navigation">
       {showSupplyNavigation && <section className="inventory-nav-group" aria-labelledby="request-workflow-heading">
         <div className="inventory-nav-group-copy"><div id="request-workflow-heading">Request workflow</div><small>Move requests through their assigned stage.</small></div>
@@ -1401,8 +1397,6 @@ function Action({ children, click, disabled, tone = 'accent' }: any) { return <b
 function Rule() { return <div className="inventory-form-rule" style={{ borderTop: '1px solid var(--border)', margin: '16px 0' }} /> }
 function Hint({ children }: { children: ReactNode }) { return <div className="inventory-form-hint" role="note" style={{ padding: 9, color: 'var(--warn)', background: 'var(--warn-soft)', borderRadius: 6, fontSize: 11 }}>{children}</div> }
 const card: CSSProperties = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, boxShadow: 'var(--shadow-sm)' }
-const hero: CSSProperties = { width: 46, height: 46, borderRadius: 10, display: 'grid', placeItems: 'center', background: 'var(--accent)' }
-const eyebrow: CSSProperties = { fontSize: 12, fontWeight: 600, letterSpacing: '.02em', color: 'var(--accent)' }
 const muted: CSSProperties = { color: 'var(--text-muted)', fontSize: 14, lineHeight: 1.5 }
 const secondary: CSSProperties = { height: 36, padding: '0 12px', display: 'flex', alignItems: 'center', gap: 6, border: '1px solid var(--border)', borderRadius: 6, background: 'var(--surface)', color: 'var(--text-muted)', font: 'inherit', cursor: 'pointer' }
 const approvalTab: CSSProperties = { minHeight: 30, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0 9px', border: '1px solid var(--border)', borderRadius: 6, font: 'inherit', fontSize: 10.5, fontWeight: 750, cursor: 'pointer', whiteSpace: 'nowrap' }

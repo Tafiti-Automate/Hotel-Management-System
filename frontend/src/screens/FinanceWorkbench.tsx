@@ -1,3 +1,4 @@
+import { OperationalHeader, OperationalQueues } from '../components/OperationalWorkspace'
 import {browserProductBrand} from '../lib/productBrand'
 import ProcurementNextActions from '../components/ProcurementNextActions'
 import ValueAnalytics from '../components/ValueAnalytics'
@@ -122,11 +123,9 @@ export default function FinanceWorkbench() {
   }
 
   return <div className="enterprise-workspace finance-workbench" style={{ maxWidth: 1440, margin: '0 auto' }}>
-    <section className="workbench-hero" style={{ ...card, padding: 20, marginBottom: 15, display: 'flex', alignItems: 'center', gap: 13 }}>
-      <span style={hero}><Icon name="account_balance" size={24} color="#fff" /></span>
-      <div><div style={eyebrow}>Procure to pay</div><h1 style={{ margin: '3px 0', fontSize: 23 }}>Finance control centre</h1><div style={subtle}>Supplier invoices, matching, payment approval and settlement.</div></div>
-      <button onClick={() => void load()} style={{ ...secondary, marginLeft: 'auto' }}><Icon name="refresh" size={17} />Refresh</button>
-    </section>
+    <OperationalHeader area="Procure to pay" title="Finance control centre" icon="account_balance"
+      description="Supplier invoices, matching, payment approval and settlement."
+      actions={<button type="button" onClick={()=>void load()} disabled={loading} style={secondary}><Icon name="refresh" size={17}/>{loading?'Refreshing…':'Refresh'}</button>}/>
     {isAccountsPayable&&<ProcurementNextActions financeData={{data:{invoices:scopedData.invoices,payments:scopedData.payments},loading,error:!!error}} onRefreshFinance={()=>void load()} onOpenFinance={group=>openPaymentStep(group==='paymentDraft'?'payment':group==='invoiceApproval'?'approve':'match')}/>}
     {!isGeneralManager && <WorkflowPath
       title="Supplier invoice to payment"
@@ -144,14 +143,24 @@ export default function FinanceWorkbench() {
       ]}
     />}
     <section className="finance-kpi-grid" aria-label="Finance operational metrics">
-      <FinanceMetric icon="difference" label="Awaiting Matching" value={String(matchingQueue.length)} hint="Invoices requiring three-way match" tone={matchingQueue.length ? 'warning' : 'good'} />
-      <FinanceMetric icon="approval" label="Ready for Approval" value={String(approvalQueue.length)} hint="Matched invoices awaiting decision" tone={approvalQueue.length ? 'warning' : 'good'} />
-      <FinanceMetric icon="payments" label="Outstanding Payable" value={money(outstandingPayable)} hint="Current supplier invoice balance" />
-      <FinanceMetric icon="schedule" label="Payment instructions in progress" value={String(paymentQueue.length)} hint="Not yet confirmed settled by the bank" tone={paymentQueue.length ? 'warning' : 'good'} />
+      <FinanceMetric icon="difference" label="Awaiting Matching" value={loading||error?'—':String(matchingQueue.length)} hint="Invoices requiring three-way match" tone={loading||error?'neutral':matchingQueue.length?'warning':'good'} />
+      <FinanceMetric icon="approval" label="Ready for Approval" value={loading||error?'—':String(approvalQueue.length)} hint="Matched invoices awaiting decision" tone={loading||error?'neutral':approvalQueue.length?'warning':'good'} />
+      <FinanceMetric icon="payments" label="Outstanding Payable" value={loading||error?'—':money(outstandingPayable)} hint="Current supplier invoice balance" />
+      <FinanceMetric icon="schedule" label="Payment instructions in progress" value={loading||error?'—':String(paymentQueue.length)} hint="Not yet confirmed settled by the bank" tone={loading||error?'neutral':paymentQueue.length?'warning':'good'} />
     </section>
     <ValueAnalytics title="Outstanding invoice balances by ageing" description="Positive recorded balances with valid due dates and consistent statuses. Reconciliation exceptions are separate from these totals." ready={!loading&&!error} scope={JSON.stringify([app.user.id,app.currentBranch])} records={scopedData.invoices.filter(r=>invoiceAgeBuckets.slice(0,5).some(bucket=>bucket===invoiceAgeBucket(r.balance_due,r.due_date,r.status))).map(r=>({label:sid(r.invoice_number),group:invoiceAgeBucket(r.balance_due,r.due_date,r.status),amount:r.balance_due}))}/>
-    <div className="finance-workarea-label">Finance work areas</div>
-    <div style={{ display: 'flex', gap: 5, marginBottom: 15, flexWrap: 'wrap' }}>{tabs.map(([key, icon, label]) => <button key={key} onClick={() => { setPaymentPathHint(''); setTab(key) }} style={{ ...tabButton, background: tab === key ? 'var(--accent-soft)' : 'var(--surface)', color: tab === key ? 'var(--accent)' : 'var(--text-muted)', borderColor: tab === key ? 'var(--accent)' : 'var(--border)' }}><Icon name={icon} size={17} />{label}</button>)}</div>
+    <OperationalQueues label="Finance work areas" active={tab} loading={loading}
+      onSelect={key=>{setPaymentPathHint('');setTab(key as FinanceTab)}}
+      options={tabs.map(([key,icon,label])=>({
+        key,icon,label,
+        description:({
+          invoices:'Review invoices, compare delivery and order evidence, then follow the authorized matching workflow.',
+          payments:'Review payment instructions. Release is not confirmation of settlement.',
+          expenses:'Record and review operating expense evidence.',
+          banking:'Review bank accounts and recorded transactions.',
+          methods:'Manage the payment method master data permitted to your role.'
+        } as Record<FinanceTab,string>)[key],
+      }))}/>
     {error && <div style={{ ...card, padding: 12, color: 'var(--bad)', marginBottom: 14, fontSize: 12 }}>{error}</div>}
     {loading ? <div style={{ ...card, padding: 50, textAlign: 'center', color: 'var(--text-faint)' }}>Loading finance records…</div> :
       <div className="workbench-grid finance-workbench-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.45fr) minmax(340px,.7fr)', gap: 16, alignItems: 'start' }}>
@@ -370,18 +379,15 @@ function FinanceMetric({ icon, label, value, hint, tone = 'neutral' }: { icon: s
 }
 
 function Panel({ title, note, children }: { title: string; note: string; children: ReactNode }) { return <><div style={{ fontSize: 14, fontWeight: 800 }}>{title}</div><div style={{ ...subtle, margin: '4px 0 15px', lineHeight: 1.5 }}>{note}</div>{children}</> }
-function Field({ label, children }: { label: string; children: ReactNode }) { return <label style={{ display: 'block', marginBottom: 10 }}><HelpLabel label={label} style={labelStyle} />{children}</label> }
-function Two({ children }: { children: ReactNode }) { return <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>{children}</div> }
+function Field({ label, children }: { label: string; children: ReactNode }) { return <label className="axis-workbench-field" style={{ display: 'block', marginBottom: 10 }}><HelpLabel label={label} style={labelStyle} />{children}</label> }
+function Two({ children }: { children: ReactNode }) { return <div className="axis-workbench-pair">{children}</div> }
 function Input({ value, change, type = 'text' }: { value: unknown; change: (value: string) => void; type?: string }) { return <input type={type} value={sid(value)} onChange={(e) => change(e.target.value)} style={control} /> }
 function Select({ value, change, rows, label = (row: Row) => sid(row.name), optional = false }: { value: unknown; change: (value: string) => void; rows: Row[]; label?: (row: Row) => string; optional?: boolean }) { return <SearchableSelect value={sid(value)} onChange={change} style={control} placeholder={optional ? 'None' : 'Select…'} options={rows.map(row=>({value:sid(row.id),label:label(row)}))}/> }
 function Action({ children, click, disabled, tone = 'accent' }: any) { return <button onClick={click} disabled={disabled} style={{ ...action, opacity: disabled ? .45 : 1, background: tone === 'good' ? 'var(--good)' : 'var(--accent)' }}>{children}</button> }
 function Rule() { return <div style={{ borderTop: '1px solid var(--border)', margin: '16px 0' }} /> }
 
 const card: CSSProperties = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, boxShadow: 'var(--shadow-sm)' }
-const hero: CSSProperties = { width: 46, height: 46, borderRadius: 10, display: 'grid', placeItems: 'center', background: 'var(--accent)' }
-const eyebrow: CSSProperties = { color: 'var(--accent)', fontSize: 12, fontWeight: 600, letterSpacing: '.02em' }
 const subtle: CSSProperties = { color: 'var(--text-muted)', fontSize: 14, lineHeight: 1.5 }
-const tabButton: CSSProperties = { height: 38, display: 'flex', alignItems: 'center', gap: 7, padding: '0 12px', border: '1px solid', borderRadius: 6, cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 650 }
 const labelStyle: CSSProperties = { display: 'block', color: 'var(--text-muted)', fontSize: 12, fontWeight: 700, marginBottom: 5 }
 const control: CSSProperties = { width: '100%', height: 38, border: '1px solid var(--border)', borderRadius: 6, background: 'var(--surface)', color: 'var(--text)', padding: '0 10px', font: 'inherit', fontSize: 12 }
 const action: CSSProperties = { width: '100%', minHeight: 38, border: 0, borderRadius: 6, color: '#fff', cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 700, marginTop: 5 }

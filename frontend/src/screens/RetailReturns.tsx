@@ -1,3 +1,4 @@
+import { OperationalHeader } from '../components/OperationalWorkspace'
 import {useState,useEffect,useRef} from 'react'
 import {useApp} from '../state/AppContext'
 import {Search, ReceiptText} from 'lucide-react'
@@ -84,7 +85,7 @@ export default function RetailReturns(){
   await createBackendRecord(root+'/'+r.id+'/payout',{confirmed:true,note:answer.note})
   if(valid()&&mounted.current){localStorage.removeItem(k);setNotice('Refund recorded. Original receipt and inventory unchanged.');app.showToast('Refund recorded. Original receipt and inventory unchanged.');await load(loadedRef)}
  })
- return <section className="retail-preview retail-live">{dialog}<header className="rp-pagehead"><div><h1>Returns & refunds</h1><p>Find original receipts and manage independent refund approvals</p></div><span className={'rp-status '+(data?.enabled?'is-good':'is-warn')}><i/>{data?.enabled?'Refund pilot enabled':'Refund pilot disabled'}</span></header>
+ return <section className="retail-preview retail-live">{dialog}<OperationalHeader className="rp-pagehead" area="Retail / Returns" title="Returns & refunds" icon="assignment_return" description="Find original receipts and manage independent refund approvals" actions={<span className={'rp-status '+(data?.enabled?'is-good':'is-warn')}><i/>{data?.enabled?'Refund pilot enabled':'Refund pilot disabled'}</span>}/>
  <p className="rp-alert">Same-day, original open till, whole selling-unit cash refunds only. Original sale must be posted by Finance. Damaged or unrecovered stock is never restored to sellable inventory.</p>
  {error&&<p role="alert" className="rc-error">{error}</p>}{notice&&<p role="status" className="rp-success">{notice}</p>}
  <section className="rp-panel"><form className="rc-scan" onSubmit={e=>{e.preventDefault();void action(()=>load(ref.trim()))}}><label>Original receipt number<input value={ref} onChange={e=>{setRef(e.target.value);setOffer('')}} disabled={busy} placeholder="RET-…"/></label><button className="rp-primary" disabled={busy}><Search size={16}/> Find receipt</button><button type="button" disabled={busy} onClick={()=>{setRef('');void action(()=>load(''))}}>All returns</button></form>

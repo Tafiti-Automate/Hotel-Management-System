@@ -96,3 +96,14 @@
  .rp-catalogue-table tbody td[data-label="Actions"] button{flex:1 1 auto;min-height:40px;margin:0}
  .rp-catalogue-table .rp-status{white-space:normal}
 }
+
+/* Shared operational header is used by real retail workspaces only. */
+@media screen {
+ .retail-preview>.axis-operational-header{margin-bottom:0!important}
+ .retail-preview .rp-catalogue-filters{margin:12px 0;gap:12px}
+ .retail-preview .rp-exact-filter{flex-direction:row!important;align-items:center;min-height:42px;gap:8px}
+ .retail-preview .rp-exact-filter input[type=checkbox]{width:17px!important;min-height:17px!important;flex:none;accent-color:var(--ds-primary)}
+ .retail-preview .rp-catalogue-table:focus-visible{outline:2px solid var(--ds-focus);outline-offset:-2px}
+ .retail-preview .rp-analytics-grid,.retail-preview .rp-trading-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr))}
+ .retail-preview .rp-metric strong{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+}

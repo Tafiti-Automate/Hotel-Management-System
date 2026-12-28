@@ -1,3 +1,4 @@
+import { OperationalHeader } from '../../components/OperationalWorkspace'
 import {
   createContext, useCallback, useContext, useEffect, useMemo, useState,
   type ReactNode,
@@ -166,10 +167,9 @@ export function WorkspacePage({ section, title, subtitle, actions, children }: {
   section: string; title: string; subtitle: string; actions?: ReactNode; children: ReactNode
 }) {
   return <div className="mc-enterprise">
-    <header className="mc-workspace-head tw:flex tw:justify-between tw:items-center tw:gap-4 tw:flex-wrap">
-      <div><div className="mc-section-path">{section}</div><h1>{title}</h1><p>{subtitle}</p></div>
-      {actions && <div className="mc-toolbar-end">{actions}</div>}
-    </header>
+    <OperationalHeader area={section} title={title} description={subtitle}
+      icon={section.startsWith('Finance')?'account_balance':section.startsWith('Purchase')?'shopping_cart_checkout':section.startsWith('Receiving')?'move_to_inbox':section.startsWith('F&B')?'restaurant':section.startsWith('Inventory')||section.startsWith('Stores')?'inventory_2':section.startsWith('Approvals')?'approval':'settings'}
+      actions={actions}/>
     {children}
   </div>
 }

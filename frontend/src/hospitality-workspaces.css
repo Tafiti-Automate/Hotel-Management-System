@@ -329,3 +329,36 @@ html:not([data-theme="dark"]) .hs-selling-workspace .hs-menu-subtotal{background
   .application-root.screen-app .axis-reception .hs-fields{grid-template-columns:minmax(0,1fr)}
  }
 }
+
+/* Housekeeping and supporting departments share operational work surfaces,
+   not the reporting layout. Keep work queues and record controls responsive. */
+@media screen {
+ .application-root.screen-app .axis-service-workspace{width:100%;max-width:1480px;margin:0 auto;min-width:0;color:var(--text)}
+ .axis-service-workspace>.hs-panel{margin-bottom:16px}
+ .axis-service-workspace .hs-panel-body form{display:grid;gap:12px;min-width:0}
+ .axis-service-workspace .hs-panel-body form>.hs-button{justify-self:start}
+ .axis-service-workspace .hs-panel-body p{font-size:13px;line-height:1.5;color:var(--text-muted)}
+ .axis-service-workspace .hs-panel-body :is(input[type=checkbox],input[type=radio]){width:auto;min-height:0}
+ .axis-service-workspace .hs-table-wrap{border:1px solid var(--border);border-radius:8px}
+ .axis-service-workspace .hs-table :is(th,td){vertical-align:middle}
+ .axis-service-workspace .axis-operational-detail{margin-top:16px}
+ .axis-room-readiness-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px}
+ .axis-room-readiness{min-width:0;border:1px solid var(--border);border-left:3px solid var(--warn);background:var(--surface);border-radius:9px;padding:12px;display:grid;gap:8px}
+ .axis-room-readiness[data-ready=yes]{border-left-color:var(--good)}
+ .axis-room-readiness>div{display:grid;gap:3px}.axis-room-readiness strong{font-size:17px}.axis-room-readiness small{font-size:11px;color:var(--text-muted)}
+ .axis-room-readiness p{margin:0;font-size:12px!important;overflow-wrap:anywhere}
+ .hs-kitchen-column,.hs-kot-card,.hs-pos-table,.hs-selling-menu-form{min-width:0;overflow-wrap:anywhere}
+ .hs-kitchen-columns{grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr))!important}
+}
+@media screen and (max-width:680px){
+ .axis-service-workspace .hs-panel-body{padding:11px}
+ .axis-room-readiness-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .axis-service-workspace .hs-panel-body form>.hs-button{justify-self:stretch;width:100%}
+}
+@media screen {
+ .hs-workspace>.axis-operational-header{margin-bottom:0!important}
+ .hs-selling-workspace>.axis-operational-header{padding-block:12px!important}
+ .hs-selling-workspace>.axis-operational-header h1{font-size:22px!important}
+ .hs-kitchen-workspace .hs-kitchen-column header{flex-wrap:wrap;gap:8px}
+ .hs-kitchen-workspace .hs-kot-card :is(button,.hs-button){min-height:44px;white-space:normal}
+}

@@ -1,3 +1,4 @@
+import { OperationalQueues } from '../components/OperationalWorkspace'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { validateCount } from '../features/shared/quantities'
@@ -249,10 +250,19 @@ export default function StoreInventory() {
     {!loading&&!registerReady&&<div role="status" className="store-inventory-error">The latest register is unavailable. Refresh to confirm server quantities before editing or posting.</div>}
     {!loading&&registerReady&&(!storeReady||!balanceReady)&&<div role="status" className="store-inventory-approval-note">{!storeReady?'Storage locations unavailable. ':''}{!balanceReady?'Live balance counts unavailable; no missing value is treated as zero.':''}</div>}
 
-    <nav className="store-inventory-tabs" aria-label="Manage Inventory">
-      {tabs.map(([key, icon, title]) => <button type="button" key={key} className={tab === key ? 'active' : ''} aria-pressed={tab===key} disabled={busy||loading} onClick={() => switchTab(key)}><Icon name={icon} size={16} />{title}</button>)}
-    </nav>
-
+    <OperationalQueues label="Manage Inventory" active={tab} loading={loading}
+      onSelect={key=>switchTab(key as InventoryTab)} options={tabs.map(([key,icon,label])=>({
+        key,icon,label,disabled:busy||loading,
+        description:({
+          overview:'Review dated inventory sessions and open an existing count.',
+          gather:'Record physical quantities without revealing expected balances; save before submission.',
+          groups:'Inspect the article hierarchy used during inventory and analysis.',
+          locations:'Review authorized storage locations and recorded balance coverage.',
+          history:'Review completed or submitted stock counts and variance status.',
+          lists:'Prepare printable blank counting lists for a selected store.',
+          receipts:'Review counted receipts and approved reconciliation evidence.',
+        } as Record<InventoryTab,string>)[key],
+      }))}/>
     {loading ? <Empty icon="progress_activity" title="Loading inventory sessions" text="Reading inventory sessions and counted receipts from Stores…" /> : <>
       {tab === 'overview' && <Overview counts={orderedCounts} stores={storeById} select={(count) => chooseCount(id(count.id),'gather')} />}
       {tab === 'gather' && <Gather
@@ -292,7 +302,7 @@ export default function StoreInventory() {
 }
 
 function Overview({ counts, stores, select }: { counts: Row[]; stores: Map<string, Row>; select: (count: Row) => void }) {
-  return <section className="store-inventory-card"><div className="store-inventory-section-head"><div><small>Inventory</small><h2>Inventory overview</h2><p>Every stock count is a dated, auditable session.</p></div><span>{counts.length} session{counts.length === 1 ? '' : 's'}</span></div><div className="store-inventory-table-wrap"><table className="store-inventory-table"><thead><tr><th>Inventory</th><th>Cost Center / Store</th><th>Date</th><th>Time</th><th>Info</th><th>Inventory Type</th><th>Status</th></tr></thead><tbody>{counts.map((count) => <tr key={id(count.id)} onClick={() => select(count)}><td><strong>{id(count.count_no)}</strong></td><td>{id(stores.get(id(count.store))?.name) || 'Assigned store'}</td><td>{date(count.count_date)}</td><td>{time(count.created_at)}</td><td>{id(count.note) || '—'}</td><td>Full stock take</td><td><Status value={count.status} /></td></tr>)}</tbody></table></div>{!counts.length && <Empty icon="inventory" title="No inventory session yet" text="Open a stock-taking session from Gather Inventory." />}</section>
+  return <section className="store-inventory-card"><div className="store-inventory-section-head"><div><small>Inventory</small><h2>Inventory overview</h2><p>Every stock count is a dated, auditable session.</p></div><span>{counts.length} session{counts.length === 1 ? '' : 's'}</span></div><div className="store-inventory-table-wrap"><table className="store-inventory-table"><thead><tr><th>Inventory</th><th>Cost Center / Store</th><th>Date</th><th>Time</th><th>Info</th><th>Inventory Type</th><th>Status</th></tr></thead><tbody>{counts.map((count) => <tr key={id(count.id)} onClick={() => select(count)}><td><button type="button" className="axis-inventory-reference" onClick={e=>{e.stopPropagation();select(count)}}>{id(count.count_no)}</button></td><td>{id(stores.get(id(count.store))?.name) || 'Assigned store'}</td><td>{date(count.count_date)}</td><td>{time(count.created_at)}</td><td>{id(count.note) || '—'}</td><td>Full stock take</td><td><Status value={count.status} /></td></tr>)}</tbody></table></div>{!counts.length && <Empty icon="inventory" title="No inventory session yet" text="Open a stock-taking session from Gather Inventory." />}</section>
 }
 
 function Gather({ counts, stores, selected, items, currentStore, countableBalanceTotal, physical, busy, storeReady, coverage, newStore, newNote, setNewStore, setNewNote, setSelectedId, setPhysical, createCount, savePhysical, action }: {

@@ -1,3 +1,4 @@
+import { OperationalHeader } from '../components/OperationalWorkspace'
 import {useProductBrand} from '../state/ProductBrandContext'
 import { useCallback, useEffect, useState } from 'react'
 import { readBackendPayload, captureSessionGuard } from '../lib/api'
@@ -44,7 +45,9 @@ export default function SecurityCentre(){
  const first=data?.session_distribution[0]
  const split=data?.sessions&&first?first.count/data.sessions*100:0
  return <section className="security-centre" aria-label={brand.name+' Security Centre'}>
-  <header className="security-hero"><span className="security-emblem"><Icon name="verified_user" size={32}/></span><div><h1>{brand.name} Security Centre</h1><p>Administrative security overview · Installation-wide</p></div><div className="security-refresh"><span>{data?'Updated '+format(data.as_of):'Live data pending'}</span><button type="button" onClick={()=>void refresh()} disabled={loading}>{loading?'Loading…':'Refresh'}</button></div></header>
+  <OperationalHeader area="Administration / Security" title={brand.name+' Security Centre'} icon="verified_user"
+    description="Administrative security overview · Installation-wide"
+    actions={<div className="security-refresh"><span>{data?'Updated '+format(data.as_of):'Live data pending'}</span><button type="button" onClick={()=>void refresh()} disabled={loading}>{loading?'Loading…':'Refresh'}</button></div>}/>
   {error&&<p role="alert" className="security-error">{error}</p>}
   <div className="security-kpis">{cards.map(([icon,title,value,detail,tone])=><article className="security-card" key={title}><header><span data-tone={tone}><Icon name={icon} size={20}/></span><h2>{title}</h2></header><strong>{typeof value==='number'?value.toLocaleString('en-UG'):value??'—'}</strong><small>{detail}</small></article>)}</div>
   <section className="security-panel" aria-label="System health and reliability">

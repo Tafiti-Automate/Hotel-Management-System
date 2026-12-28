@@ -1,3 +1,4 @@
+import { OperationalHeader, OperationalQueues } from '../components/OperationalWorkspace'
 import SearchableSelect from '../components/SearchableSelect'
 import RegisterPager from '../components/RegisterPager'
 import { registerPage, groupByReference, matchesRegister } from '../features/shared/transactionWorkspace'
@@ -576,32 +577,23 @@ export default function ProcurementWorkbench() {
 
   return (
     <div className="enterprise-workspace procurement-workbench" style={{ maxWidth: 1480, margin: '0 auto' }}>
-      <div className="procurement-hero-card" style={{ ...card, padding: 20, marginBottom: 16 }}>
-        <div className="workbench-hero" style={{ display: 'flex', alignItems: 'center', gap: 13 }}>
-          <span style={heroIcon}><Icon name="shopping_cart_checkout" size={24} color="#fff" /></span>
-          <div>
-            <div style={eyebrow}>{role === 'financial manager' ? 'Financial control' : role === 'general manager' ? 'Executive control' : role === 'receiving clerk' ? 'Goods receiving' : role === 'procurement manager' ? 'Purchasing control' : 'Procurement'}</div>
-            <h1 style={{ margin: '3px 0', fontSize: 23, color: 'var(--text)' }}>{role === 'financial manager' ? 'Level 2 · LPO Approval' : role === 'general manager' ? 'Level 3 · Final LPO Approval' : role === 'receiving clerk' ? 'Receiving & GRN' : role === 'procurement manager' ? 'Purchasing & LPO Control' : 'Procurement Queue'}</h1>
-            <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{role === 'financial manager' ? 'Review Level 1-approved LPO values and quantities.' : role === 'general manager' ? 'Review Level 2-approved LPOs for final authorization.' : role === 'receiving clerk' ? 'Receive deliveries, generate GRNs, then post them to inventory.' : role === 'procurement manager' ? 'Manage purchasing and complete Level 1 LPO approvals.' : 'Manage supplier allocation and LPO preparation.'}</div>
-          </div>
-          <button onClick={() => void load()} style={{ ...secondary, marginLeft: 'auto' }}><Icon name="refresh" size={17} />Refresh</button>
-        </div>
-      </div>
-      {isProcurementRole ? <div className="procurement-queue-tabs" role="group" aria-label="Procurement queues" style={{ ...card, padding: 8, marginBottom: 16, display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 6 }}>
-        {([
-          ['allocation', 'Review Purchase Requests', procurementQueues.allocation],
-          ['prepare', 'Prepare LPO', procurementQueues.prepare],
-          ...(role === 'procurement manager' ? [['purchasing', 'My Approvals', procurementQueues.purchasing] as ['allocation' | LpoQueue, string, number]] : []),
-          ['approved', 'Ready to Send', procurementQueues.approved],
-          ['history', 'Tracking & History', procurementQueues.history + procurementQueues.finance + procurementQueues.management + (role==='procurement officer'?procurementQueues.purchasing:0)],
-        ] as Array<['allocation' | LpoQueue, string, number]>).map(([key, label, count]) => {
-          const active = key === 'allocation' ? stage === 'quote' : stage === 'lpo' && lpoQueue === key
-          return <button key={key} type="button" className={`procurement-queue-tab${active ? ' is-active' : ''}`} aria-pressed={active} onClick={() => openProcurementQueue(key)} style={{ minWidth: 0, padding: '10px 9px', border: `1px solid ${active ? 'var(--accent)' : 'transparent'}`, borderRadius: 8, background: active ? 'var(--accent-soft)' : 'transparent', color: active ? 'var(--accent)' : 'var(--text-muted)', font: 'inherit', cursor: 'pointer', textAlign: 'left' }}>
-            <div style={{ fontSize: 10.5, fontWeight: 750, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</div>
-            <div style={{ marginTop: 3, fontSize: 17, fontWeight: 850, color: active ? 'var(--accent)' : 'var(--text)' }}>{count}</div>
-          </button>
-        })}
-      </div> : role === 'general manager' ? <div className="receiving-view-tabs" style={{ ...card, padding: 8, marginBottom: 16, display: 'grid', gridTemplateColumns: 'repeat(2,minmax(150px,220px))', gap: 7 }}>
+      <OperationalHeader
+        area={role==='financial manager'?'Financial control':role==='general manager'?'Executive control':role==='receiving clerk'?'Goods receiving':role==='procurement manager'?'Purchasing control':'Procurement'}
+        title={role==='financial manager'?'Level 2 · LPO Approval':role==='general manager'?'Level 3 · Final LPO Approval':role==='receiving clerk'?'Receiving & GRN':role==='procurement manager'?'Purchasing & LPO Control':'Procurement Queue'}
+        icon="shopping_cart_checkout"
+        description={role==='financial manager'?'Review Level 1-approved LPO values and quantities.':role==='general manager'?'Review Level 2-approved LPOs for final authorization.':role==='receiving clerk'?'Receive deliveries, generate GRNs, then post them to inventory.':role==='procurement manager'?'Manage purchasing and complete Level 1 LPO approvals.':'Manage supplier allocation and LPO preparation.'}
+        actions={<button type="button" onClick={()=>void load()} disabled={loading} style={secondary}><Icon name="refresh" size={17}/>{loading?'Refreshing…':'Refresh'}</button>}/>
+      {isProcurementRole ? <OperationalQueues label="Procurement queues"
+        active={stage === 'quote' ? 'allocation' : lpoQueue}
+        loading={loading}
+        onSelect={key => openProcurementQueue(key as 'allocation' | LpoQueue)}
+        options={[
+          {key:'allocation',label:'Review Purchase Requests',icon:'assignment',count:procurementQueues.allocation,description:'Review approved requirements and allocate an eligible supplier before preparing an LPO.'},
+          {key:'prepare',label:'Prepare LPO',icon:'shopping_cart_checkout',count:procurementQueues.prepare,description:'Prepare a purchase order from the selected supplier allocation. Orders still require the configured approvals.'},
+          ...(role === 'procurement manager' ? [{key:'purchasing',label:'My Approvals',icon:'approval',count:procurementQueues.purchasing,description:'Review Level 1 purchase orders awaiting your decision.'}] : []),
+          {key:'approved',label:'Ready to Send',icon:'outbox',count:procurementQueues.approved,description:'Release fully approved purchase orders to the supplier. Reviewing this queue never places an order automatically.'},
+          {key:'history',label:'Tracking & History',icon:'history',count:procurementQueues.history+procurementQueues.finance+procurementQueues.management+(role==='procurement officer'?procurementQueues.purchasing:0),description:'Inspect subsequent approval stages, delivery progress and historical purchase records.'},
+        ]}/> : role === 'general manager' ? <div className="receiving-view-tabs" style={{ ...card, padding: 8, marginBottom: 16, display: 'grid', gridTemplateColumns: 'repeat(2,minmax(150px,220px))', gap: 7 }}>
         <button type="button" onClick={() => { setLpoQueue('management'); setForm({}); setSelectedRecord(null) }} style={{ padding: '11px 13px', border: `1px solid ${lpoQueue === 'management' ? 'var(--accent)' : 'var(--border)'}`, borderRadius: 8, background: lpoQueue === 'management' ? 'var(--accent-soft)' : 'var(--surface)', color: lpoQueue === 'management' ? 'var(--accent)' : 'var(--text)', font: 'inherit', cursor: 'pointer', textAlign: 'left' }}>
           <strong style={{ display: 'block', fontSize: 11.5 }}>Pending</strong><span style={{ display: 'block', marginTop: 3, fontSize: 17, fontWeight: 850 }}>{roleApprovalQueueOrders.length}</span>
         </button>
@@ -1246,11 +1238,11 @@ function QuotePanel({ data, form, setForm, busy, run, names, suppliers, supplier
     })
   }
 
-  if (!selectedRequisition) return <Panel title="New Store Requisition" note="">
+  if (!selectedRequisition) return <Panel title="Supplier allocation" note="Select an approved request from the queue.">
     <div style={{ padding: '34px 18px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 12.5 }}>
       <Icon name="assignment" size={24} color="var(--text-faint)" />
-      <div style={{ marginTop: 9, fontWeight: 700, color: 'var(--text)' }}>Select a Store Requisition</div>
-      <div style={{ marginTop: 4 }}>Choose a requisition to assign suppliers.</div>
+      <div style={{ marginTop: 9, fontWeight: 700, color: 'var(--text)' }}>Select a purchase request</div>
+      <div style={{ marginTop: 4 }}>Choose an approved request to assign suppliers.</div>
     </div>
   </Panel>
 
@@ -2260,9 +2252,9 @@ function ReadOnlyStage() {
     <div style={{ padding: 12, borderRadius: 6, color: 'var(--text-muted)', background: 'var(--surface-2)', fontSize: 11.5 }}>Select a record on the left to inspect its controlled document and history.</div>
   </Panel>
 }
-function Field({ label, children }: { label: string; children: ReactNode }) { return <label style={{ display: 'block', marginBottom: 11 }}><HelpLabel label={label} style={labelStyle} />{children}</label> }
+function Field({ label, children }: { label: string; children: ReactNode }) { return <label className="axis-workbench-field" style={{ display: 'block', marginBottom: 11 }}><HelpLabel label={label} style={labelStyle} />{children}</label> }
 function SectionLabel({ children }: { children: ReactNode }) { return <div style={{ margin: '2px 0 10px', color: 'var(--text)', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.04em' }}>{children}</div> }
-function Two({ children }: { children: ReactNode }) { return <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 9 }}>{children}</div> }
+function Two({ children }: { children: ReactNode }) { return <div className="axis-workbench-pair">{children}</div> }
 function Input({ value, onChange, type = 'text', placeholder = '' }: { value: unknown; onChange: (value: string) => void; type?: string; placeholder?: string }) { return <input type={type} value={String(value ?? '')} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} style={control} /> }
 function Select({ value, onChange, rows, label = (row: Row) => id(row.name), optional = false }: { value: unknown; onChange: (value: string) => void; rows: Row[]; label?: (row: Row) => string; optional?: boolean }) {
   return <SearchableSelect value={String(value ?? '')} onChange={onChange} style={control} placeholder={optional ? 'None' : 'Select…'} options={rows.map(row=>({value:id(row.id),label:label(row)}))}/>
