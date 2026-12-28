@@ -29,9 +29,11 @@ async function session(role,permissions,viewport,run) {
   }, {user})
   const page = await ctx.newPage()
   const mutations=[]
+  const requested=[]
   await page.route('**/api/**',async route=>{
    const req=route.request(), path=new URL(req.url()).pathname.replace(/\/$/,'')
-   if(!['GET','HEAD','OPTIONS'].includes(req.method()))mutations.push(path)
+   requested.push(req.method()+' '+path)
+   if(!['GET','HEAD','OPTIONS'].includes(req.method()) && !path.endsWith('/api/session'))mutations.push(path)
    let payload=[]
    if(path.endsWith('/auth/me'))payload=user
    else if(path.endsWith('/api/session'))payload={authenticated:true}
@@ -45,8 +47,20 @@ async function session(role,permissions,viewport,run) {
    else if(path.endsWith('/hospitality-guests'))payload=[guest]
    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(payload)})
   })
-  await run(page,mutations)
+  try {await run(page,mutations)} catch(error){
+   console.error('Workspace layout failure',role,viewport.label,new URL(page.url()).pathname,JSON.stringify(requested), (await page.locator('body').innerText().catch(()=>'' )).slice(0,3500))
+   await page.screenshot({path:out+'/layout-failure-'+role.toLowerCase().replaceAll(' ','-')+'-'+viewport.label+'.png',fullPage:true}).catch(()=>{})
+   throw error
+  }
  } finally{await ctx.close()}
+}
+async function navigate(page,route){
+ await page.locator('.neo-workspace').waitFor()
+ if(await page.locator('.neo-workspace').getAttribute('data-route')===route)return
+ const menu=page.getByRole('button',{name:'Open navigation',exact:true})
+ if(await menu.isVisible())await menu.click()
+ await page.locator('.neo-sidebar .neo-nav-item[data-route="'+route+'"]').click()
+ await page.locator('.neo-workspace[data-route="'+route+'"]').waitFor()
 }
 async function fit(page,label) {
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+' must fit the viewport')
@@ -63,7 +77,8 @@ async function stacked(locator) {
 try {
  for(const viewport of widths){
   await session('Receiving Clerk',['procurement.view_purchaseorder','procurement.view_purchaseorderitem','procurement.view_purchaserequisition','procurement.view_goodsreceiptnote','procurement.add_goodsreceiptnote','inventory.view_item','vendors.view_supplier'],viewport,async(page,mutations)=>{
-   await page.goto('http://127.0.0.1:3000/purchasing')
+   await page.goto('http://127.0.0.1:3000/')
+   await navigate(page,'workflow-procure')
    await page.getByRole('button',{name:'Review & receive'}).click()
    const detail=page.locator('.ds-receiving-detail')
    await detail.waitFor()
@@ -89,7 +104,8 @@ try {
   })
   for(const role of ['Reservations Agent','Front Office Manager']){
    await session(role,['hospitality.view_reservation','hospitality.view_room','hospitality.view_roomtype','hospitality.view_customer','hospitality.view_propertyguest','hospitality.add_reservation','hospitality.change_reservation','hospitality.view_guestfolio'],viewport,async(page,mutations)=>{
-    await page.goto('http://127.0.0.1:3000/front-desk/reservations')
+    await page.goto('http://127.0.0.1:3000/')
+    await navigate(page,'front-desk-reservations')
     const register=page.locator('.axis-reservation-register')
     await register.getByText(reservation.reference,{exact:true}).waitFor()
     assert.equal(await page.locator('.axis-room-tile').count(),15)
