@@ -9,7 +9,7 @@ locks the physical count, inspects and automatically posts accepted stock.
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Q
 from rest_framework import serializers
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -18,11 +18,11 @@ from rest_framework.response import Response
 
 from apps.employees.models import Employee
 from apps.procurement.consolidation import consolidate_approved_requisitions
-from apps.procurement.models import GoodsReceiptNote, GoodsReceiptItem
+from apps.procurement.models import GoodsReceiptNote, GoodsReceiptItem, PurchaseOrderItem
 from apps.inventory.stores_fulfillment import post_grn_to_inventory
 from apps.inventory.models import StoreKeeperAssignment
 from apps.materials_control.models import FiscalPeriod
-from core.constants.choices import GoodsReceiptStatus
+from core.constants.choices import GoodsReceiptStatus, POStatus, PRStatus
 from apps.procurement.serializers import RequisitionItemSerializer as BaseRequisitionItemSerializer
 from apps.procurement.views import (
     GoodsReceiptItemViewSet as BaseGoodsReceiptItemViewSet,
@@ -63,6 +63,65 @@ class RequisitionItemSerializer(BaseRequisitionItemSerializer):
 
 class RequisitionItemViewSet(BaseRequisitionItemViewSet):
     serializer_class = RequisitionItemSerializer
+    
+    @action(detail=False, methods=["get"], url_path="order-proposals")
+    def order_proposals(self, request):
+        """Only outstanding PR lines from the buyer's assigned property, one bounded page."""
+        if (request.user.is_superuser or user_has_role(request.user, "System Administrator")
+                or not user_has_role(request.user, "Procurement Manager", "Procurement Officer")):
+            raise PermissionDenied("Only authorised Purchasing staff can view order proposals.")
+        buyer = getattr(request.user, "employee_profile", None)
+        if not buyer or not buyer.is_active or not buyer.branch_id or not request.user.is_active:
+            raise PermissionDenied("An active Purchasing employee assigned to a property is required.")
+        commitments = PurchaseOrderItem.objects.filter(
+            requisition_item_id=OuterRef("pk"),
+        ).exclude(purchase_order__status=POStatus.CANCELLED)
+        rows = self.get_queryset().filter(
+            requisition__branch_id=buyer.branch_id,
+            requisition__status__in=(PRStatus.APPROVED, PRStatus.PARTIALLY_ORDERED),
+        ).filter(
+            Q(approved_quantity__gt=0) | Q(approved_quantity__isnull=True, quantity__gt=0),
+        ).filter(~Exists(commitments)).select_related(
+            "requisition__department", "item", "procurement_supplier", "destination_store",
+        )
+        term = request.query_params.get("search", "").strip()
+        if len(term) > 120:
+            raise ValidationError({"search": "Enter no more than 120 characters."})
+        if term:
+            rows = rows.filter(
+                Q(requisition__requisition_number__icontains=term)
+                | Q(requisition__department__name__icontains=term)
+                | Q(item__name__icontains=term) | Q(item__sku__icontains=term)
+                | Q(procurement_supplier__name__icontains=term)
+                | Q(destination_store__name__icontains=term)
+            )
+        rows = rows.order_by("-requisition__created_at", "requisition_id", "pk")
+        # The standard pagination contract caps page size at 100. Never serialize
+        # the complete historical ledger or the associated quote/PO catalogues.
+        page = self.paginate_queryset(rows)
+        if page is None:
+            raise ValidationError("Order proposal pagination is unavailable.")
+        result = []
+        for line in page:
+            req = line.requisition
+            result.append({
+                "id": str(line.pk),
+                "requisition_number": req.requisition_number,
+                "department_name": req.department.name if req.department_id else "",
+                "currency": req.currency,
+                "item_name": line.item.name,
+                "approved_quantity": str(line.approved_quantity if line.approved_quantity is not None else line.quantity),
+                "procurement_supplier": str(line.procurement_supplier_id) if line.procurement_supplier_id else None,
+                "procurement_supplier_name": line.procurement_supplier.name if line.procurement_supplier_id else "",
+                "procurement_supplier_price": str(line.procurement_supplier_price_id) if line.procurement_supplier_price_id else None,
+                "procurement_unit": str(line.procurement_unit_id) if line.procurement_unit_id else None,
+                "procurement_quantity": str(line.procurement_quantity) if line.procurement_quantity is not None else None,
+                "procurement_unit_cost": str(line.procurement_unit_cost) if line.procurement_unit_cost is not None else None,
+                "destination_store": line.destination_store.name if line.destination_store_id else "",
+                "destination_type": line.destination_type,
+            })
+        return self.get_paginated_response(result)
+
 
 
 class PurchaseOrderViewSet(BasePurchaseOrderViewSet):
