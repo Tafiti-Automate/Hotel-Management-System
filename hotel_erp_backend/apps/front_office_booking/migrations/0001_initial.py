@@ -6,10 +6,9 @@ import django.db.models.deletion
 
 class Migration(migrations.Migration):
     initial = True
-    # The isolated app depends on the existing native room, reservation and
-    # accommodation-rate schema. Freeze this to the current hospitality leaf
-    # before introducing a reverse migration dependency.
-    dependencies = [("hospitality", "__latest__")]
+    # Keep this dependency at the hospitality leaf present when this migration
+    # was introduced. A moving leaf invalidates already-applied history.
+    dependencies = [("hospitality", "0037_propertyguest_nationality")]
     operations = [
         migrations.CreateModel(
             name="CorporateProfile",
