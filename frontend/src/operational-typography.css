@@ -422,12 +422,30 @@
 .application-root.screen-app .neo-workspace :is(.ds-request-row span,.ds-request-row small,.ds-status) {white-space:normal!important;overflow-wrap:anywhere;line-height:1.45!important}
 .application-root.screen-app .neo-workspace .ds-request-row small {max-width:160px;text-align:right}
 .application-root.screen-app .neo-workspace .ds-table :is(th,td) {padding:11px 13px!important}
-.application-root.screen-app .neo-workspace .ds-form-grid {gap:16px!important;padding:20px!important}
-.application-root.screen-app .neo-workspace .ds-read {min-height:68px!important;padding:12px!important}
+.application-root.screen-app .neo-workspace .ds-form-grid {
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px!important;padding:16px!important;min-width:0;align-items:start
+}
+.application-root.screen-app .neo-workspace .ds-form-grid > label {
+ display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:0;text-transform:none
+}
+.application-root.screen-app .neo-workspace .ds-form-grid > label :is(input,select,textarea) {
+ width:100%!important;min-width:0;max-width:100%;margin:0!important;min-height:42px!important;box-sizing:border-box
+}
+.application-root.screen-app .neo-workspace .ds-read {display:grid;align-content:start;gap:5px;min-width:0;min-height:0!important;padding:12px!important}
+.application-root.screen-app .neo-workspace .ds-read > span {display:block;margin:0;overflow-wrap:anywhere}
+.application-root.screen-app .neo-workspace .ds-read > strong {display:block;min-width:0;overflow-wrap:anywhere;color:var(--text)!important;text-transform:none}
+.application-root.screen-app .neo-workspace .ds-detail-head {display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;min-width:0}
+.application-root.screen-app .neo-workspace .ds-detail-head>div {min-width:0;overflow-wrap:anywhere}
+.application-root.screen-app .neo-workspace .ds-table td :is(strong,small) {display:block;overflow-wrap:anywhere}
+.application-root.screen-app .neo-workspace .ds-table td small {margin-top:3px;color:var(--text-muted)}
+
 .application-root.screen-app .neo-workspace .ds-detail-head {padding:20px!important}
 .application-root.screen-app .neo-workspace .ds-detail > .ds-btn {align-self:flex-start;margin:0 20px 12px!important}
 .application-root.screen-app .neo-workspace .ds-add-line {margin:14px 16px!important;padding:12px!important;gap:10px!important}
-.application-root.screen-app .neo-workspace .ds-sticky-action {padding:14px 16px!important;gap:12px!important;flex-wrap:wrap}
+.application-root.screen-app .neo-workspace .ds-sticky-action {display:flex;align-items:center;justify-content:space-between;padding:14px 16px!important;gap:12px!important;flex-wrap:wrap}
+.application-root.screen-app .neo-workspace .ds-sticky-action>span {flex:1 1 240px;min-width:0}
+.application-root.screen-app .neo-workspace .ds-sticky-action>button {flex:0 0 auto;max-width:100%;white-space:normal}
+
 .application-root.screen-app .neo-workspace .ds-master-detail {grid-template-columns:minmax(270px,.85fr) minmax(0,1.65fr)!important;align-items:start!important;min-width:0}
 .application-root.screen-app .neo-workspace .ds-master-detail > * {min-width:0}
 .application-root.screen-app .neo-workspace .ds-register {overflow-y:auto;min-width:0}
@@ -441,6 +459,8 @@
  .application-root.screen-app .neo-workspace .ds-register {max-height:420px}
 }
 @media(max-width:600px){
+ .application-root.screen-app .neo-workspace .ds-sticky-action>span {flex:0 1 auto}
+ .application-root.screen-app .neo-workspace .ds-sticky-action>button {width:100%}
  .application-root.screen-app .neo-workspace .ds-form-grid {grid-template-columns:1fr!important;padding:14px!important}
  .application-root.screen-app .neo-workspace .ds-add-line {grid-template-columns:1fr!important;margin:12px!important}
  .application-root.screen-app .neo-workspace :is(.ds-form-grid textarea,.ds-form-grid select,.ds-add-line input,.ds-add-line select,.ds-table input) {font-size:16px!important}

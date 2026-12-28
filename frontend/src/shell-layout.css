@@ -1,5 +1,20 @@
-/* Keep the fixed navigation rail and workspace offset synchronized.
-   This final screen-only rule intentionally wins over older shell themes. */
+/* Shared application-shell geometry; document scrolling owns the page.
+   Keep individual register tables as local horizontal scroll regions. */
+@media screen {
+ .application-root.screen-app .neo-app-shell {overflow:visible;min-width:0}
+ .application-root.screen-app .neo-app-shell > .neo-app-main {
+  display:flex;flex-direction:column;min-height:100dvh;min-width:0;overflow:visible;
+ }
+ .application-root.screen-app .neo-app-main > .neo-header {
+  position:sticky!important;top:0!important;flex:none;min-width:0;
+ }
+ .application-root.screen-app .neo-app-main > .neo-workspace {
+  flex:1 0 auto;min-width:0;min-height:0!important;overflow-x:clip;overflow-y:visible;
+ }
+ .application-root.screen-app .neo-app-main > .hotel-system-footer {flex:none}
+ .application-root.screen-app .neo-workspace > .mc-document-hotspots {min-width:0;max-width:100%}
+ html:has(.application-root.screen-app) {scroll-padding-top:90px}
+}
 @media screen and (min-width:1041px){
  .application-root.screen-app .neo-app-shell{--axis-collapsed-rail:76px}
  .application-root.screen-app .neo-app-shell > .neo-sidebar.is-collapsed{width:var(--axis-collapsed-rail)!important}
