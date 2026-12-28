@@ -18,6 +18,7 @@ from apps.audit_logs.services import record_audit
 from core.constants.choices import CashFlowType
 from .models import RetailCashSale,RetailCashReturn,RetailTill
 from .retail_checkout import cashier,pilot,checked,money,validate_post as validate_original,ZERO,QTY
+from .retail_till_control import require_trading, trading_state
 
 
 def enabled():
@@ -82,7 +83,7 @@ def row_data(r):
     inspection=getattr(r,'inspection',None)
     return dict(inspection=inspection_data(inspection) if inspection else None,id=str(r.pk),receipt=r.sale.receipt_number,sale=str(r.sale_id),name=line['name'],quantity=str(r.quantity),gross=str(r.gross),
         tax=str(r.tax),net=str(r.gross-r.tax),status=r.status,disposition=r.disposition,reason=r.reason,review_note=r.review_note,
-        payout_note=r.payout_note,journal_status=r.journal.status if r.journal_id else '',stock_restored=bool(inspection and inspection.status=='restored'))
+        payout_note=r.payout_note,till_overdue=trading_state(r.sale.till)=='awaiting_reconciliation',journal_status=r.journal.status if r.journal_id else '',stock_restored=bool(inspection and inspection.status=='restored'))
 
 
 class RetailReturns(APIView):
@@ -118,7 +119,7 @@ class RetailReturns(APIView):
             if prior.offer_id==v['offer'] and prior.quantity==v['quantity'] and prior.disposition==v['disposition'] and prior.reason==v['reason'] and prior.requested_by_id==request.user.pk:return output(row_data(prior))
             raise ValidationError('Return request key conflicts with original request.')
         if v['disposition']=='received' and not getattr(settings,'AXIS_RETAIL_STOCK_RECOVERY',False):raise ValidationError('Goods-received inspection pilot disabled.')
-        current_till(sale)
+        require_trading(current_till(sale))
         if sale.returns.filter(offer_id=v['offer'],status__in=('pending','approved')).exists():
             raise ValidationError('Resolve the existing return for this line first.')
         gross,tax=amount_for(sale,v['offer'],v['quantity'])
@@ -135,19 +136,26 @@ class RetailReturnDecision(APIView):
         class Input(serializers.Serializer):
             decision=serializers.ChoiceField(choices=('approved','rejected'))
             note=serializers.CharField(min_length=12,max_length=500)
+            no_cash_paid=serializers.BooleanField(required=False,default=False)
         s=Input(data=request.data);s.is_valid(raise_exception=True);v=s.validated_data
         Branch.objects.select_for_update().get(pk=emp.branch_id)
         r=RetailCashReturn.objects.select_for_update().filter(pk=return_id,sale__in=sales).first()
         if not r:raise NotFound('Return not found.')
         if r.requested_by_id==request.user.pk:raise PermissionDenied('Independent approval required.')
         if r.status==v['decision'] and r.reviewed_by_id==request.user.pk and r.review_note==v['note']:return output(row_data(r))
-        if r.status!='pending':raise ValidationError('Only pending returns can be reviewed.')
+        prior_review = None
+        if r.status=='approved' and v['decision']=='rejected':
+            till=RetailTill.objects.select_for_update().get(pk=r.sale.till_id)
+            if trading_state(till)!='awaiting_reconciliation' or not v['no_cash_paid']:
+                raise ValidationError('Only overdue approved returns confirmed physically unpaid can be cancelled.')
+            prior_review = {'actor':str(r.reviewed_by_id),'at':r.reviewed_at.isoformat() if r.reviewed_at else None,'note':r.review_note}
+        elif r.status!='pending':raise ValidationError('Only pending returns can be reviewed.')
         if v['decision']=='approved':
-            gate();current_till(r.sale)
+            gate();require_trading(current_till(r.sale))
             if amount_for(r.sale,r.offer_id,r.quantity)!=(r.gross,r.tax):raise ValidationError('Return amount changed.')
         r.status=v['decision'];r.reviewed_by=request.user;r.review_note=v['note'];r.reviewed_at=timezone.now()
         r.save(update_fields=['status','reviewed_by','review_note','reviewed_at'])
-        record_audit(action='retail_return_'+r.status,entity_type='sales.RetailCashReturn',entity_id=str(r.pk),actor=request.user)
+        record_audit(action='retail_return_'+r.status,entity_type='sales.RetailCashReturn',entity_id=str(r.pk),actor=request.user,metadata={'note':v['note'],**({'previous_approval':prior_review,'confirmed_no_cash_paid':True} if prior_review else {})})
         return output(row_data(r))
 
 

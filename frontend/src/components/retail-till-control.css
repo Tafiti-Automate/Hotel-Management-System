@@ -1,0 +1,18 @@
+.rtc{display:grid;gap:16px}
+.rtc .rp-heading{align-items:flex-start;flex-wrap:wrap}
+.rtc h2,.rtc h3{display:flex;align-items:center;gap:8px;margin:0}
+.rtc p{margin:5px 0;line-height:1.5}
+.rtc-hours{padding:16px;border:1px solid var(--rp-line,#d4ded8);border-radius:10px}
+.rtc-config{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin-top:12px}
+.rtc-config label,.rtc-till-action label{display:grid;gap:6px;font-size:.85rem;font-weight:600}
+.rtc-config label.rtc-check{display:flex;align-items:center;min-height:42px}
+.rtc-config .rtc-check input{width:auto;min-height:auto}
+.rtc-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:12px}
+.rtc-card{padding:16px;border:1px solid var(--rp-line,#d4ded8);border-radius:10px;min-width:0}
+.rtc-title{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap}
+.rtc-title small,.rtc-numbers small{display:block;margin-top:4px}
+.rtc-numbers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
+.rtc-numbers strong{display:block;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.rtc-till-action{display:flex;flex-wrap:wrap;align-items:end;gap:8px}
+.rtc-till-action label{flex:1;min-width:130px}
+.rtc details summary{cursor:pointer;font-weight:700}

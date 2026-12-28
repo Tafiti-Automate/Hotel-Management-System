@@ -83,6 +83,7 @@ jobs:
           python -m pytest -q -rs
           hotel_erp_backend/tests/test_transaction_concurrency.py
           hotel_erp_backend/tests/test_financial_transaction_integrity.py
+          hotel_erp_backend/tests/test_retail_till_control.py
           hotel_erp_backend/tests/test_payment_recovery.py
           hotel_erp_backend/tests/test_retail_catalogue.py
           hotel_erp_backend/tests/test_retail_checkout.py

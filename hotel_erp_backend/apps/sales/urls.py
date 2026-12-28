@@ -5,6 +5,7 @@ from .retail_checkout import RetailBasketQuote,RetailTills,RetailTillClose,Retai
 from .retail_returns import RetailReturns,RetailReturnDecision,RetailReturnPayout
 from .retail_stock_recovery import Inspection,InspectionDecision,Restore
 from .retail_performance import RetailPerformance
+from .retail_till_control import RetailTillControl,RetailTillSupervisorClose,RetailTillVarianceReview
 from apps.sales.views import SaleItemViewSet, SaleViewSet
 
 
@@ -14,6 +15,9 @@ router.register("sale-items", SaleItemViewSet, basename="sale-item")
 
 urlpatterns = [
     path('retail-performance/',RetailPerformance.as_view()),
+    path('retail-till-control/',RetailTillControl.as_view()),
+    path('retail-till-control/<uuid:till_id>/supervisor-close/',RetailTillSupervisorClose.as_view()),
+    path('retail-till-control/<uuid:till_id>/variance-review/',RetailTillVarianceReview.as_view()),
     path('retail-returns/<uuid:return_id>/inspection/',Inspection.as_view()),
     path('retail-returns/<uuid:return_id>/inspection-decision/',InspectionDecision.as_view()),
     path('retail-returns/<uuid:return_id>/restore/',Restore.as_view()),

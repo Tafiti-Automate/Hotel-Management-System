@@ -52,6 +52,7 @@ try {
       payload={lines,lots,gross,net:gross,tax:'0',fingerprint:'qa-fingerprint-'+JSON.stringify(body.lines)}
      }else if(path.endsWith('/retail-checkout/cash')){cashWrites++;await route.fulfill({status:500,body:'Unexpected test cash write'});return}
      else if(path.endsWith('/retail-performance'))payload=report
+     else if(path.endsWith('/retail-till-control'))payload={outlets:[],tills:[],recent_closed:[],can_configure:role==='General Manager',can_review:role==='General Manager'||role==='Financial Manager'}
      else if(path.endsWith('/retail-returns'))payload={enabled:false,inspection_enabled:false,sale:null,lines:[],results:[],truncated:false}
      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(payload)})
     })
@@ -259,6 +260,7 @@ try {
      ]}
     }else if(path.endsWith('/branches'))result=[{id:identity.branch_id,name:identity.branch_name}]
     else if(path.endsWith('/retail-performance'))result=report
+    else if(path.endsWith('/retail-till-control'))result={outlets:[],tills:[],recent_closed:[],can_configure:false,can_review:false}
     assert.ok(!path.endsWith('/retail-checkout/cash'),'No cash write during switch')
     await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(result)})
    })

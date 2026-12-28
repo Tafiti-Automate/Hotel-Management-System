@@ -167,3 +167,18 @@ photo_recipe=Recipe.objects.create(name="QA catalogue grilled chicken",outlet=re
                                   target_food_cost_percent=30,selling_price=12500,status=Recipe.STATUS_PUBLISHED)
 POSMenuProfile.objects.create(recipe=photo_recipe,category="Mains")
 POSTable.objects.create(branch=buyer.branch,outlet=restaurant,code="QA-AVAILABLE",name="Available test table",seats=2)
+
+# Retail till closing and manager review: a five-day-old open synthetic till.
+# The cash pilot stays disabled for this browser fixture, so no real checkout
+# or stock/accounting transaction can occur.
+from apps.sales.models import RetailTill
+market = StoreLocation.objects.create(branch=branch_by_sector["retail"],name="Synthetic till sales floor",is_active=True)
+def retail_till_person(role, username, code):
+    user=get_user_model().objects.create_user(username=username,employee_code=code,password=password,
+        first_name="Synthetic",last_name=role)
+    user.groups.add(Group.objects.get(name=role))
+    return Employee.objects.create(user=user,branch=branch_by_sector["retail"],department=department,designation=role,is_active=True)
+till_cashier=retail_till_person("Cashier","qa-retail-till-cashier","QA-TILL-CASHIER")
+till_manager=retail_till_person("General Manager","qa-retail-till-manager","QA-TILL-MANAGER")
+OutletAssignment.objects.create(employee=till_cashier,outlet=market,is_active=True)
+RetailTill.objects.create(store=market,cashier=till_cashier,business_date=timezone.localdate()-timedelta(days=5),opening_float=Decimal("2000000"))

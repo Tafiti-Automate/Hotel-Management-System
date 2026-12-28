@@ -332,6 +332,21 @@ class SaleItem(BaseModel):
         return f"{self.sale} - {self.item} x {self.quantity}"
 
 
+class RetailTradingHours(models.Model):
+    """Optional daily trading window; existing tills retain their original cutoff."""
+    store = models.OneToOneField('inventory.StoreLocation', on_delete=models.PROTECT, related_name='retail_trading_hours')
+    enabled = models.BooleanField(default=False)
+    opens_at = models.TimeField()
+    closes_at = models.TimeField()
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(opens_at__lt=models.F('closes_at')), name='retail_hours_same_day'),
+        ]
+
+
 class RetailTill(models.Model):
     """Retail cash custody, independent of hospitality tills."""
     id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
@@ -343,6 +358,13 @@ class RetailTill(models.Model):
     status = models.CharField(max_length=10,default='open',choices=[('open','Open'),('closed','Closed')])
     closing_count = models.DecimalField(max_digits=15,decimal_places=2,null=True,blank=True)
     closed_at = models.DateTimeField(null=True,blank=True)
+    cutoff_at = models.DateTimeField(null=True, blank=True)
+    closed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    close_note = models.CharField(max_length=500, blank=True)
+    closing_variance = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True)
+    variance_reviewed_at = models.DateTimeField(null=True, blank=True)
+    variance_reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    variance_review_note = models.CharField(max_length=500, blank=True)
 
     class Meta:
         constraints=[models.UniqueConstraint(fields=('cashier',),condition=models.Q(status='open'),name='retail_one_open_till'),

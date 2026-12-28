@@ -1,6 +1,7 @@
 from decimal import Decimal as D
 from datetime import timedelta
 import uuid
+from unittest.mock import patch
 import pytest
 from django.test import override_settings
 from django.utils import timezone
@@ -53,6 +54,15 @@ def test_retail_cash_pilot_price_stock_idempotency_and_posting(operational_conte
         assert cashier.post(root+'cash/',sale,format='json').status_code==200
         assert cashier.post(root+'cash/',dict(sale,tendered='400'),format='json').status_code==400
         r=RetailCashSale.objects.get()
+        # The immutable receipt remains recoverable after cutoff; a new
+        # request may never create another sale on the same till.
+        from apps.sales.retail_till_control import deadline
+        with patch('django.utils.timezone.now',return_value=deadline(r.till)):
+            replay=cashier.post(root+'cash/',sale,format='json')
+            assert replay.status_code==200 and replay.data['receipt_number']==first.data['receipt_number']
+            denied=cashier.post(root+'cash/',dict(sale,request_key=str(uuid.uuid4())),format='json')
+            assert denied.status_code==400
+            assert RetailCashSale.objects.count()==1
         assert first.data['recorded_at']==timezone.localtime(r.created_at).isoformat()
         assert first.data['receipt_context']['outlet_name']==c['outlet_a'].name
         assert first.data['receipt_context']['cashier_name']
@@ -105,6 +115,20 @@ def test_retail_cash_pilot_price_stock_idempotency_and_posting(operational_conte
             assert b.quantity_in_stock==2 and b.quantity_reserved==1
             assert StockLedger.objects.filter(reference_id=r.pk).count()==1
             with override_settings(AXIS_RETAIL_STOCK_RECOVERY=True):
+                # An overdue approved but physically unpaid refund cannot
+                # block till custody forever; explicit independent cancellation
+                # records the original approval and does not move stock or cash.
+                unpaid=cashier.post(returns,dict(payload,request_key=str(uuid.uuid4()),disposition='received'),format='json')
+                assert unpaid.status_code==201
+                unpaid_target=returns+unpaid.data['id']+'/'
+                assert gm.post(unpaid_target+'decision/',approval,format='json').status_code==200
+                cancel={'decision':'rejected','note':'Verified no physical cash was paid','no_cash_paid':True}
+                assert gm.post(unpaid_target+'decision/',cancel,format='json').status_code==400
+                with patch('django.utils.timezone.now',return_value=deadline(r.till)):
+                    assert gm.post(unpaid_target+'decision/',{'decision':'rejected','note':'No cash evidence supplied'},format='json').status_code==400
+                    assert gm.post(unpaid_target+'decision/',cancel,format='json').status_code==200
+                cancelled=RetailCashReturn.objects.get(pk=unpaid.data['id'])
+                assert cancelled.status=='rejected' and cancelled.journal_id is None and cancelled.cashflow_id is None
                 second=cashier.post(returns,dict(payload,request_key=str(uuid.uuid4()),disposition='received'),format='json')
                 assert second.status_code==201,second.data
                 target=returns+second.data['id']+'/'
