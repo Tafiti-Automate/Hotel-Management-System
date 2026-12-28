@@ -150,3 +150,49 @@ def test_full_accommodation_lifecycle(target, monkeypatch):
     assert not LedgerJournal.objects.filter(branch=retail).exists()
     assert 'already exists' in populate('--apply', *flags)
     assert Reservation.objects.filter(branch=hotel).count() == count
+
+
+def test_current_work_queues_preserve_history_and_scope(target, monkeypatch):
+    from apps.organization.management.commands import seed_hotel_work_queues as queues
+    from apps.procurement.models import PurchaseOrder
+    from apps.inventory.models import StoreRequisition
+    from apps.finance.models import SupplierInvoice
+    from core.constants.choices import POStatus
+    from rest_framework.test import APIClient
+
+    hotel, retail, tenant, balance = target
+    call_command("setup_hotel_roles", verbosity=0)
+    marker = SimpleNamespace(tenant_id=tenant, initial_company_id=hotel.hotel_id)
+    for command in (staff, queues):
+        monkeypatch.setattr(command, "verified", lambda: marker)
+        monkeypatch.setattr(command, "lock_database", lambda: None)
+    run(target, "--apply", "--confirm-isolated", "--confirm-synthetic")
+    args = ("--tenant-id", str(tenant), "--branch-id", str(hotel.pk))
+    flags = ("--confirm-isolated", "--confirm-synthetic")
+    call_command("provision_hotel_staff", *args, "--apply", "--confirm-isolated",
+        *[v for role in queues.REQUIRED for v in ("--role", role)], stdout=StringIO())
+    histories = dict(GoodsReceiptNote.objects.filter(purchase_order__requisition__branch=hotel).values_list("pk", "received_by_id"))
+    assert len(histories) == 4
+    def populate(*opts):
+        output = StringIO()
+        call_command("seed_hotel_work_queues", *args, *opts, stdout=output)
+        return output.getvalue()
+    assert "preview_only" in populate()
+    assert "ROLLED BACK" in populate("--rehearse", *flags)
+    assert GoodsReceiptNote.objects.filter(purchase_order__requisition__branch=hotel).count() == 4
+    assert "CREATED AND RECONCILED" in populate("--apply", *flags)
+    assert dict(GoodsReceiptNote.objects.filter(pk__in=histories).values_list("pk","received_by_id")) == histories
+    receiver = get_user_model().objects.get(username=staff.PREFIX+"receiving")
+    assert GoodsReceiptNote.objects.filter(received_by=receiver.employee_profile, status="posted").count() == 2
+    assert PurchaseOrder.objects.filter(requisition__branch=hotel, status=POStatus.ISSUED).count() == 2
+    api = APIClient()
+    api.force_authenticate(receiver)
+    response = api.get("/api/v1/requisitions/workspace/?stage=receipt")
+    assert response.status_code == 200, response.data
+    assert len(response.data["orders"]) == 2
+    assert len(response.data["receipts"]) == 2
+    assert StoreRequisition.objects.filter(requested_by__user__username=staff.PREFIX+"supervisor").count()==6
+    assert SupplierInvoice.objects.filter(created_by__username=staff.PREFIX+"payables").count()==2
+    assert not PurchaseOrder.objects.filter(requisition__branch=retail).exists()
+    assert "already exist" in populate("--apply", *flags)
+    assert GoodsReceiptNote.objects.filter(received_by=receiver.employee_profile).count() == 2

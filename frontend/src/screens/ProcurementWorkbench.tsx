@@ -566,6 +566,8 @@ export default function ProcurementWorkbench() {
       data={scopedData}
       names={names}
       busy={busy}
+      loading={loading}
+      message={message}
       run={run}
       onRefresh={load}
     />
@@ -660,10 +662,12 @@ function Metric({ label, value, icon, tone = 'accent' }: { label: string; value:
   </div>
 }
 
-function ReceivingClerkWorkspace({ data, names, busy, run, onRefresh }: {
+function ReceivingClerkWorkspace({ data, names, busy, loading, message, run, onRefresh }: {
   data: Datasets
   names: Record<string, Map<string, string>>
   busy: boolean
+  loading: boolean
+  message: string
   run: (operation: () => Promise<unknown>, success: string, nextForm?: Row | ((result: unknown) => Row)) => Promise<boolean>
   onRefresh: () => Promise<void>
 }) {
@@ -775,6 +779,11 @@ function ReceivingClerkWorkspace({ data, names, busy, run, onRefresh }: {
     setShortDeliveryOpen(false)
     setShortDeliveryReason('')
   }
+
+  if (loading) return <section style={{...card,padding:20}} role="status">Loading receiving and GRN records…</section>
+  if (message && !readyOrders.length && !data.receipts.length) return <section style={{...card,padding:20}} role="alert">
+    <div>{message}</div><button type="button" style={{...secondary,marginTop:12}} onClick={()=>void onRefresh()}>Refresh</button>
+  </section>
 
   if (selectedOrder) {
     const supplier = names.suppliers.get(id(selectedOrder.supplier)) || 'Supplier'
