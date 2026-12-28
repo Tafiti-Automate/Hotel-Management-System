@@ -1,5 +1,21 @@
-/* Keep the fixed navigation rail and workspace offset synchronized.
-   This final screen-only rule intentionally wins over older shell themes. */
+/* Shared application-shell geometry. Keep the header and footer outside the
+   workspace scrollport; wide tables keep their own horizontal scroll regions. */
+@media screen {
+ .application-root.screen-app {min-height:100dvh!important}
+ .application-root.screen-app .neo-app-shell {height:100dvh;min-height:100dvh!important;overflow:visible;min-width:0}
+ .application-root.screen-app .neo-app-shell > .neo-app-main {
+  display:flex;flex-direction:column;height:100dvh;min-height:0!important;min-width:0;overflow:hidden;
+ }
+ .application-root.screen-app .neo-app-main > .neo-header {
+  position:sticky!important;top:0!important;flex:none;min-width:0;
+ }
+ .application-root.screen-app .neo-app-main > .neo-workspace {
+  flex:1 1 0;min-width:0;min-height:0!important;overflow:auto!important;overscroll-behavior:contain;scroll-padding-block:12px;
+ }
+ .application-root.screen-app .neo-app-main > .hotel-system-footer {flex:none}
+ .application-root.screen-app .neo-workspace > .mc-document-hotspots {min-width:0;max-width:100%}
+ html:has(.application-root.screen-app),body:has(.application-root.screen-app) {overflow:hidden;height:100%}
+}
 @media screen and (min-width:1041px){
  .application-root.screen-app .neo-app-shell{--axis-collapsed-rail:76px}
  .application-root.screen-app .neo-app-shell > .neo-sidebar.is-collapsed{width:var(--axis-collapsed-rail)!important}

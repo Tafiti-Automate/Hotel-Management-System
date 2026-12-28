@@ -10,6 +10,8 @@ import '@fontsource/jetbrains-mono/600.css'
 import '../src/tailwind.css'
 import '../src/index.css'
 import '../src/enterprise.css'
+/* Shared ds-* base controls must load before themed overrides, for every role. */
+import '../src/department-supply.css'
 import '../src/hotel-ui-v2.css'
 import '../src/workspace-v2.css'
 import '../src/quotation-option-one.css'

@@ -7,7 +7,6 @@ import { escapeHtml } from '../features/shared/html'
 import { createBackendRecord, errorMessage, readBackendPayload, runBackendAction, updateBackendRecord } from '../lib/api'
 import type { Row } from '../lib/data'
 import { useApp } from '../state/AppContext'
-import '../department-supply.css'
 
 type Payload={requests:Row[];lines:Row[];stores:Row[];balances:Row[];items:Row[];units:Row[];issues:Row[];issueItems:Row[];grns:Row[];grnItems:Row[]}
 const blank:Payload={requests:[],lines:[],stores:[],balances:[],items:[],units:[],issues:[],issueItems:[],grns:[],grnItems:[]}

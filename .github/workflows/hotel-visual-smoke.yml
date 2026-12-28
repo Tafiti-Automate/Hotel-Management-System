@@ -47,6 +47,7 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:3000/ >/dev/null || { cat /tmp/hotel-next.log; exit 1; }
+          node scripts/authenticated-workspace-layout-smoke.mjs
           node scripts/visual-smoke.mjs
           node scripts/front-office-extension-smoke.mjs
           node scripts/public-retail-demo-smoke.mjs
