@@ -6,7 +6,8 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     initial = True
-    dependencies = [("hospitality", "__latest__")]
+    # Pin the original hospitality schema; future leaves must not change history.
+    dependencies = [("hospitality", "0037_propertyguest_nationality")]
 
     operations = [
         migrations.CreateModel(
