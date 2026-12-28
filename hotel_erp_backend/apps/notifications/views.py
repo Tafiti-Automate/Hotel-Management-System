@@ -11,6 +11,7 @@ from apps.materials_control.cost_loss_notifications import sync_cost_loss_notifi
 from apps.notifications.models import Notification
 from apps.notifications.serializers import NotificationSerializer
 from apps.notifications.services import sync_expiry_notifications_for_employee
+from apps.sales.retail_till_control import notify_for_employee
 
 
 class NotificationViewSet(ReadOnlyModelViewSet):
@@ -33,6 +34,10 @@ class NotificationViewSet(ReadOnlyModelViewSet):
             employee = getattr(self.request.user, "employee_profile", None)
             if employee and cache.add(f"cost-loss-inbox:{employee.pk}", True, timeout=60):
                 sync_cost_loss_notifications(employee)
+        if self.action == "list":
+            employee = getattr(self.request.user, "employee_profile", None)
+            if employee and cache.add(f"retail-till-inbox:{employee.pk}", True, timeout=60):
+                notify_for_employee(employee)
         return super().get_queryset().filter(employee__user=self.request.user)
 
     @action(detail=True, methods=("post",), url_path="mark-read")

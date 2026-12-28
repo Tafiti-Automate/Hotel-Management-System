@@ -2,6 +2,7 @@
 import hashlib
 import json
 import uuid
+from datetime import datetime
 from collections import defaultdict
 from decimal import Decimal,ROUND_HALF_UP
 from django.conf import settings
@@ -24,6 +25,7 @@ from apps.finance.models import CashFlow,PaymentMethod
 from apps.audit_logs.services import record_audit
 from core.constants.choices import CashFlowType,LedgerReferenceType
 from .models import RetailTill,RetailCashSale
+from .retail_till_control import window, deadline, trading_state, require_trading, close_till, unresolved_for_cashier
 from .retail_receipt import snapshot_receipt_context, receipt_tax_breakdown
 
 ZERO=Decimal('0.00')
@@ -112,7 +114,8 @@ def till_payload(t):
     expected=t.opening_float+total-refunds
     return dict(id=str(t.pk),store=str(t.store_id),business_date=t.business_date,status=t.status,opening_float=str(t.opening_float),
         registered_cash_sales=str(total),registered_cash_refunds=str(refunds),expected_cash=str(expected),closing_count=str(t.closing_count) if t.closing_count is not None else None,
-        variance=str(t.closing_count-expected) if t.closing_count is not None else None)
+        variance=str(t.closing_count-expected) if t.closing_count is not None else None,
+        trading_state=trading_state(t), cutoff_at=timezone.localtime(deadline(t)).isoformat(), variance_review_pending=(t.status=='closed' and t.closing_variance not in (None,ZERO) and not t.variance_reviewed_at))
 def receipt(r):
     # Do not backfill immutable old receipts with invented historical identity.
     identity = r.receipt_context or snapshot_receipt_context(r.till.store, r.till.cashier)
@@ -137,7 +140,7 @@ class RetailTills(APIView):
     def get(self,request):
         emp,stores=cashier(request)
         rows=RetailTill.objects.filter(cashier=emp,store__in=stores).order_by('-opened_at')[:20]
-        return output({'pilot_enabled':bool(getattr(settings,'AXIS_RETAIL_CASH_PILOT',False)),'fictional_demo':bool(getattr(settings,'AXIS_RETAIL_FICTIONAL_DEMO',False)),'tills':[till_payload(t) for t in rows]})
+        return output({'pilot_enabled':bool(getattr(settings,'AXIS_RETAIL_CASH_PILOT',False)),'fictional_demo':bool(getattr(settings,'AXIS_RETAIL_FICTIONAL_DEMO',False)),'tills':[till_payload(t) for t in rows], 'outlet_hours':[window(store) for store in stores.order_by('name')], 'variance_review_pending':unresolved_for_cashier(emp)})
     @transaction.atomic
     def post(self,request):
         emp,stores=cashier(request);pilot()
@@ -151,7 +154,10 @@ class RetailTills(APIView):
         if existing:
             if existing.store_id==store.pk and existing.opening_float==v['opening_float'] and existing.business_date==timezone.localdate():return output(till_payload(existing))
             raise ValidationError('Close the existing retail till first.')
-        t=RetailTill.objects.create(cashier=emp,store=store,business_date=timezone.localdate(),opening_float=v['opening_float'])
+        if unresolved_for_cashier(emp):raise ValidationError('The previous till cash variance requires independent manager review before opening another till.')
+        hours=window(store)
+        if not hours['can_open']:raise ValidationError('This outlet is outside its configured trading hours.')
+        t=RetailTill.objects.create(cashier=emp,store=store,business_date=timezone.localdate(),opening_float=v['opening_float'],cutoff_at=datetime.fromisoformat(hours['cutoff_at']))
         record_audit(action='retail_till_opened',entity_type='sales.RetailTill',entity_id=str(t.pk),actor=request.user)
         return output(till_payload(t),201)
 
@@ -167,15 +173,7 @@ class RetailTillClose(APIView):
         t=RetailTill.objects.select_for_update().filter(pk=till_id,cashier=emp,store__in=stores).first()
         if not t:raise NotFound('Retail till not found.')
         count=s.validated_data['closing_count']
-        if t.status=='closed':
-            if t.closing_count==count:return output(till_payload(t))
-            raise ValidationError('Closed count is immutable.')
-        from .models import RetailCashReturn
-        if RetailCashReturn.objects.filter(sale__till=t,status__in=('pending','approved')).exists():raise ValidationError('Resolve pending or approved returns before closing this till.')
-        t.closing_count=count;t.closed_at=timezone.now();t.status='closed'
-        t.save(update_fields=['closing_count','closed_at','status'])
-        record_audit(action='retail_till_closed',entity_type='sales.RetailTill',entity_id=str(t.pk),actor=request.user)
-        return output(till_payload(t))
+        return output(close_till(t,count,request.user))
 
 def rows_for(codes,gross,net,tax,cogs):
     return [(codes['cash'],gross,ZERO),(codes['revenue'],ZERO,net),(codes['tax'],ZERO,tax),
@@ -202,6 +200,7 @@ class RetailCashCheckout(APIView):
         pilot()
         day=timezone.localdate()
         if till.status!='open' or till.business_date!=day:raise ValidationError('Open a current business-date retail till.')
+        require_trading(till)
         period=checked(_period,emp.branch_id,day)
         if not LedgerJournal.objects.filter(branch_id=emp.branch_id,status='posted',is_opening=True,business_date__lt=day).exists():
             raise ValidationError('Verified opening ledger required.')

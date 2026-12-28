@@ -12,7 +12,8 @@ import './retail-checkout.css'
 type Store={id:string;name:string}
 type Offer={id:string;name:string;sku:string;unit:string;brand?:string;factor?:string;photo_thumbnail?:string|null;weighted:boolean;active:boolean;conversion_ok:boolean;requires_fefo:boolean;fefo_enabled:boolean;price:{retail_price:string}|null;available_packs:string}
 type CartLine=SaleLine&{product:Offer}
-type Till={id:string;store:string;status:string;business_date:string;opening_float:string;registered_cash_sales:string;expected_cash:string;closing_count:string|null;variance:string|null}
+type Till={id:string;store:string;status:string;business_date:string;opening_float:string;registered_cash_sales:string;expected_cash:string;closing_count:string|null;variance:string|null;trading_state?:'open'|'closing_soon'|'awaiting_reconciliation'|'closed';cutoff_at?:string;variance_review_pending?:boolean}
+type OutletHours={store:string;enabled:boolean;opens_at:string;closes_at:string;opening_at:string;cutoff_at:string;can_open:boolean}
 type QuoteLine={item:string;offer:string;name:string;unit:string;quantity:string;unit_price:string;gross:string;tax:string}
 type Lot={item:string;batch_id:string;batch_number:string;expiry_date:string|null;quantity:string}
 type Quote={lots?:Lot[];lines:QuoteLine[];gross:string;net:string;tax:string;fingerprint:string}
@@ -20,11 +21,14 @@ type Receipt=Quote&PrintReceipt&{id:string;request_key:string;receipt_number:str
 const root='retail-checkout'
 const fmt=(v:string|number|undefined|null)=>v==null?'—':Number(v).toLocaleString('en-UG',{minimumFractionDigits:2,maximumFractionDigits:2})
 const linesOf=(cart:CartLine[]):SaleLine[]=>cart.map(({offer,quantity})=>({offer,quantity}))
+const cutoffLabel=(v:string)=>new Intl.DateTimeFormat('en-UG',{timeZone:'Africa/Kampala',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(v))
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Kampala',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
 
 export default function RetailCheckout(){
  const app=useApp(),user=app.user.id,key=pendingKey(user)
  const [stores,setStores]=useState<Store[]>([]),[store,setStore]=useState(''),[tills,setTills]=useState<Till[]>([]),[enabled,setEnabled]=useState(false),[fictional,setFictional]=useState(false),[loading,setLoading]=useState(true)
+ const [hours,setHours]=useState<OutletHours[]>([]),[variancePending,setVariancePending]=useState(false),[clock,setClock]=useState(Date.now()),[refreshFailed,setRefreshFailed]=useState(false)
+ const reloadSequence=useRef(0)
  const [cart,setCartState]=useState<CartLine[]>([]),[held,setHeldState]=useState<CartLine[]|null>(null),[scan,setScan]=useState(''),[matches,setMatches]=useState<Offer[]>([])
  const [productQuery,setProductQuery]=useState(''),[productPage,setProductPage]=useState(0),[products,setProducts]=useState<Offer[]>([]),[productCount,setProductCount]=useState(0),[productsLoading,setProductsLoading]=useState(false),[productsError,setProductsError]=useState('')
  const galleryVersion=useRef(0)
@@ -42,6 +46,12 @@ export default function RetailCheckout(){
  const basketRef=useRef<HTMLElement>(null)
  const input=useRef<HTMLInputElement>(null),actionLock=useRef(false),scanLock=useRef(false),seq=useRef(0),mounted=useRef(true)
  const open=tills.find(t=>t.status==='open')
+ const cutoff=open?.cutoff_at?Date.parse(open.cutoff_at):null
+ const canTradeNow=()=>Boolean(open&&open.business_date===today()&&open.trading_state!=='awaiting_reconciliation'&&(cutoff===null||Date.now()<cutoff))
+ const awaiting=Boolean(open&&(open.business_date!==today()||open.trading_state==='awaiting_reconciliation'||(cutoff!==null&&clock>=cutoff)))
+ const closingSoon=Boolean(open&&!awaiting&&(open.trading_state==='closing_soon'||(cutoff!==null&&cutoff-clock<=30*60000)))
+ const selectedHours=hours.find(h=>h.store===store)
+ const canOpen=Boolean(!variancePending&&!refreshFailed&&(!selectedHours||(selectedHours.can_open&&Date.parse(selectedHours.opening_at)<=clock&&clock<Date.parse(selectedHours.cutoff_at))))
  const cartSignature=signature(linesOf(cart))
  const quote=quoted?.store===store&&quoted.signature===cartSignature?quoted.value:null
  const tender=amountCents(cash),due=quote?amountCents(quote.gross):null
@@ -53,13 +63,19 @@ export default function RetailCheckout(){
  },[key,user])
  useEffect(()=>{mounted.current=true;refreshPending();const listener=(e:StorageEvent)=>{if(e.key===key||e.key===null)refreshPending()};window.addEventListener('storage',listener);return()=>{mounted.current=false;window.removeEventListener('storage',listener)}},[key,refreshPending])
  const reload=useCallback(async()=>{
-  const valid=captureSessionGuard()
-  const [catalog,t]=await Promise.all([readBackendPayload<{stores:Store[]}>('retail-catalogue'),readBackendPayload<{pilot_enabled:boolean;fictional_demo?:boolean;tills:Till[]}>(root+'/tills')])
-  if(!valid()||!mounted.current)return
+  const valid=captureSessionGuard(),sequence=++reloadSequence.current
+  const [catalog,t]=await Promise.all([readBackendPayload<{stores:Store[]}>('retail-catalogue'),readBackendPayload<{pilot_enabled:boolean;fictional_demo?:boolean;tills:Till[];outlet_hours?:OutletHours[];variance_review_pending?:boolean}>(root+'/tills')])
+  if(!valid()||!mounted.current||sequence!==reloadSequence.current)return
+  setHours(t.outlet_hours||[]);setVariancePending(Boolean(t.variance_review_pending));setRefreshFailed(false);setClock(Date.now())
   setStores(catalog.stores);setTills(t.tills);setEnabled(t.pilot_enabled);setFictional(t.fictional_demo===true)
   setStore(old=>t.tills.find(v=>v.status==='open')?.store|| (catalog.stores.some(v=>v.id===old)?old:catalog.stores.length===1?catalog.stores[0].id:''))
  },[])
  useEffect(()=>{const valid=captureSessionGuard();void reload().catch(e=>{if(valid()&&mounted.current)setError(errorMessage(e))}).finally(()=>{if(valid()&&mounted.current)setLoading(false)})},[reload])
+ useEffect(()=>{
+  const tick=window.setInterval(()=>setClock(Date.now()),1000)
+  const refresh=window.setInterval(()=>{if(!actionLock.current&&document.visibilityState==='visible')void reload().catch(()=>{if(mounted.current)setRefreshFailed(true)})},30000)
+  return()=>{window.clearInterval(tick);window.clearInterval(refresh)}
+ },[reload])
  useEffect(()=>{
   const id=++seq.current,valid=captureSessionGuard();setConfirmedLots('');setQuoted(null);setQuoteError('')
   if(!store||!cart.length||pending||storageError){setQuoting(false);return}
@@ -155,7 +171,7 @@ export default function RetailCheckout(){
  }
  const submit=()=>void withLock(async()=>{
   const old=refreshPending();if(old!==null)throw new Error('Resolve the existing payment record first.')
-  if(!enabled||!open||open.store!==store||open.business_date!==today()||!quote||quoting||due===null||tender===null||tender<due||!cart.length||scanLock.current||scan.trim()||failedScans.length||(quote.lots?.length&&confirmedLots!==quote.fingerprint))return
+  if(!enabled||!open||open.store!==store||!canTradeNow()||refreshFailed||!quote||quoting||due===null||tender===null||tender<due||!cart.length||scanLock.current||scan.trim()||failedScans.length||(quote.lots?.length&&confirmedLots!==quote.fingerprint))return
   const valid=captureSessionGuard(),quoteSequence=seq.current
   if(!await ask({title:'Confirm cash sale',message:'Confirm only after counting and receiving the physical cash. This records the sale once.',confirmLabel:'Record sale',payment:true,summary:[
    {label:'Total payable',value:'UGX '+fmt(quote.gross)},
@@ -164,7 +180,7 @@ export default function RetailCheckout(){
   ]}))return
   if(!valid()||!mounted.current)return
   if(refreshPending()!==null)throw new Error('Resolve the existing payment record first.')
-  if(quoteSequence!==seq.current||cartSignature!==signature(linesOf(cartRef.current))||open.business_date!==today())throw new Error('Checkout changed while awaiting confirmation. Review the basket and confirm again.')
+  if(quoteSequence!==seq.current||cartSignature!==signature(linesOf(cartRef.current))||!canTradeNow())throw new Error('Trading cutoff or checkout changed while awaiting confirmation. Do not retain unrecorded customer cash; contact the manager if needed.')
   const payload:CashRequest={store,till:open.id,lines:linesOf(cart),request_key:crypto.randomUUID(),fingerprint:quote.fingerprint,tendered:cash,confirmed:true,...(quote.lots?.length?{lots_confirmed:true}:{})}
   const p:Pending={version:1,user,payload}
   localStorage.setItem(key,JSON.stringify(p));const stored=parsePending(localStorage.getItem(key),user)
@@ -191,7 +207,7 @@ export default function RetailCheckout(){
    if(!valid()||!mounted.current)return
    if(refreshPending()!==null)throw new Error('Resolve pending checkout before changing till custody.')
    await createBackendRecord(root+'/tills/'+open.id+'/close',{closing_count:count});if(!valid()||!mounted.current)return;setHistoryTill(open.id);setCount('');setNotice('Till closed. Review any variance.');app.showToast('Till closed. Review the recorded cash count and variance.')
-  }else{if(!enabled||!store||amountCents(float)===null)return;await createBackendRecord(root+'/tills',{store,opening_float:float});if(!valid()||!mounted.current)return;setFloat('');setNotice('Till opened.');app.showToast('Till opened successfully.')}
+  }else{if(!enabled||!store||!canOpen||amountCents(float)===null)return;await createBackendRecord(root+'/tills',{store,opening_float:float});if(!valid()||!mounted.current)return;setFloat('');setNotice('Till opened.');app.showToast('Till opened successfully.')}
   await reload()
  })
  const clearBasket=async()=>{
@@ -210,15 +226,20 @@ export default function RetailCheckout(){
  const recall=()=>{if(!scanning&&!failedScans.length&&!scan.trim()&&!blocked&&!cart.length&&held){setCart(held);setHeld(null);setCash('');setNotice('Held basket recalled; refreshing quote.')}}
  const adjust=(offer:string,step:number)=>setCart(old=>old.map(l=>l.offer===offer?{...l,quantity:String(Number(Math.max(0,Math.min(999999,Number(l.quantity||0)+step)).toFixed(4)))}:l).filter(l=>l.quantity!=='0'))
  const fullScreen=()=>{if(document.fullscreenElement)void document.exitFullscreen().catch(e=>setError(errorMessage(e)));else void document.documentElement.requestFullscreen().catch(e=>setError(errorMessage(e)))}
- const ready=Boolean(enabled&&open&&open.store===store&&open.business_date===today()&&quote&&!quoting&&due!==null&&tender!==null&&tender>=due&&!blocked&&!scanning&&!scan.trim()&&!failedScans.length&&(!quote.lots?.length||confirmedLots===quote.fingerprint))
+ const ready=Boolean(enabled&&open&&open.store===store&&canTradeNow()&&!awaiting&&!refreshFailed&&quote&&!quoting&&due!==null&&tender!==null&&tender>=due&&!blocked&&!scanning&&!scan.trim()&&!failedScans.length&&(!quote.lots?.length||confirmedLots===quote.fingerprint))
  useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(isOpen()){if(['F2','F4','F7','F12'].includes(e.key))e.preventDefault();return}if(e.repeat&&['F4','F7','F12'].includes(e.key)){e.preventDefault();return}if(e.key==='F2'){e.preventDefault();input.current?.focus()}if(e.key==='F4'){e.preventDefault();hold()}if(e.key==='F7'){e.preventDefault();recall()}if(e.key==='F12'){e.preventDefault();if(ready)submit()}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler)})
  return <section className="retail-preview retail-live retail-pos">{dialog}<header className="rp-pagehead"><div><h1>POS</h1><p>{fictional?'Fictional training — no actual cash or sales':app.user.name+' · Cash checkout'}</p></div><div className="rc-actions"><span className={'rp-status '+(fictional||!enabled?'is-warn':'is-good')}><i/>{fictional?'Training only':enabled?'Cash pilot enabled':'Quote only · cash disabled'}</span><button className="rp-outline" onClick={fullScreen}><Maximize2 size={17}/> Full screen</button></div></header>
  {loading&&<p>Loading assigned outlets and till…</p>}
  {error&&<p role="alert" className="rc-error">{error}</p>}{notice&&<p role="status" className="rp-success">{notice}</p>}
  {storageError&&<p role="alert" className="rc-error">{storageError}</p>}
  {pending&&<section className="rp-panel rc-pending"><h2>Payment status unresolved</h2><p>Do not take another payment. Request {pending.payload.request_key}. Look up the original receipt first. A failed lookup is not proof of failure; retry only the exact saved request.</p><div className="rc-actions"><button disabled={busy||!!storageError} onClick={()=>recover(false)}>Recover receipt</button><button disabled={busy||!!storageError} onClick={()=>recover(true)}>Retry same request</button></div></section>}
+ {refreshFailed&&<p role="alert" className="rc-error">Till status could not be refreshed. Refresh before accepting a new payment.</p>}
+ {awaiting&&<p role="alert" className="rc-error"><strong>Awaiting reconciliation.</strong> Trading cutoff reached. Leave the till open until actual cash has been counted. Clear unsaved baskets, resolve pending checkout/returns and close this till.</p>}
+ {closingSoon&&<p role="status" className="rp-alert"><strong>Closing soon.</strong> Trading ends at {open?.cutoff_at?cutoffLabel(open.cutoff_at):'midnight'}. Prepare the physical cash count.</p>}
+ {variancePending&&!open&&<p role="alert" className="rc-error">Previous till variance requires independent manager review before another till can be opened.</p>}
+ {!open&&selectedHours?.enabled&&<p role="status" className="rp-alert">Outlet trading hours: {selectedHours.opens_at}–{selectedHours.closes_at}{canOpen?'':' · Trading unavailable'}</p>}
  <section className="rp-panel rc-till"><div className="rc-toolbar"><label>Outlet<select value={store} disabled={blocked||!!open||cart.length>0||!!held||scanning} onChange={e=>{setStore(e.target.value);setScan('');setMatches([]);setProductQuery('');setProductPage(0);setProducts([])}}><option value="">Choose assigned outlet</option>{stores.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
- {open?<><div><small>Business date / till</small><strong>{open.business_date} · Open</strong></div><div><small>Sales today (UGX)</small><strong>{fmt(open.registered_cash_sales)}</strong></div><div><small>Expected cash (UGX)</small><strong>{fmt(open.expected_cash)}</strong></div><label>Physical closing count<input value={count} onChange={e=>setCount(e.target.value)} inputMode="decimal"/></label><button disabled={blocked||!!cart.length||!!held||amountCents(count)===null} onClick={()=>tillAction(true)}>Close till</button></>:<><label>Opening float (UGX)<input value={float} onChange={e=>setFloat(e.target.value)} inputMode="decimal"/></label><button disabled={blocked||loading||!enabled||!store||amountCents(float)===null||!!cart.length||!!held} onClick={()=>tillAction(false)}>Open till</button></>}
+ {open?<><div><small>Business date / till</small><strong>{open.business_date} · {awaiting?'Awaiting reconciliation':closingSoon?'Closing soon':'Open'}</strong>{open.cutoff_at&&<small>Cutoff {cutoffLabel(open.cutoff_at)}</small>}</div><div><small>Till sales (UGX)</small><strong>{fmt(open.registered_cash_sales)}</strong></div><div><small>Expected cash (UGX)</small><strong>{fmt(open.expected_cash)}</strong></div><label>Physical closing count<input value={count} onChange={e=>setCount(e.target.value)} inputMode="decimal"/></label><button disabled={blocked||!!cart.length||!!held||amountCents(count)===null} onClick={()=>tillAction(true)}>Close till</button></>:<><label>Opening float (UGX)<input value={float} onChange={e=>setFloat(e.target.value)} inputMode="decimal"/></label><button disabled={blocked||loading||!enabled||!store||!canOpen||amountCents(float)===null||!!cart.length||!!held} onClick={()=>tillAction(false)}>Open till</button></>}
  <button disabled={busy||loading} onClick={()=>void withLock(async()=>{seq.current++;setQuoted(null);setQuoting(false);setConfirmedLots('');await reload();setProductRefresh(n=>n+1);setQuoteRevision(n=>n+1)})}>Refresh</button></div></section>
  <div className="rc-grid"><section className="rp-panel rc-catalogue"><div className="rp-heading"><h2><Package size={19}/> Products</h2><small>{productCount} configured offers</small></div><form className="rc-scan" onSubmit={e=>{e.preventDefault();void lookup(true)}}><label><span><Barcode size={17}/> Scan barcode <kbd>F2</kbd></span><input ref={input} value={scan} onChange={e=>setScan(e.target.value)} disabled={blocked||!store} autoComplete="off" placeholder="Scan barcode then Enter"/></label><button disabled={blocked||!scan.trim()}>Scan</button><button type="button" disabled={blocked||!scan.trim()||scanning} onClick={()=>void lookup(false)}><Search size={16}/> Search name</button></form>
  {scanning&&<p role="status">Resolving barcode queue · {queued} waiting. Keep scanning; payment remains locked.</p>}
