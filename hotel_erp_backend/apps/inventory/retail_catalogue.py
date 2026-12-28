@@ -119,7 +119,7 @@ def catalogue_rows(offers,store,manager):
         row=dict(photo_thumbnail=photo.thumbnail if photo else None,id=str(o.pk),item_id=str(o.item_id),sku=o.item.sku,name=o.item.name,brand=o.item.brand,
                  unit=str(o.unit),factor=str(o.conversion_factor),weighted=o.weighted,barcodes=[x.code for x in o.barcodes.all()],
                  barcode_details=[dict(code=x.code,kind=x.kind) for x in o.barcodes.all()],
-                 stock_base=str(available),available_packs=str((available/o.conversion_factor).quantize(Decimal('.0001'),rounding='ROUND_DOWN')),
+                 stock_base=str(available),available_packs=str((available/o.conversion_factor).quantize(Decimal('.0001') if o.weighted else Decimal('1'),rounding='ROUND_DOWN')),
                  active=o.is_active,conversion_ok=conversion_ok,requires_fefo=needs_fefo,fefo_enabled=enabled(),price=price_data(p,manager),
                  checkout_enabled=False)
         if manager:
