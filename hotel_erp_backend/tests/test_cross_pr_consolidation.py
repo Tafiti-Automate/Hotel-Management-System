@@ -166,3 +166,60 @@ def test_consolidation_prevents_cross_property_and_it_operational_actions(sourci
     )
     assert denied.status_code == 403
     assert PurchaseOrder.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_order_proposals_are_paginated_scoped_and_exclude_operating_history(sourcing):
+    data = sourcing
+    source, _ = data["source"][0]
+    other_branch = Branch.objects.create(name="Other order proposal property")
+    rows = [
+        PurchaseRequisition(
+            requisition_number=f"PAGE-HISTORY-{n:04d}", branch=data["branch"],
+            requester=source.requester, department=source.department,
+            reason="Completed purchase history", status=PRStatus.FULFILLED,
+        ) for n in range(520)
+    ] + [
+        PurchaseRequisition(
+            requisition_number=f"PAGE-ACTIVE-{n:04d}", branch=data["branch"],
+            requester=source.requester, department=source.department,
+            reason="Outstanding procurement", status=PRStatus.APPROVED,
+        ) for n in range(110)
+    ] + [
+        PurchaseRequisition(requisition_number="PAGE-OTHER", branch=other_branch,
+                            reason="Different property", status=PRStatus.APPROVED),
+        PurchaseRequisition(requisition_number="PAGE-ZERO", branch=data["branch"],
+                            reason="Rejected line", status=PRStatus.PARTIALLY_ORDERED),
+    ]
+    PurchaseRequisition.objects.bulk_create(rows, batch_size=100)
+    RequisitionItem.objects.bulk_create([
+        RequisitionItem(requisition=req, item=data["item"], unit=data["unit"],
+                        quantity=Decimal("5"), approved_quantity=Decimal("0") if req.requisition_number=="PAGE-ZERO" else Decimal("5"),
+                        estimated_unit_cost=Decimal("3000"), destination_store=data["store"])
+        for req in rows
+    ], batch_size=100)
+    url = "/api/v1/requisition-items/order-proposals/"
+    first = data["officer"].get(url)
+    assert first.status_code == 200, first.data
+    assert first.data["count"] == 112
+    assert len(first.data["results"]) == 25 and first.data["next"]
+    second = data["officer"].get(url, {"page": 2})
+    assert second.status_code == 200, second.data
+    assert not ({r["id"] for r in first.data["results"]} & {r["id"] for r in second.data["results"]})
+    assert len(data["officer"].get(url, {"page_size": 100000}).data["results"]) == 100
+    exact = data["officer"].get(url, {"search": "PAGE-ACTIVE-0109"})
+    assert exact.data["count"] == 1
+    assert exact.data["results"][0]["requisition_number"] == "PAGE-ACTIVE-0109"
+    for term in ("PAGE-HISTORY", "PAGE-OTHER", "PAGE-ZERO"):
+        assert data["officer"].get(url, {"search": term}).data["count"] == 0
+
+    selected = [str(line.pk) for _, line in data["source"]]
+    assert data["officer"].post("/api/v1/purchase-orders/consolidate-approved/",
+        {"requisition_item_ids": selected}, format="json").status_code == 201
+    assert data["officer"].get(url).data["count"] == 110
+
+    it_user = get_user_model().objects.create_user(username="proposal-it", employee_code="PROPOSAL-IT")
+    it_user.groups.add(Group.objects.get_or_create(name="System Administrator")[0])
+    it = APIClient()
+    it.force_authenticate(it_user)
+    assert it.get(url).status_code == 403

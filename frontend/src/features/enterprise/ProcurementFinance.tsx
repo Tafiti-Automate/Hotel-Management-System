@@ -17,7 +17,6 @@ import {
 
 const APPROVALS = ['approvals','requisitions','requisition-items','cost-center-budgets'] as const
 const LPO_APPROVALS = ['purchase-orders/approval-inbox','purchase-order-items','cost-center-budgets','budget-overrides'] as const
-const BUYER = ['requisitions','requisition-items','supplier-item-prices','suppliers','purchase-orders'] as const
 const QUOTES = ['supplier-item-prices','supplier-price-quotes','suppliers','items','units'] as const
 const FINANCE = ['supplier-invoices','supplier-invoice-items','supplier-credit-notes','supplier-payments','supplier-payment-reconciliations','purchase-orders','purchase-order-items','grns','grn-items','supplier-returns'] as const
 const BUDGETS = ['cost-center-budgets','budget-overrides','branches','departments'] as const
@@ -297,66 +296,125 @@ export function EnterpriseQuoteMatrix() {
   </WorkspacePage>
 }
 
+type OrderProposalPage = { count:number; next:string|null; previous:string|null; results:ApiRow[] }
+const ORDER_PROPOSAL_PAGE_SIZE=25
+const MAX_PROPOSAL_LINES=100
+const eligibleProposal=(line:ApiRow)=>Boolean(line.procurement_supplier&&line.procurement_supplier_price&&line.procurement_unit
+  &&dec(line.procurement_quantity)>0&&dec(line.procurement_unit_cost)>0)
+
 export function EnterprisePurchasingWorkbench() {
-  const {data,loading,error,reload}=useBackendRows(BUYER)
-  const {busy,error:mutationError,run}=useOperation(reload)
+  const [result,setResult]=useState<OrderProposalPage|null>(null)
+  const [loading,setLoading]=useState(true)
+  const [error,setError]=useState('')
+  const [page,setPage]=useState(1)
+  const [query,setQuery]=useState('')
+  const [draft,setDraft]=useState('')
+  const [revision,setRevision]=useState(0)
   const [selected,setSelected]=useState<ApiRow[]>([])
-  const requisitions=data.requisitions||[]
-  const lines=(data['requisition-items']||[]).filter(line=>{
-    const parent=requisitions.find(req=>str(req.id)===str(line.requisition))
-    return parent && ['approved','partially_ordered'].includes(str(parent.status))
-  })
+  const reload=async()=>{
+    setSelected([]);setLoading(true);setPage(1);setRevision(value=>value+1)
+  }
+  const {busy,error:mutationError,run}=useOperation(reload)
+  useEffect(()=>{
+    let current=true
+    setLoading(true);setError('')
+    const params=new URLSearchParams({page:String(page),page_size:String(ORDER_PROPOSAL_PAGE_SIZE)})
+    if(query)params.set('search',query)
+    void readBackendPayload<OrderProposalPage>('requisition-items/order-proposals?'+params.toString())
+      .then(response=>{
+        if(!current)return
+        if(!Array.isArray(response.results)||!Number.isSafeInteger(response.count)||response.count<0)
+          throw new Error('The order proposal register returned an invalid page. Refresh and try again.')
+        setResult(response)
+      })
+      .catch(cause=>{if(current){setResult(null);setError(errorMessage(cause))}})
+      .finally(()=>{if(current)setLoading(false)})
+    return ()=>{current=false}
+  },[page,query,revision])
+  const lines=result?.results||[]
+  const total=result?.count||0
+  const pages=Math.max(1,Math.ceil(total/ORDER_PROPOSAL_PAGE_SIZE))
+  const pager={page,pages,total,from:total?(page-1)*ORDER_PROPOSAL_PAGE_SIZE+1:0,
+    to:Math.min(page*ORDER_PROPOSAL_PAGE_SIZE,total)}
+  const selectedIds=new Set(selected.map(line=>str(line.id)))
+  const toggle=(line:ApiRow)=>{
+    setSelected(current=>{
+      const id=str(line.id)
+      if(current.some(old=>str(old.id)===id))return current.filter(old=>str(old.id)!==id)
+      return current.length<MAX_PROPOSAL_LINES&&eligibleProposal(line)?[...current,line]:current
+    })
+  }
   const groups=useMemo(()=>{
-    const grouped=new Map<string,{name:string;lines:ApiRow[];total:number}>()
+    const grouped=new Map<string,{key:string;name:string;currency:string;lines:ApiRow[];total:number}>()
     for(const line of selected){
-      const supplier=str(line.procurement_supplier||'unallocated')
-      const requisition=requisitions.find(r=>str(r.id)===str(line.requisition))
-      const curr=str(requisition?.currency||'UGX')
+      const supplier=str(line.procurement_supplier)
+      const curr=str(line.currency||'UGX')
       const key=supplier+'|'+curr
-      const current=grouped.get(key)||{name:supplier==='unallocated'?'Supplier not allocated':str(line.procurement_supplier_name||supplier)+' · '+curr,lines:[],total:0}
+      const current=grouped.get(key)||{key,name:str(line.procurement_supplier_name||supplier),currency:curr,lines:[],total:0}
       current.lines.push(line)
       current.total+=dec(line.procurement_quantity)*dec(line.procurement_unit_cost)
       grouped.set(key,current)
     }
     return Array.from(grouped.values())
-  },[selected,requisitions])
-  const canGenerate=selected.length>0&&selected.every(line=>Boolean(
-    line.procurement_supplier&&line.procurement_supplier_price&&line.procurement_unit
-    &&dec(line.procurement_quantity)>0&&dec(line.procurement_unit_cost)>0
-  ))
+  },[selected])
+  const canGenerate=!loading&&!error&&selected.length>0&&selected.length<=MAX_PROPOSAL_LINES&&selected.every(eligibleProposal)
   const generate=async()=>{
     if(!canGenerate)return
-    const ok=await run(
+    await run(
       ()=>createBackendRecord('purchase-orders/consolidate-approved',{
         requisition_item_ids:selected.map(line=>str(line.id)),
       }),
       'Supplier purchase orders created from selected PR lines',
     )
-    if(ok)setSelected([])
   }
-  const cols:EnterpriseColumn<ApiRow>[]=[
-    {id:'request',label:'Approved PR',value:r=>str(requisitions.find(p=>str(p.id)===str(r.requisition))?.requisition_number||r.requisition)},
-    {id:'article',label:'Article',value:r=>str(r.item_name||r.item)},
-    {id:'department',label:'Cost center',value:r=>str(requisitions.find(p=>str(p.id)===str(r.requisition))?.department_name||'')},
-    {id:'qty',label:'Qty approved',value:r=>dec(r.approved_quantity||r.quantity),numeric:true},
-    {id:'supplier',label:'Allocated supplier',value:r=>str(r.procurement_supplier_name||r.procurement_supplier||'Not allocated')},
-    {id:'contract',label:'Quote locked',value:r=>r.procurement_supplier_price?'Yes':'No',render:r=><StatusPill status={r.procurement_supplier_price?'allocated':'unallocated'}/>},
-    {id:'destination',label:'Destination store',value:r=>str(r.destination_store||r.destination_type)},
-  ]
+  const search=(term:string)=>{
+    setLoading(true);setPage(1);setQuery(term.trim());setRevision(value=>value+1)
+  }
   return <WorkspacePage section="Purchase / Order proposal" title="PR-to-PO workbench"
     subtitle="Consolidate approved PR lines from several departments into one draft LPO per supplier and currency."
-    actions={<button className={btn} onClick={()=>void reload()}><Icon name="refresh" size={16}/> Refresh</button>}>
+    actions={<button className={btn} disabled={busy||loading} onClick={()=>void reload()}><Icon name="refresh" size={16}/> Refresh</button>}>
     <StateMessage loading={loading} error={error||mutationError}/>
-    {!loading&&!error&&<>
+    <section className="mc-dense-panel axis-table-ux" aria-label="Approved requisition lines">
+      <form className="mc-dense-toolbar" onSubmit={event=>{event.preventDefault();search(draft)}}>
+        <div className="axis-table-search-tools"><div className="mc-search-wrap"><Icon name="search" size={15}/>
+          <input aria-label="Search all approved requisition lines" value={draft} maxLength={120}
+            placeholder="PR number, article, supplier or department" disabled={busy}
+            onChange={event=>setDraft(event.target.value)}/></div>
+          <button className={btn} type="submit" disabled={busy||loading}>Search</button>
+          {(draft||query)&&<button className={btn} type="button" disabled={busy||loading}
+            onClick={()=>{setDraft('');search('')}}>Clear filters</button>}
+        </div>
+        <div className="mc-toolbar-end"><span className="axis-selection-badge" role="status">{selected.length} / {MAX_PROPOSAL_LINES} selected</span>
+          {selected.length>0&&<button className={btn} type="button" disabled={busy} onClick={()=>setSelected([])}>Clear selection</button>}
+        </div>
+      </form>
+      {!loading&&!error&&result&&<>
+        <div className="mc-dense-scroll"><table className="mc-dense-table"><thead><tr>
+          <th scope="col">Select</th><th scope="col">Approved PR</th><th scope="col">Article</th>
+          <th scope="col">Cost center</th><th scope="col">Qty approved</th>
+          <th scope="col">Allocated supplier</th><th scope="col">Quote locked</th><th scope="col">Destination store</th>
+        </tr></thead><tbody>{lines.map(line=>{
+          const id=str(line.id),checked=selectedIds.has(id)
+          return <tr key={id}><td><input type="checkbox" aria-label={'Select '+str(line.item_name)+' on '+str(line.requisition_number)}
+            checked={checked} disabled={busy||(!checked&&(!eligibleProposal(line)||selected.length>=MAX_PROPOSAL_LINES))}
+            onChange={()=>toggle(line)}/></td>
+            <td>{str(line.requisition_number)}</td><td>{str(line.item_name)}</td><td>{str(line.department_name)||'—'}</td>
+            <td className="mc-num">{str(line.approved_quantity)}</td><td>{str(line.procurement_supplier_name)||'Not allocated'}</td>
+            <td><StatusPill status={line.procurement_supplier_price?'allocated':'unallocated'}/></td>
+            <td>{str(line.destination_store||line.destination_type)||'—'}</td></tr>
+        })}{!lines.length&&<tr><td colSpan={8}>{query?'No outstanding approved lines match your search.':'No outstanding approved requisition lines. Completed and committed orders are excluded.'}</td></tr>}</tbody></table></div>
+        <RegisterPager window={pager} disabled={busy||loading} onPage={value=>{setLoading(true);setPage(value)}}/>
+      </>}
+    </section>
+    {!loading&&!error&&result&&<>
       <OperationalSummary label="Purchase order preparation" metrics={[
-        {label:'Approved PR lines',value:lines.length,description:'Ready for procurement consolidation'},
-        {label:'Selected lines',value:selected.length,description:'Included in the current proposal'},
+        {label:'Outstanding PR lines',value:total,description:query?'Matching the server-side search':'Approved lines without an active LPO in your property'},
+        {label:'Selected lines',value:selected.length,description:'Retained across pages and searches'},
         {label:'Supplier batches',value:groups.length,description:'Grouped by supplier and currency'},
       ]} nextAction={canGenerate?'Review proposed batches, then confirm LPO generation.':'Select approved lines with valid supplier allocation, pricing and quantities.'}/>
-      <EnterpriseTable<ApiRow> label="Approved requisition lines" rows={lines} columns={cols} onSelectionChange={setSelected}/>
       <section className="mc-dense-panel mc-footer-panel"><header className="mc-panel-title">Proposed supplier batches</header>
-        <div className="mc-batch-groups">{groups.map(group=><div key={group.name}><strong>{group.name}</strong><span>{group.lines.length} lines</span><b className="mc-num">UGX {amount(group.total)}</b></div>)}</div>
-        <div className="mc-alert mc-muted">Each Article retains its originating PR, department, destination and approved quantity. The backend revalidates supplier quotes and rejects duplicated commitments inside a single transaction.</div>
+        <div className="mc-batch-groups">{groups.map(group=><div key={group.key}><strong>{group.name} · {group.currency}</strong><span>{group.lines.length} lines</span><b className="mc-num">{group.currency} {amount(group.total)}</b></div>)}</div>
+        <div className="mc-alert mc-muted">Each article retains its originating PR, department, destination and approved quantity. The backend revalidates supplier quotes and rejects duplicated commitments inside a single transaction.</div>
         <div className="mc-decision-bar">
           <ConfirmTransaction title="Consolidate approved purchase requisitions?" description="One draft LPO will be created per supplier and currency, retaining every original requisition line for approval, receiving and audit."
             confirmLabel="Generate LPOs" className={affirmative} busy={busy} disabled={!canGenerate||busy} onConfirm={generate}>

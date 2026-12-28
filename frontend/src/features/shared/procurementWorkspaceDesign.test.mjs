@@ -26,3 +26,13 @@ test('shared palette loads before procurement styles and GRN print remains last'
   assert.ok(styles.includes('@media (max-width: 680px)'))
   assert.ok(!styles.includes('.grn-reference-page'))
 })
+
+test('PR-to-PO register requests server pages rather than downloading complete history',()=>{
+  const workbench=pf.slice(pf.indexOf('export function EnterprisePurchasingWorkbench'),pf.indexOf('export function EnterpriseInvoiceMatching'))
+  assert.ok(workbench.includes("readBackendPayload<OrderProposalPage>('requisition-items/order-proposals?'"))
+  assert.ok(workbench.includes('page_size:String(ORDER_PROPOSAL_PAGE_SIZE)'))
+  assert.ok(workbench.includes("params.set('search',query)"))
+  assert.ok(workbench.includes('<RegisterPager window={pager}'))
+  assert.ok(workbench.includes('current.length<MAX_PROPOSAL_LINES'))
+  assert.ok(!workbench.includes('useBackendRows('))
+})
