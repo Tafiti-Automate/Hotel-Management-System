@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import {mkdir} from 'node:fs/promises'
 const base='http://127.0.0.1:3000',out='visual-artifacts'
 await mkdir(out,{recursive:true})
-const browser=await chromium.launch({headless:true})
+const browser=await chromium.launch({headless:true,...(process.env.AXIS_TEST_CHROMIUM?{executablePath:process.env.AXIS_TEST_CHROMIUM,args:['--no-sandbox','--disable-dev-shm-usage']}:{})})
 const roles=['Cashier','Cost Controller']
 const modules=['core','retail_catalogue','retail_checkout','retail_returns','retail_analytics','retail_devices']
 const store={id:'qa-outlet',name:'North Market'}
@@ -27,7 +27,7 @@ try {
     await context.addInitScript(({identity,mode})=>{
      localStorage.setItem('hms_user',JSON.stringify(identity));localStorage.setItem('hms_token','q'.repeat(40));localStorage.setItem('hms_last_activity',String(Date.now()));localStorage.setItem('hms_appearance',JSON.stringify({mode,accentName:'Emerald',density:'Airy'}))
     },{identity,mode:viewport.mode})
-    const page=await context.newPage();let cashWrites=0,browserDialogs=0,failNextQuote=false
+    const page=await context.newPage();let cashWrites=0,browserDialogs=0,failNextQuote=false,returnWrites=0,priceWrites=0,barcodeWrites=0,inspectionWrites=0
     page.on('dialog',async dialog=>{browserDialogs++;await dialog.dismiss()})
     await page.route('**/api/**',async route=>{
      const req=route.request(),url=new URL(req.url()),path=url.pathname.replace(/\/$/,'')
@@ -53,7 +53,22 @@ try {
      }else if(path.endsWith('/retail-checkout/cash')){cashWrites++;await route.fulfill({status:500,body:'Unexpected test cash write'});return}
      else if(path.endsWith('/retail-performance'))payload=report
      else if(path.endsWith('/retail-till-control'))payload={outlets:[],tills:[],recent_closed:[],can_configure:role==='General Manager',can_review:role==='General Manager'||role==='Financial Manager'}
-     else if(path.endsWith('/retail-returns'))payload={enabled:false,inspection_enabled:false,sale:null,lines:[],results:[],truncated:false}
+     else if(path.endsWith('/retail-catalogue/rice/prices')&&req.method()==='POST'){
+      priceWrites++;assert.equal(role,'Cost Controller');assert.equal(req.postDataJSON().retail_price,'4600');assert.equal(req.postDataJSON().evidence,'Synthetic verified new selling price')
+      await route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({id:'qa-price'})});return
+     }else if(path.endsWith('/retail-catalogue/rice/barcodes')&&req.method()==='POST'){
+      barcodeWrites++;assert.equal(role,'Cost Controller');assert.deepEqual(req.postDataJSON().barcodes,['000099'])
+      await route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({id:'qa-barcode'})});return
+     }else if(path.endsWith('/retail-returns')&&req.method()==='POST'){
+      returnWrites++;assert.equal(role,'Cashier');const body=req.postDataJSON();assert.equal(body.sale,'qa-sale');assert.equal(body.offer,'rice');assert.equal(body.quantity,'1');assert.equal(body.disposition,'damaged');assert.ok(body.request_key)
+      await route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({id:'qa-return'})});return
+     }else if(path.endsWith('/inspection')&&req.method()==='POST'){
+      inspectionWrites++;await route.fulfill({status:500,body:'Unexpected inspection write'});return
+     }else if(path.endsWith('/retail-returns')){
+      const receipt=url.searchParams.get('receipt'),line={offer:'rice',name:'Rice 1 kg',quantity:'2',remaining:'2',gross:'9000.00'}
+      const row={id:'qa-return',receipt:'RET-QA-1',name:'Rice 1 kg',quantity:'1',gross:'4500.00',tax:'0.00',status:'pending',disposition:'damaged',reason:'Synthetic damaged package return',review_note:'',payout_note:'',inspection:null,stock_restored:false,journal_status:'pending'}
+      payload={enabled:true,inspection_enabled:true,sale:receipt==='RET-QA-1'?'qa-sale':null,lines:receipt==='RET-QA-1'?[line]:[],results:role==='Cashier'?(returnWrites?[row]:[]):[{...row,id:'qa-inspection',receipt:'RET-QA-INS',status:'paid',disposition:'received'}],truncated:false}
+     }
      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(payload)})
     })
     await page.goto(base)
@@ -73,6 +88,19 @@ try {
      assert.equal(await page.locator('.neo-nav-item[data-route="retail-barcodes"]').count(),0)
      await page.locator('.rc-product').first().waitFor()
      assert.equal(await page.locator('.rc-product').count(),4)
+     await page.getByRole('button',{name:'Product list',exact:true}).click()
+     assert.equal(await page.locator('.rc-product-list .rc-product').count(),4)
+     await fits('compact product list')
+     await page.getByRole('button',{name:'Product grid',exact:true}).click()
+     await page.getByRole('button',{name:'Receipt history',exact:true}).click()
+     const history=page.getByRole('dialog',{name:'Receipt history & reconciliation'})
+     assert.ok(await history.evaluate(el=>el.matches(':modal')))
+     await history.getByRole('button',{name:'Close',exact:true}).click()
+     await page.getByRole('button',{name:'Close till',exact:true}).click()
+     const tillDialog=page.getByRole('dialog',{name:'Count and close till'})
+     assert.equal(await tillDialog.getByLabel('Physical closing count').inputValue(),'')
+     assert.ok(await tillDialog.getByRole('button',{name:'Review closing count'}).isDisabled())
+     await tillDialog.getByRole('button',{name:'Cancel',exact:true}).click()
      const uploaded=page.locator('.rc-product [data-photo-source="uploaded"] img')
      await uploaded.waitFor();assert.ok(await uploaded.evaluate(async img=>{await img.decode();return img.naturalWidth>0}))
      const reference=page.locator('.rc-product [data-photo-source="reference"] .retail-product-reference')
@@ -115,6 +143,8 @@ try {
      assert.ok(await page.getByRole('button',{name:'Split',exact:true}).isDisabled())
      assert.equal(await page.locator('.rc-basket-lines').evaluate(el=>getComputedStyle(el).overflowY),'auto')
      // Underpayment must show an outstanding balance and never enable charge.
+     await page.keyboard.press('F8')
+     assert.ok(await page.getByLabel('Cash received (UGX)').evaluate(el=>document.activeElement===el))
      await page.getByLabel('Cash received (UGX)').fill('8000')
      assert.ok(await page.getByRole('button',{name:/Confirm cash sale/}).isDisabled())
      assert.ok(await page.locator('.rc-change').getByText('Balance due (UGX)',{exact:true}).isVisible())
@@ -195,6 +225,28 @@ try {
      await requestReturns();await discard.getByRole('button',{name:'Discard baskets'}).click()
      await page.locator('.neo-workspace[data-route="retail-returns"]').waitFor()
      await page.getByRole('heading',{name:'Returns & refunds'}).waitFor();await fits('returns')
+     await page.getByLabel('Original receipt number').fill('RET-QA-1')
+     await page.getByRole('button',{name:'Find receipt',exact:true}).click()
+     await page.getByRole('button',{name:'Request partial return',exact:true}).click()
+     let request=page.getByRole('dialog',{name:'Request partial return'})
+     assert.ok(await request.evaluate(el=>el.matches(':modal')))
+     await request.getByLabel('Original line').selectOption('rice')
+     await request.getByLabel('Reason and evidence').fill('Synthetic damaged package return')
+     assert.ok(await request.getByRole('button',{name:'Request approval'}).isEnabled())
+     await request.getByRole('button',{name:'Cancel',exact:true}).click()
+     assert.equal(returnWrites,0,'Cancellation must not request a refund')
+     await page.getByRole('button',{name:'Request partial return',exact:true}).click()
+     await request.getByLabel('Original line').selectOption('rice')
+     await request.getByLabel('Reason and evidence').fill('Synthetic damaged package return')
+     await request.getByRole('button',{name:'Request approval'}).click()
+     await request.waitFor({state:'hidden'})
+     await page.getByRole('button',{name:/^Pending review/}).click()
+     await page.getByRole('button',{name:'Open return'}).click()
+     const details=page.getByRole('dialog',{name:'Return details'})
+     await details.getByText('Synthetic damaged package return',{exact:true}).waitFor()
+     assert.equal(await details.getByRole('button',{name:'Record confirmed cash payout'}).count(),0)
+     assert.equal(returnWrites,1)
+     await details.getByRole('button',{name:'Close',exact:true}).click()
      await page.screenshot({path:out+'/retail-returns-'+viewport.label+'.png',fullPage:true})
     }else{
      await page.getByText('Current stock value',{exact:true}).waitFor();await fits('sales dashboard')
@@ -204,15 +256,29 @@ try {
      await page.screenshot({path:out+'/retail-catalogue-'+viewport.label+'.png',fullPage:true})
      await page.locator('.rp-table').getByRole('button',{name:'Add photo'}).first().click()
      await page.getByLabel('Product photo (JPEG, PNG or WebP)').waitFor()
-     await page.locator('details[open]').filter({hasText:'Product photography'}).getByRole('button',{name:'Cancel',exact:true}).click()
+     const photo=page.getByRole('dialog',{name:'Product photography'})
+     assert.ok(await photo.evaluate(el=>el.matches(':modal')))
+     await photo.getByRole('button',{name:'Cancel',exact:true}).click()
      await page.locator('.rp-table').getByRole('button',{name:'Revise price'}).first().click()
-     assert.ok(await page.getByRole('heading',{name:'Schedule price revision'}).isVisible())
-     await page.locator('.rp-catalogue-table').evaluate(el=>el.scrollLeft=0)
-     await page.evaluate(()=>{document.activeElement?.blur();window.scrollTo(0,0)})
-     await page.screenshot({path:out+'/retail-price-editor-'+viewport.label+'.png',fullPage:true})
+     const priceDialog=page.getByRole('dialog',{name:'Schedule price revision'})
+     await priceDialog.waitFor();assert.ok(await priceDialog.evaluate(el=>el.matches(':modal')))
+     await priceDialog.getByLabel('Retail price, tax inclusive (UGX)',{exact:true}).fill('4600')
+     await priceDialog.getByLabel('Price and tax policy evidence').fill('Synthetic verified new selling price')
+     await page.screenshot({path:out+'/retail-price-editor-'+viewport.label+'.png'})
+     await priceDialog.getByRole('button',{name:'Record price revision',exact:true}).click()
+     await priceDialog.waitFor({state:'hidden'});assert.equal(priceWrites,1)
+     await page.locator('.rp-table').getByRole('button',{name:'Add barcodes'}).first().click()
+     const barcodeDialog=page.getByRole('dialog',{name:'Register package barcodes'})
+     await barcodeDialog.getByLabel('Scan or enter barcode(s) from the package').fill('000099')
+     await barcodeDialog.getByRole('button',{name:'Register barcodes',exact:true}).click()
+     await barcodeDialog.waitFor({state:'hidden'});assert.equal(barcodeWrites,1)
+     await page.getByRole('button',{name:'Import products',exact:true}).click()
+     await page.getByRole('dialog',{name:'Bulk product import'}).getByRole('button',{name:'Close',exact:true}).click()
      await go('retail-barcodes')
      await page.getByRole('heading',{name:'Barcode & label management'}).waitFor()
      const riceRow=page.locator('.bl-table tbody tr').filter({hasText:'Rice 1 kg'})
+     await riceRow.getByRole('button',{name:'Register',exact:true}).click()
+     await page.getByRole('dialog',{name:'Register package barcode'}).getByRole('button',{name:'Cancel',exact:true}).click()
      await riceRow.getByRole('button',{name:'Add label',exact:true}).click()
      await page.getByLabel('Copies for 000001').fill('3')
      await page.getByRole('button',{name:'Preview labels'}).click()
@@ -220,6 +286,17 @@ try {
      assert.equal(await page.getByRole('img',{name:'Barcode 000001'}).count(),1)
      await fits('barcode label centre')
      await page.screenshot({path:out+'/retail-barcode-centre-'+viewport.label+'.png',fullPage:true})
+     await go('retail-returns')
+     await page.getByRole('button',{name:'Open return'}).click()
+     const detail=page.getByRole('dialog',{name:'Return details'})
+     await detail.getByRole('button',{name:'Record inspection'}).click()
+     const inspection=page.getByRole('dialog',{name:'Record goods inspection'})
+     await inspection.waitFor();assert.ok(await inspection.evaluate(el=>el.matches(':modal')))
+     await inspection.getByRole('button',{name:'Cancel',exact:true}).click()
+     await inspection.waitFor({state:'hidden'})
+     assert.ok(await detail.isVisible())
+     await detail.getByRole('button',{name:'Close',exact:true}).click()
+     assert.equal(inspectionWrites,0)
     }
     assert.equal(cashWrites,0,'Visual smoke must not post cash receipts')
     assert.equal(browserDialogs,0,'Retail actions must not invoke browser prompts')

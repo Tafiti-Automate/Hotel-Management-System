@@ -9,6 +9,7 @@ export default function FrontOfficeDialog({title,subtitle,children,footer,onClos
   if(!panel)return
   const previous=document.activeElement instanceof HTMLElement?document.activeElement:null
   panel.showModal()
+  panel.querySelector<HTMLElement>('[data-dialog-initial-focus]:not(:disabled)')?.focus({preventScroll:true})
   return ()=>{
    if(panel.open)panel.close()
    if(previous?.isConnected)previous.focus({preventScroll:true})
