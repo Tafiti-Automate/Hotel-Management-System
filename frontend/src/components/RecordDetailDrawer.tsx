@@ -1,10 +1,9 @@
-import { useRef, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useDrawerFocus } from '../lib/useDrawerFocus'
 import { chipStyleFor, statusPresentation } from '../lib/theme'
 import { Icon } from './Icon'
 import { Avatar } from './Avatar'
-
-type DetailRecord = Record<string, unknown>
+import { describeRecord, formatDetail, humaniseDetail, isRecord, normalizedKey, visibleDetailKey, type DetailRecord } from '../features/shared/recordPresentation'
 
 interface RecordDetailDrawerProps {
   title: string
@@ -17,166 +16,107 @@ interface RecordDetailDrawerProps {
   loading?:boolean
   error?:string
   onRetry?:()=>void
+  activityUnavailable?:boolean
+  activityLoading?:boolean
 }
-
-const hiddenKeys = new Set(['apiId', 'photo', 'photoUrl', 'photo_url'])
+type Tab = 'overview'|'related'|'activity'
 
 export default function RecordDetailDrawer({
-  title,
-  record,
-  onClose,
-  subtitle,
-  preferredKeys = [],
-  labels = {},
-  actions,loading=false,error='',onRetry,
+  title, record, onClose, subtitle, preferredKeys = [], labels = {},
+  actions,loading=false,error='',onRetry,activityUnavailable=false,activityLoading=false,
 }: RecordDetailDrawerProps) {
   const drawerRef=useRef<HTMLElement>(null)
+  const bodyRef=useRef<HTMLDivElement>(null)
+  const tabRef=useRef<HTMLDivElement>(null)
+  const id=useId()
   useDrawerFocus(drawerRef,true,onClose)
-
-  const orderedKeys = [
-    ...preferredKeys,
-    ...Object.keys(record).filter((key) => !preferredKeys.includes(key)),
-  ].filter((key, index, keys) => keys.indexOf(key) === index && !hiddenKeys.has(key))
-  const simpleKeys = orderedKeys.filter((key) => !isCollection(record[key]) && !isObject(record[key]))
-  const complexKeys = orderedKeys.filter((key) => isCollection(record[key]) || isObject(record[key]))
-  const status = String(record.status || '')
-  const reference = String(record.id || record.name || record.reference || '')
-
-  return (
-    <>
-      <div className="record-detail-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }} />
-      <aside ref={drawerRef} tabIndex={-1} className="record-detail-drawer" role="dialog" aria-modal="true" aria-label={`${title} details`} aria-busy={loading}>
-        <header style={headerStyle}>
-          {record.photo || record.photoUrl || record.photo_url
-            ? <Avatar src={String(record.photo || record.photoUrl || record.photo_url)} name={String(subtitle || record.name || title)} size={46} radius={10} />
-            : <span style={{ width: 42, height: 42, flex: 'none', display: 'grid', placeItems: 'center', borderRadius: 9, color: 'var(--accent)', background: 'var(--accent-soft)' }}><Icon name="description" size={22} /></span>}
-          <span style={{ minWidth: 0, flex: 1 }}>
-            <span style={{ display: 'block', color: 'var(--text-faint)', fontSize: 11.5, fontWeight: 800, letterSpacing: '.08em', textTransform: 'uppercase' }}>{title}</span>
-            <span style={{ display: 'block', marginTop: 3, overflow: 'hidden', color: 'var(--text)', fontSize: 18, fontWeight: 800, textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{subtitle || reference || 'Record details'}</span>
-          </span>
-          {status && <span style={chipStyleFor(status)}>{statusPresentation(status).label}</span>}
-          <button type="button" onClick={onClose} title="Close details" aria-label="Close details" data-drawer-initial-focus className="hover-surface2" style={closeButton}><Icon name="close" size={19} /></button>
-        </header>
-
-        <div style={{ padding: 20, overflowY: 'auto' }}>
-          {loading?<div className="axis-document-skeleton" role="status" aria-label="Loading authorised document details">{Array.from({length:6},(_,i)=><span key={i}/>)}</div>:error?<div className="mc-state" role="alert">{error}{onRetry&&<button type="button" className="mc-action" onClick={onRetry}>Retry</button>}</div>:<>
-          <section className="record-detail-grid">
-            {simpleKeys.map((key) => (
-              <div key={key} style={fieldStyle}>
-                <div style={labelStyle}>{labels[key] || humanise(key)}</div>
-                <div style={valueStyle}>{displayValue(record[key])}</div>
-              </div>
-            ))}
-            {!simpleKeys.length && <div style={{ gridColumn: '1 / -1', padding: 22, color: 'var(--text-faint)', textAlign: 'center', fontSize: 12 }}>No simple fields are available for this record.</div>}
-          </section>
-
-          {complexKeys.map((key) => (
-            <DetailCollection key={key} title={labels[key] || humanise(key)} value={record[key]} />
-          ))}</>}
-        </div>
-
-        {!loading&&!error&&actions && <footer style={{ marginTop: 'auto', padding: '12px 20px', display: 'flex', justifyContent: 'flex-end', gap: 8, borderTop: '1px solid var(--border)', background: 'var(--surface)' }}>{actions}</footer>}
-      </aside>
-    </>
-  )
-}
-
-function DetailCollection({ title, value }: { title: string; value: unknown }) {
-  const values = Array.isArray(value) ? value : value && typeof value === 'object' ? [value] : []
-  if (!values.length) return null
-  const objectRows = values.filter((row): row is DetailRecord => Boolean(row) && typeof row === 'object' && !Array.isArray(row))
-  const primitiveRows = values.filter((row) => !row || typeof row !== 'object')
-  const columns = objectRows.length
-    ? Array.from(new Set(objectRows.flatMap((row) => Object.keys(row)))).filter((key) => !hiddenKeys.has(key)).slice(0, 6)
-    : []
-
-  return <section style={{ marginTop: 18 }}>
-    <div style={{ marginBottom: 8, color: 'var(--text)', fontSize: 12.5, fontWeight: 800 }}>{title} <span style={{ color: 'var(--text-faint)', fontWeight: 600 }}>({values.length})</span></div>
-    {objectRows.length > 0 && <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
-      <div style={{ minWidth: Math.max(420, columns.length * 130) }}>
-        <div style={{ display: 'grid', gridTemplateColumns: `repeat(${columns.length},minmax(120px,1fr))`, background: 'var(--surface-2)', borderBottom: '1px solid var(--border)' }}>
-          {columns.map((column) => <div key={column} style={{ padding: '8px 10px', color: 'var(--text-faint)', fontSize: 11.5, fontWeight: 800, textTransform: 'uppercase' }}>{humanise(column)}</div>)}
-        </div>
-        {objectRows.map((row, index) => <div key={String(row.id || index)} style={{ display: 'grid', gridTemplateColumns: `repeat(${columns.length},minmax(120px,1fr))`, borderBottom: index < objectRows.length - 1 ? '1px solid var(--border)' : undefined }}>
-          {columns.map((column) => <div key={column} style={{ padding: '9px 10px', overflow: 'hidden', color: 'var(--text-muted)', fontSize: 12, textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displayValue(row[column])}</div>)}
-        </div>)}
-      </div>
-    </div>}
-    {primitiveRows.length > 0 && <div style={{ padding: 12, border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text-muted)', fontSize: 12, lineHeight: 1.6 }}>{primitiveRows.map(displayValue).join(', ')}</div>}
-  </section>
-}
-
-function isCollection(value: unknown): boolean {
-  return Array.isArray(value)
-}
-
-function isObject(value: unknown): boolean {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
-}
-
-function humanise(value: string): string {
-  return value
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (letter) => letter.toUpperCase())
-}
-
-function displayValue(value: unknown): string {
-  if (value === null || value === undefined || value === '') return '—'
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
-  if (typeof value === 'number') return Number.isFinite(value) ? value.toLocaleString('en-UG') : '—'
-  if (typeof value === 'object') return Array.isArray(value) ? `${value.length} records` : '—'
-  const text = String(value)
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text)) {
-    const date = new Date(text)
-    if (!Number.isNaN(date.getTime())) return new Intl.DateTimeFormat('en-UG', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+  const [tab,setTab]=useState<Tab>('overview')
+  const [query,setQuery]=useState('')
+  const view=describeRecord(record,preferredKeys)
+  const tabs: Array<{id:Tab;label:string;icon:string;count?:number}>=[
+    {id:'overview',label:'Overview',icon:'description'},
+    ...(view.related.length?[{id:'related' as const,label:'Related records',icon:'layers',count:view.related.reduce((count,key)=>count+(Array.isArray(record[key])?(record[key] as unknown[]).length:1),0)}]:[]),
+    ...(view.hasAudit||view.recordedDates.length||activityUnavailable||activityLoading?[{id:'activity' as const,label:'Activity',icon:'history',count:view.timeline.length||undefined}]:[]),
+  ]
+  const active=tabs.some(t=>t.id===tab)?tab:'overview'
+  const status=typeof record.status==='string'?record.status:''
+  const name=subtitle||String(record.name||view.reference||record.id||title)
+  const showReference=view.reference&&view.reference!==name
+  const labelFor=(key:string)=>labels[key]||humaniseDetail(key)
+  const term=query.trim().toLocaleLowerCase()
+  const fields=view.simple.filter(key=>!term||[labelFor(key),formatDetail(record[key],key)].some(value=>value.toLocaleLowerCase().includes(term)))
+  useEffect(()=>{setTab('overview');setQuery('')},[title,record.id])
+  useEffect(()=>{if(bodyRef.current)bodyRef.current.scrollTop=0},[active])
+  const selectTab=(next:Tab,focus=false)=>{
+    setTab(next)
+    if(focus)tabRef.current?.querySelector<HTMLButtonElement>('[data-tab="'+next+'"]')?.focus()
   }
-  return text.includes('_') ? humanise(text) : text
+
+  return <>
+    <div className="record-detail-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)onClose()}}/>
+    <aside ref={drawerRef} tabIndex={-1} className="record-detail-drawer axis-record-detail" role="dialog" aria-modal="true" aria-label={/details$/i.test(title)?title:title+' details'} aria-busy={loading}>
+      <header className="axis-detail-header">
+        <div className="axis-detail-identity">
+          {record.photo||record.photoUrl||record.photo_url
+            ? <Avatar src={String(record.photo||record.photoUrl||record.photo_url)} name={name} size={48} radius={10}/>
+            : <span className="axis-detail-mark"><Icon name="description" size={23}/></span>}
+          <div className="axis-detail-heading"><p>{title}</p><h2>{name}</h2>
+            {!loading&&!error&&showReference&&<span className="axis-detail-reference">{view.reference}</span>}
+          </div>
+          <button type="button" onClick={onClose} title="Close details" aria-label="Close details" data-drawer-initial-focus className="axis-detail-close"><Icon name="close" size={19}/></button>
+        </div>
+        {!loading&&!error&&<div className="axis-detail-header-meta">
+          {status&&<span style={chipStyleFor(status)}>{statusPresentation(status).label}</span>}
+          <span className="axis-detail-context"><Icon name="verified_user" size={14}/> {actions?'Record details':'Record view'}</span>
+        </div>}
+      </header>
+      {!loading&&!error&&<div className="axis-detail-tabs" ref={tabRef} role="tablist" aria-label="Record detail sections">
+        {tabs.map((item,index)=><button key={item.id} id={id+'-'+item.id} type="button" role="tab" data-tab={item.id}
+          aria-selected={active===item.id} aria-controls={id+'-panel-'+item.id} tabIndex={active===item.id?0:-1}
+          onClick={()=>selectTab(item.id)} onKeyDown={event=>{
+            const step=event.key==='ArrowRight'?1:event.key==='ArrowLeft'?-1:0
+            const next=step?tabs[(index+step+tabs.length)%tabs.length]:event.key==='Home'?tabs[0]:event.key==='End'?tabs.at(-1):undefined
+            if(next){event.preventDefault();selectTab(next.id,true)}
+          }}><Icon name={item.icon} size={16}/><span>{item.label}</span>{item.count!==undefined&&<small>{item.count}</small>}</button>)}
+      </div>}
+      <div ref={bodyRef} className="axis-detail-body">
+        {loading?<div className="axis-document-skeleton" role="status" aria-label="Loading authorised document details">{Array.from({length:6},(_,i)=><span key={i}/>)}</div>
+        :error?<div className="axis-detail-error" role="alert"><Icon name="error_outline" size={21}/><div><h3>Record unavailable</h3><p>{error}</p>{onRetry&&<button type="button" className="mc-action" onClick={onRetry}>Retry</button>}</div></div>
+        :<>{tabs.map(item=><section role="tabpanel" key={item.id} id={id+'-panel-'+item.id} aria-labelledby={id+'-'+item.id} hidden={active!==item.id} tabIndex={active===item.id?0:-1}>
+          {item.id==='overview'&&<>
+            <div className="axis-detail-section-head"><div><h3>Record information</h3><p>{view.simple.length} fields available</p></div></div>
+            {view.simple.length>7&&<div className="axis-detail-search"><Icon name="search" size={17}/><input type="search" aria-label="Find a record field" placeholder="Find a field or value…" value={query} onChange={event=>setQuery(event.target.value)}/>{query&&<button type="button" aria-label="Clear field search" onClick={()=>setQuery('')}><Icon name="close" size={16}/></button>}</div>}
+            <dl className="axis-detail-fields">{fields.map(key=><div key={key} className="axis-detail-field"><dt>{labelFor(key)}</dt><dd>{normalizedKey(key)==='status'&&typeof record[key]==='string'?<span style={chipStyleFor(String(record[key]))}>{statusPresentation(String(record[key])).label}</span>:formatDetail(record[key],key)}</dd></div>)}</dl>
+            {!fields.length&&<div className="axis-detail-empty">{term?'No fields match your search.':'No record fields were returned.'}{term&&<button type="button" className="mc-action" onClick={()=>setQuery('')}>Clear search</button>}</div>}
+          </>}
+          {item.id==='related'&&<><div className="axis-detail-section-head"><div><h3>Related records</h3><p>Information returned with this record.</p></div></div>{view.related.map(key=><DetailCollection key={key} title={labelFor(key)} value={record[key]}/>)}</>}
+          {item.id==='activity'&&<>
+            <div className="axis-detail-section-head"><div><h3>Activity history</h3><p>Server-recorded events only.</p></div></div>
+            {activityLoading&&<div className="axis-detail-notice" role="status"><Icon name="history" size={17}/> Loading recorded activity…</div>}
+            {activityUnavailable&&<div className="axis-detail-notice"><Icon name="info" size={17}/> Audit history is unavailable for this record or your role.</div>}
+            {view.hasAudit&&!view.timeline.length&&!activityUnavailable&&<div className="axis-detail-empty">No audit events were returned.</div>}
+            {!!view.timeline.length&&<ol className="axis-detail-timeline" aria-label="Recorded audit events">{view.timeline.map(event=><li key={event.key}>
+              <span className="axis-detail-event-mark"><Icon name="history" size={15}/></span><div><strong>{event.title}</strong><p>{event.actor||'Actor not recorded'}{event.timestamp&&<> · <time dateTime={event.timestamp}>{formatDetail(event.timestamp)}</time></>}</p>{event.sequence!==null&&<small>Event #{event.sequence}</small>}{event.evidence&&<details><summary>Verification reference</summary><code>{event.evidence}</code></details>}</div>
+            </li>)}</ol>}
+            {!!view.recordedDates.length&&<section className="axis-detail-date-section"><h3>Recorded dates</h3><p>These are record timestamps, not independent audit events.</p><dl className="axis-detail-fields">{view.recordedDates.map(date=><div className="axis-detail-field" key={date.key}><dt>{date.title}</dt><dd><time dateTime={date.timestamp}>{formatDetail(date.timestamp)}</time></dd></div>)}</dl></section>}
+          </>}
+        </section>)}</>}
+      </div>
+      {!loading&&!error&&actions&&<footer className="axis-detail-footer"><div><span>Available actions</span><p>Only actions permitted for your role.</p></div><div className="axis-detail-footer-actions">{actions}</div></footer>}
+    </aside>
+  </>
 }
 
-const headerStyle: CSSProperties = {
-  minHeight: 76,
-  display: 'flex',
-  alignItems: 'center',
-  gap: 12,
-  padding: '14px 18px',
-  borderBottom: '1px solid var(--border)',
-  background: 'var(--surface)',
-}
-
-const closeButton: CSSProperties = {
-  width: 32,
-  height: 32,
-  flex: 'none',
-  display: 'grid',
-  placeItems: 'center',
-  border: 0,
-  borderRadius: 7,
-  background: 'var(--surface-2)',
-  color: 'var(--text-muted)',
-  cursor: 'pointer',
-}
-
-const fieldStyle: CSSProperties = {
-  minHeight: 70,
-  padding: 12,
-  borderRight: '1px solid var(--border)',
-  borderBottom: '1px solid var(--border)',
-}
-
-const labelStyle: CSSProperties = {
-  color: 'var(--text-faint)',
-  fontSize: 11.5,
-  fontWeight: 800,
-  letterSpacing: '.05em',
-  textTransform: 'uppercase',
-}
-
-const valueStyle: CSSProperties = {
-  marginTop: 6,
-  overflowWrap: 'anywhere',
-  color: 'var(--text)',
-  fontSize: 12,
-  fontWeight: 650,
-  lineHeight: 1.45,
+function DetailCollection({title,value}:{title:string;value:unknown}){
+ const values=Array.isArray(value)?value:isRecord(value)?[value]:[]
+ const rows=values.filter(isRecord)
+ const primitives=values.filter(item=>!isRecord(item)&&!Array.isArray(item))
+ // Retain the existing authorized record projection; never expand unbounded nested metadata.
+ const columns=Array.from(new Set(rows.flatMap(row=>Object.keys(row)))).filter(visibleDetailKey).slice(0,6)
+ return <details open className="axis-detail-collection">
+  <summary><span><Icon name="layers" size={16}/>{title}</span><small>{values.length} {values.length===1?'record':'records'}</small><Icon name="expand_more" size={16}/></summary>
+  {!values.length&&<p className="axis-detail-empty">No related records returned.</p>}
+  {!!rows.length&&!!columns.length&&<div className="axis-detail-related-scroll" tabIndex={0} aria-label={title+' table'}><table><thead><tr>{columns.map(column=><th scope="col" key={column}>{humaniseDetail(column)}</th>)}</tr></thead><tbody>{rows.map((row,index)=><tr key={String(row.id||'')+'-'+index}>{columns.map(column=><td key={column}>{formatDetail(row[column],column)}</td>)}</tr>)}</tbody></table></div>}
+  {!!primitives.length&&<ul className="axis-detail-value-list">{primitives.map((entry,index)=><li key={index}>{formatDetail(entry)}</li>)}</ul>}
+ </details>
 }

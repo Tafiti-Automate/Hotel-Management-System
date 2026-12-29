@@ -1,0 +1,136 @@
+/* One shared detail shell; the contents and actions still come from the caller. */
+.application-root.screen-app .record-detail-drawer.axis-record-detail {
+  width:min(640px,96vw) !important; max-height:100dvh;
+  background:var(--surface) !important; color:var(--text);
+  border-left:1px solid var(--border) !important;
+  box-shadow:-12px 0 48px rgb(18 44 36 / 18%) !important;
+}
+.application-root.screen-app .axis-record-detail > .axis-detail-header {
+  flex:0 0 auto; padding:20px 22px 15px !important; min-height:0 !important;
+  border-bottom:1px solid var(--border); background:var(--surface) !important;
+}
+.axis-detail-identity {display:flex;align-items:flex-start;gap:13px}
+.axis-detail-mark {display:grid;place-items:center;width:48px;height:48px;flex:none;border-radius:12px;color:var(--accent);background:var(--accent-soft)}
+.axis-detail-heading {flex:1;min-width:0}
+.application-root.screen-app .axis-record-detail .axis-detail-heading p {
+  margin:0 0 4px !important;color:var(--text-muted) !important;font-size:11px !important;
+  font-weight:700;letter-spacing:.055em;text-transform:uppercase;overflow-wrap:anywhere
+}
+.application-root.screen-app .axis-record-detail .axis-detail-heading h2 {
+  margin:0 !important;color:var(--text) !important;line-height:1.25 !important;
+  font-size:22px !important;font-weight:730;overflow-wrap:anywhere
+}
+.axis-detail-reference {display:block;margin-top:5px;font-size:12px;color:var(--text-muted);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.application-root.screen-app .axis-detail-close {display:grid;place-items:center;flex:none;width:40px;height:40px;min-height:40px;padding:0;border:1px solid var(--border);background:var(--surface);color:var(--text-muted);border-radius:9px;cursor:pointer}
+.application-root.screen-app .axis-detail-close:hover {background:var(--surface-2);color:var(--text)}
+.axis-detail-header-meta {display:flex;align-items:center;gap:10px;padding:12px 0 0}
+.axis-detail-context {display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--text-muted)}
+.application-root.screen-app .axis-record-detail > .axis-detail-tabs {display:flex;flex:0 0 auto;align-items:stretch;gap:4px;padding:0 13px !important;background:var(--surface);border-bottom:1px solid var(--border);overflow-x:auto}
+.application-root.screen-app .axis-detail-tabs button {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:none;
+  border:0;border-bottom:2px solid transparent;border-radius:0;
+  background:transparent;color:var(--text-muted);font:inherit;font-size:12px !important;font-weight:650;
+  min-height:48px;padding:8px 12px;cursor:pointer;white-space:nowrap
+}
+.application-root.screen-app .axis-detail-tabs button[aria-selected=true] {border-bottom-color:var(--accent);color:var(--text);background:var(--surface-2)}
+.axis-detail-tabs button:hover {background:var(--surface-2)}
+.axis-detail-tabs small {border-radius:99px;padding:2px 6px;background:var(--accent-soft);color:var(--text-muted);font-size:10px}
+.application-root.screen-app .axis-record-detail > .axis-detail-body {
+  flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:20px 22px 24px !important;background:var(--surface-2)
+}
+.axis-detail-body [hidden] {display:none !important}
+.axis-detail-section-head {display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:14px}
+.application-root.screen-app .axis-record-detail :is(.axis-detail-section-head,.axis-detail-date-section,.axis-detail-error) h3 {
+  margin:0 !important;color:var(--text) !important;font-size:15px !important;font-weight:720;line-height:1.4
+}
+.application-root.screen-app .axis-record-detail :is(.axis-detail-section-head,.axis-detail-date-section,.axis-detail-error) p {
+  font-size:12px !important;color:var(--text-muted);margin:4px 0 0 !important;line-height:1.5;
+}
+.axis-detail-search {display:flex;align-items:center;gap:9px;min-height:43px;margin-bottom:14px;padding:0 12px;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--text-muted)}
+.application-root.screen-app .axis-detail-search input {flex:1;min-width:0;border:0 !important;outline:0;box-shadow:none !important;background:transparent !important;font:inherit;color:var(--text);padding:8px 0 !important}
+.axis-detail-search:focus-within {outline:2px solid var(--accent);outline-offset:1px}
+.axis-detail-search button {display:grid;place-items:center;border:0;background:transparent;color:var(--text-muted);padding:5px;cursor:pointer}
+.axis-detail-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0;border:1px solid var(--border);border-radius:11px;overflow:hidden;background:var(--surface)}
+.axis-detail-field {min-width:0;padding:14px 15px;border-right:1px solid var(--border);border-bottom:1px solid var(--border)}
+.axis-detail-field:nth-child(2n){border-right:0}
+.axis-detail-field:nth-last-child(-n+2):nth-child(odd):nth-last-child(2),.axis-detail-field:last-child {border-bottom:0}
+.axis-detail-field:last-child:nth-child(odd){grid-column:1/-1;border-right:0}
+.axis-detail-field dt {font-size:11px;font-weight:650;color:var(--text-muted);margin:0 0 7px;overflow-wrap:anywhere}
+.axis-detail-field dd {font-size:13px;line-height:1.55;color:var(--text);font-weight:550;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font-variant-numeric:tabular-nums}
+.axis-detail-empty,.axis-detail-notice {font-size:12px;color:var(--text-muted);background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:14px;margin:8px 0;line-height:1.55}
+.axis-detail-empty button {display:block;margin-top:8px}
+.axis-detail-notice {display:flex;gap:9px;align-items:flex-start}
+.axis-detail-collection {background:var(--surface);border:1px solid var(--border);border-radius:10px;margin-bottom:12px;overflow:hidden}
+.axis-detail-collection summary {list-style:none;display:flex;align-items:center;gap:8px;min-height:43px;padding:10px 12px;cursor:pointer;color:var(--text);border-bottom:1px solid transparent}
+.axis-detail-collection summary::-webkit-details-marker {display:none}
+.axis-detail-collection[open] summary {border-bottom-color:var(--border)}
+.axis-detail-collection summary>span {display:flex;align-items:center;gap:8px;flex:1;min-width:0;font-size:13px;font-weight:650}
+.axis-detail-collection summary small {font-size:11px;color:var(--text-muted)}
+.axis-detail-related-scroll {overflow:auto;max-height:380px;overscroll-behavior:contain}
+.axis-detail-related-scroll table {border-collapse:separate;border-spacing:0;width:100%;min-width:100%}
+.axis-detail-related-scroll :is(th,td) {min-width:105px;text-align:left;padding:10px 12px;font-size:12px;line-height:1.5;vertical-align:top;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.axis-detail-related-scroll th {position:sticky;top:0;background:var(--surface-2);color:var(--text-muted);z-index:1;font-size:11px;font-weight:650}
+.axis-detail-related-scroll td {white-space:normal;color:var(--text)}
+.axis-detail-related-scroll tbody tr:last-child td {border-bottom:0}
+.axis-detail-value-list {margin:0;padding:12px 18px 12px 30px;font-size:12px;color:var(--text);overflow-wrap:anywhere}
+.axis-detail-timeline {margin:0;padding:4px 0 8px;list-style:none}
+.axis-detail-timeline li {display:grid;grid-template-columns:32px minmax(0,1fr);gap:10px;position:relative;padding:0 0 20px}
+.axis-detail-timeline li:not(:last-child)::after {content:'';position:absolute;left:15px;top:30px;bottom:0;width:1px;background:var(--border)}
+.axis-detail-event-mark {display:grid;place-items:center;width:32px;height:32px;border-radius:99px;color:var(--accent);background:var(--accent-soft);z-index:1}
+.axis-detail-timeline li>div {background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:12px}
+.axis-detail-timeline strong {font-size:13px;color:var(--text)}
+.axis-detail-timeline p,.axis-detail-timeline small {margin:6px 0 0;font-size:12px;color:var(--text-muted);line-height:1.5}
+.axis-detail-timeline details {margin-top:8px;font-size:11px;color:var(--text-muted)}
+.axis-detail-timeline summary {cursor:pointer}
+.axis-detail-timeline code {display:block;overflow-wrap:anywhere;margin-top:5px}
+.axis-detail-date-section {margin-top:12px}
+.axis-detail-date-section .axis-detail-fields {margin-top:12px}
+.axis-detail-error {display:flex;align-items:flex-start;gap:10px;padding:16px;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--bad)}
+.axis-detail-error button {margin-top:12px}
+.application-root.screen-app .axis-record-detail > .axis-detail-footer {flex:0 0 auto;margin-top:0;padding:13px 22px 16px !important;background:var(--surface) !important;border-top:1px solid var(--border);max-height:35dvh;overflow:auto}
+.axis-detail-footer>div:first-child {display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:9px}
+.axis-detail-footer>div:first-child span {font-size:12px;font-weight:700;color:var(--text)}
+.axis-detail-footer>div:first-child p {font-size:11px;color:var(--text-muted);margin:0}
+.axis-detail-footer-actions {display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.application-root.screen-app .axis-detail-footer-actions button {min-height:38px;max-width:100%;height:auto !important;white-space:normal}
+.axis-record-detail :is(button,summary,[tabindex="0"]):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:650px){
+ .application-root.screen-app .record-detail-drawer.axis-record-detail{width:100vw!important;max-width:100vw!important}
+ .application-root.screen-app .axis-record-detail>.axis-detail-header{padding:16px 14px 12px!important}
+ .application-root.screen-app .axis-record-detail .axis-detail-heading h2{font-size:19px!important}
+ .application-root.screen-app .axis-record-detail>.axis-detail-body,.application-root.screen-app .axis-record-detail>.axis-detail-footer{padding:14px!important}
+ .application-root.screen-app .axis-record-detail>.axis-detail-tabs{padding:0 8px!important}
+ .application-root.screen-app .axis-detail-tabs button{padding:8px;gap:5px;min-height:48px}
+ .axis-detail-field{padding:12px 10px}
+ .axis-detail-footer>div:first-child{display:block}
+ .axis-detail-footer-actions{justify-content:flex-start}
+ .application-root.screen-app .axis-detail-footer-actions button,.application-root.screen-app .axis-detail-close{min-height:44px}
+}
+@media(prefers-reduced-motion:reduce){.axis-record-detail,.record-detail-backdrop{animation:none!important}}
+
+/* Status shortcuts are a visual filter over the existing authorised row set. */
+.application-root.screen-app .axis-register-quick-filter {display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:9px 12px;background:var(--surface);border-bottom:1px solid var(--border)}
+.application-root.screen-app .axis-register-quick-filter button {display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 9px;border:1px solid var(--border);border-radius:7px;color:var(--text-muted);background:var(--surface);font:inherit;font-size:12px!important;cursor:pointer}
+.application-root.screen-app .axis-register-quick-filter button[aria-pressed=true] {background:var(--accent-soft);border-color:var(--accent);color:var(--text);font-weight:650}
+.axis-register-quick-filter button small {font-size:11px;min-width:18px;text-align:center;border-radius:99px;background:var(--surface-2);padding:1px 4px;font-variant-numeric:tabular-nums}
+.axis-filter-dot {width:7px;height:7px;border-radius:50%;background:var(--text-muted);flex:none}
+.axis-register-quick-filter button[data-tone=good] .axis-filter-dot {background:var(--good)}
+.axis-register-quick-filter button[data-tone=pending] .axis-filter-dot,.axis-register-quick-filter button[data-tone=attention] .axis-filter-dot {background:var(--warn)}
+.axis-register-quick-filter button[data-tone=danger] .axis-filter-dot {background:var(--bad)}
+.axis-register-quick-filter button[data-tone=progress] .axis-filter-dot,.axis-register-quick-filter button[data-tone=financial] .axis-filter-dot {background:var(--accent)}
+.axis-register-more-status {font-size:11px;color:var(--text-muted)}
+.application-root.screen-app .axis-register-actions-heading {display:grid;place-items:center;font-size:11px;font-weight:650;color:var(--text-muted)}
+.application-root.screen-app .axis-register-viewport:focus-visible,.application-root.screen-app .axis-register-viewport .data-row:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+@media(min-width:1041px) and (pointer:fine) {
+ .application-root.screen-app .axis-register-viewport {position:relative;overflow:auto;max-height:min(57dvh,620px);overscroll-behavior:contain}
+ .application-root.screen-app .axis-register-viewport :is(.data-head,.data-row) {min-width:max(100%,var(--axis-register-min-width));padding-inline:8px!important}
+ .application-root.screen-app .axis-register-viewport .data-head {position:sticky;top:0;z-index:5}
+ .application-root.screen-app .axis-register-viewport :is(.data-head,.data-row)>div:first-child {position:sticky;left:0;z-index:2;background:var(--surface);align-self:stretch}
+ .application-root.screen-app .axis-register-viewport :is(.data-head,.data-row)>[data-primary=true] {position:sticky;left:36px;z-index:2;background:var(--surface)!important;align-self:stretch;box-shadow:1px 0 var(--border)}
+ .application-root.screen-app .axis-register-viewport .data-head>div:first-child,.application-root.screen-app .axis-register-viewport .data-head>[data-primary=true] {z-index:6;background:var(--surface-2)!important}
+}
+@media(max-width:1040px),(pointer:coarse){
+ .application-root.screen-app .axis-register-quick-filter button {min-height:40px}
+}
+
+.axis-enterprise-row-actions{display:inline-flex;align-items:center;justify-content:flex-end;gap:2px;white-space:nowrap}

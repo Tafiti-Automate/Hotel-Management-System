@@ -7,7 +7,7 @@ import RecordDetailDrawer from './RecordDetailDrawer'
 import {getPermittedNavigation} from './Sidebar'
 import {searchRoleNavigation} from '../features/shared/roleNavigation'
 import {useDrawerFocus} from '../lib/useDrawerFocus'
-import { captureSessionGuard, fetchCommandDocument, searchGlobalCommands, type GlobalCommandHit } from '../lib/api'
+import { captureSessionGuard, errorMessage, fetchCommandDocument, fetchDocumentAuditTimeline, searchGlobalCommands, type GlobalCommandHit } from '../lib/api'
 
 interface SearchRecord {
   entity: EntityKey
@@ -20,7 +20,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
   const app = useApp()
   const [query, setQuery] = useState('')
   const [remoteResult,setRemoteResult]=useState<{query:string;scope:string;hits:GlobalCommandHit[];failed?:boolean}>({query:'',scope:'',hits:[]})
-  const scope=JSON.stringify([app.user.id,app.user.branchId,app.currentBranch,app.activeModule])
+  const scope=JSON.stringify([app.user.id,app.user.role,app.user.branchId,app.currentBranch,app.activeModule])
   const scopeRef=useRef(scope);scopeRef.current=scope
   const sameLookup=remoteResult.scope===scope&&remoteResult.query===query.trim()
   const remote=sameLookup?remoteResult.hits:[]
@@ -29,7 +29,12 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
   const [selected, setSelected] = useState<{
     hit: GlobalCommandHit
     record: Record<string, unknown>
+    loading:boolean
+    error?:string
+    activityUnavailable?:boolean
+    activityLoading?:boolean
   } | null>(null)
+  const detailGeneration=useRef(0)
   const input = useRef<HTMLInputElement>(null)
   const palette = useRef<HTMLElement>(null)
   useDrawerFocus(palette,open,onClose)
@@ -61,7 +66,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
     return () => { alive = false; window.clearTimeout(handle) }
   }, [query, open,scope])
 
-  useEffect(()=>{setSelected(null)},[scope])
+  useEffect(()=>{detailGeneration.current++;setSelected(null)},[scope])
 
   const results = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase()
@@ -105,28 +110,32 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
     app.navTo(route, label)
     onClose()
   }
+  const closeDocument=()=>{detailGeneration.current++;setSelected(null)}
   const openDocument = (hit: GlobalCommandHit) => {
-    setSelected({
-      hit,
-      record: {
-        id: hit.id, reference: hit.reference, status: hit.status,
-        description: hit.subtitle, source: hit.title,
-      },
-    })
+    const generation=++detailGeneration.current
+    setSelected({hit,record:{id:hit.id,reference:hit.reference},loading:true})
     onClose()
     const currentSession=captureSessionGuard()
-    const isCurrent=()=>currentSession()&&scopeRef.current===scope
-    void fetchCommandDocument(hit).then((record) => {
-      if(!isCurrent())return
-      setSelected((current) => current?.hit.id === hit.id&&current.hit.kind===hit.kind
-        ? { ...current, record }
-        : current)
-    }).catch((cause) => {
-      if(!isCurrent())return
-      setSelected((current) => current?.hit.id === hit.id&&current.hit.kind===hit.kind
-        ? { ...current, record: { ...current.record, detail: String(cause) } }
-        : current)
-    })
+    const isCurrent=()=>currentSession()&&scopeRef.current===scope&&detailGeneration.current===generation
+    void (async()=>{
+      try{
+        const record=await fetchCommandDocument(hit)
+        if(!isCurrent())return
+        const auditKind=hit.kind==='article'?null:hit.kind
+        const canRequestActivity=!!auditKind&&/^[0-9a-f-]{36}$/i.test(hit.id)
+        setSelected({hit,record,loading:false,activityLoading:canRequestActivity})
+        if(auditKind&&canRequestActivity){
+          try{
+            const audit=await fetchDocumentAuditTimeline(auditKind,hit.id)
+            if(isCurrent())setSelected({hit,record:{...record,audit_timeline:audit},loading:false})
+          }catch{
+            if(isCurrent())setSelected({hit,record,loading:false,activityUnavailable:true})
+          }
+        }
+      }catch(cause){
+        if(isCurrent())setSelected({hit,record:{id:hit.id,reference:hit.reference},loading:false,error:errorMessage(cause)})
+      }
+    })()
   }
 
   const handleInputKey = (event: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -244,7 +253,12 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
       title={selected.hit.title}
       subtitle={selected.hit.reference}
       record={selected.record}
-      onClose={() => setSelected(null)}
+      loading={selected.loading}
+      error={selected.error}
+      activityUnavailable={selected.activityUnavailable}
+      activityLoading={selected.activityLoading}
+      onRetry={()=>openDocument(selected.hit)}
+      onClose={closeDocument}
     />}
   </>
 }

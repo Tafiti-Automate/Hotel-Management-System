@@ -7,6 +7,7 @@ import { RowAction, RowActionMenu } from '../components/RowAction'
 import '../components/shared-form-table-ux.css'
 import { Avatar } from '../components/Avatar'
 import RecordDetailDrawer from '../components/RecordDetailDrawer'
+import RegisterStatusFilters from '../components/RegisterStatusFilters'
 import { cfg, type ColumnDef, type EntityKey, type Row } from '../lib/data'
 import { chipStyleFor, money } from '../lib/theme'
 import { helpText } from '../lib/help'
@@ -127,7 +128,7 @@ function RegisterView({viewKey}:{viewKey:string}) {
   const invalidDateRange=Boolean(dateFrom&&dateTo&&dateFrom>dateTo)
   const clearFilters=()=>{setStatusFilter('');setSupplierFilter('');setArticleFilter('');setCategoryFilter('');setDateFrom('');setDateTo('');app.setSearchTerm('');app.clearItemCategoryFilter()}
   const selectedCount=rows.filter(row=>selected.has(row.id)).length
-  const visibleColumns = config.cols.filter((column) => !hiddenColumns.has(column.key))
+  const visibleColumns = config.cols.filter((column,index) => index===0||!hiddenColumns.has(column.key))
   const columns = `36px ${visibleColumns.map((column) => column.w).join(' ')} 120px`
   const pageSize = 25
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize))
@@ -252,20 +253,22 @@ function RegisterView({viewKey}:{viewKey:string}) {
         {selectedCount>0&&<button type="button" className="axis-selection-badge" onClick={()=>setSelected(new Set())}>{selectedCount} selected · clear</button>}
         <span style={{ flex: 1 }} />
         <button aria-label="Export selected records" title="Export selected records" disabled={!selectedCount||invalidDateRange} onClick={() => exportRows(rows.filter((row) => selected.has(row.id)))} className="hover-surface2" style={{ ...iconCommand, opacity: selected.size ? 1 : .4 }}><Icon name="download_for_offline" size={19} /></button>
-        <div style={{ position: 'relative' }}><button aria-label="Choose columns" aria-expanded={columnsOpen} title="Choose columns" onClick={() => setColumnsOpen((open) => !open)} className="hover-surface2" style={iconCommand}><Icon name="view_column" size={18} /></button>{columnsOpen && <div style={{ position: 'absolute', right: 0, top: 36, zIndex: 10, width: 210, padding: 8, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 7, boxShadow: 'var(--shadow)' }}>{config.cols.map((column) => <label key={column.key} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 7, fontSize: 12, color: 'var(--text-muted)' }}><input type="checkbox" checked={!hiddenColumns.has(column.key)} onChange={() => setHiddenColumns((current) => { const next = new Set(current); next.has(column.key) ? next.delete(column.key) : next.add(column.key); return next })} />{column.label}</label>)}</div>}</div>
+        <div style={{ position: 'relative' }}><button aria-label="Choose columns" aria-expanded={columnsOpen} title="Choose columns" onClick={() => setColumnsOpen((open) => !open)} className="hover-surface2" style={iconCommand}><Icon name="view_column" size={18} /></button>{columnsOpen && <div style={{ position: 'absolute', right: 0, top: 36, zIndex: 10, width: 210, padding: 8, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 7, boxShadow: 'var(--shadow)' }}>{config.cols.map((column,index) => <label key={column.key} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 7, fontSize: 12, color: 'var(--text-muted)' }}><input type="checkbox" disabled={index===0} checked={index===0||!hiddenColumns.has(column.key)} onChange={() => setHiddenColumns((current) => { const next = new Set(current); next.has(column.key) ? next.delete(column.key) : next.add(column.key); return next })} />{column.label}</label>)}</div>}</div>
         <button aria-label="Refresh records" title="Refresh" onClick={app.refreshData} className="hover-surface2" style={iconCommand}><Icon name="refresh" size={18} /></button>
       </div>
 
+      {route!=='approvals'&&<RegisterStatusFilters statuses={unfilteredRows.map(row=>String(row.status||''))} total={unfilteredRows.length} active={statusFilter} onChange={setStatusFilter}/>}
       {invalidDateRange&&<p className="axis-form-error-summary" role="alert">Choose a From date on or before the To date. Clear the filters to start again.</p>}
-      <div className="data-table" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '0 0 8px 8px', overflow: 'hidden' }}>
+      <div className="data-table axis-register-container" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '0 0 8px 8px', overflow: 'hidden' }}>
+        <div className="axis-register-viewport" tabIndex={0} aria-label={config.title+' scrollable register'} style={{'--axis-register-min-width':Math.max(650,visibleColumns.length*105+156)+'px'} as CSSProperties}>
         <div className="data-head" style={{ display: 'grid', gridTemplateColumns: columns, padding: '0 8px', background: 'var(--surface-2)', borderBottom: '1px solid var(--border)', position: 'sticky', top: 0, zIndex: 2 }}>
           <div style={{ display: 'grid', placeItems: 'center' }}><input aria-label="Select all records on this page" type="checkbox" checked={pageRows.length > 0 && pageRows.every((row) => selected.has(row.id))} onChange={(event) => setSelected((current) => { const next = new Set(current); pageRows.forEach((row) => event.target.checked ? next.add(row.id) : next.delete(row.id)); return next })} /></div>
-          {visibleColumns.map((column) => <button title={helpText(column.label)} onClick={() => toggleSort(column.key)} key={column.key} style={{ padding: '11px 12px', border: 0, background: 'transparent', color: 'var(--text-muted)', fontSize: 12, fontWeight: 650, letterSpacing: '.045em', textTransform: 'uppercase', display: 'flex', gap: 4, justifyContent: column.align === 'right' ? 'flex-end' : undefined, cursor: 'pointer' }}>{column.label}{helpText(column.label) && <Icon name="info" size={13} color="var(--text-faint)" />}{sortKey === column.key && <Icon name={sortDirection === 'asc' ? 'arrow_upward' : 'arrow_downward'} size={13} />}</button>)}
-          <div />
+          {visibleColumns.map((column,index) => <button data-primary={index===0?'true':undefined} title={helpText(column.label)} onClick={() => toggleSort(column.key)} key={column.key} style={{ padding: '11px 12px', border: 0, background: 'transparent', color: 'var(--text-muted)', fontSize: 12, fontWeight: 650, letterSpacing: '.045em', textTransform: 'uppercase', display: 'flex', gap: 4, justifyContent: column.align === 'right' ? 'flex-end' : undefined, cursor: 'pointer' }}>{column.label}{helpText(column.label) && <Icon name="info" size={13} color="var(--text-faint)" />}{sortKey === column.key && <Icon name={sortDirection === 'asc' ? 'arrow_upward' : 'arrow_downward'} size={13} />}</button>)}
+          <div className="axis-register-actions-heading">Actions</div>
         </div>
 
         {pageRows.map((row) => (
-          <div key={row.id} onClick={() => openRow(row)} className="data-row hover-surface2" style={{ minHeight: 50, display: 'grid', gridTemplateColumns: columns, alignItems: 'center', padding: '0 8px', borderBottom: '1px solid var(--border)', cursor: 'pointer' }}>
+          <div key={row.id} tabIndex={0} aria-label={'Open record '+String(row.name||row.reference||row.id)} onClick={event=>{if(!(event.target as HTMLElement).closest('button,input,select,a,textarea,label,[role="button"]'))openRow(row)}} onKeyDown={event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();openRow(row)}}} className="data-row hover-surface2" style={{ minHeight: 50, display: 'grid', gridTemplateColumns: columns, alignItems: 'center', padding: '0 8px', borderBottom: '1px solid var(--border)', cursor: 'pointer' }}>
             <div style={{ display: 'grid', placeItems: 'center' }}><input aria-label={'Select record '+String(row.name||row.reference||row.id)} type="checkbox" checked={selected.has(row.id)} onClick={(event) => event.stopPropagation()} onChange={(event) => setSelected((current) => { const next = new Set(current); event.target.checked ? next.add(row.id) : next.delete(row.id); return next })} /></div>
             {visibleColumns.map((column, index) => {
               const value = valueFor(column, row)
@@ -320,6 +323,7 @@ function RegisterView({viewKey}:{viewKey:string}) {
             {app.apiStatus === 'idle' && <><strong>Connecting</strong><p>Preparing your authorised workspace…</p></>}
           </div>
         )}
+        </div>
         <div className="list-footer" style={{ minHeight: 48, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 18px', background: 'var(--surface-2)', color: 'var(--text-muted)', fontSize: 12 }}>
           <span><b style={{ color: 'var(--text)', fontWeight: 600 }}>{rows.length}</b> records · {selected.size} selected</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}><button disabled={page === 1} onClick={() => setPage((value) => Math.max(1, value - 1))} style={pager}><Icon name="chevron_left" size={17} /></button><span style={{ padding: '0 7px', color: 'var(--text)', fontWeight: 600 }}>{page} / {pageCount}</span><button disabled={page === pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))} style={pager}><Icon name="chevron_right" size={17} /></button></div>

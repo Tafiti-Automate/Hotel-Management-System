@@ -1,8 +1,9 @@
 // Only display preferences are persisted. Never store search terms, records,
 // selection, filters or operational data in a view preference.
 export type RegisterView={compact:boolean;pinFirst:boolean;hidden:string[]}
-export const defaultRegisterView: RegisterView={compact:false,pinFirst:false,hidden:[]}
+export const defaultRegisterView: RegisterView={compact:false,pinFirst:true,hidden:[]}
 export function normalizeRegisterView(value:unknown,optionalColumns:readonly string[]):RegisterView{
+ if(value===null||value===undefined)return {...defaultRegisterView,hidden:[]}
  const v=value&&typeof value==='object'?value as Partial<RegisterView>:{}
  const allowed=new Set(optionalColumns)
  return {compact:v.compact===true,pinFirst:v.pinFirst===true,
