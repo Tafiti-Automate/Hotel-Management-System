@@ -200,3 +200,32 @@ till_cashier=retail_till_person("Cashier","qa-retail-till-cashier","QA-TILL-CASH
 till_manager=retail_till_person("General Manager","qa-retail-till-manager","QA-TILL-MANAGER")
 OutletAssignment.objects.create(employee=till_cashier,outlet=market,is_active=True)
 RetailTill.objects.create(store=market,cashier=till_cashier,business_date=timezone.localdate()-timedelta(days=5),opening_float=Decimal("2000000"))
+
+# Same stock pool, loose selling unit and six-pack offer. Three available loose
+# items must not enable the six-pack. No payment or stock posting is performed.
+from apps.inventory.models import ItemUnitPrice, RetailOffer, RetailBarcode, RetailPrice
+controller_user=get_user_model().objects.get(username="qa-retail-controller")
+qa_piece=UnitOfMeasure.objects.create(name="QA checkout piece",abbreviation="QA-PCS")
+qa_pack=UnitOfMeasure.objects.create(name="QA checkout six-pack",abbreviation="QA-SIX")
+qa_item=Item.objects.create(category=category,name="QA checkout packaged merchandise",sku="QA-PACK",
+    base_unit=qa_piece,unit="QA-PCS",business_type="resale_revenue",reorder_level=0)
+ItemUnitPrice.objects.create(item=qa_item,unit=qa_pack,conversion_factor=6)
+InventoryBalance.objects.create(item=qa_item,store=market,quantity_in_stock=6,quantity_reserved=2,
+    quantity_quarantined=1,weighted_average_cost=100)
+for qa_unit,factor,barcode in [(qa_piece,1,"0000611"),(qa_pack,6,"0000612")]:
+    offer=RetailOffer.objects.create(store=market,item=qa_item,unit=qa_unit,conversion_factor=factor,created_by=controller_user)
+    RetailBarcode.objects.create(store=market,offer=offer,code=barcode)
+    RetailPrice.objects.create(offer=offer,effective_date=timezone.localdate(),retail_price=100*factor,
+        tax_category="standard",tax_rate=18,evidence="Fictional checkout validation",created_by=controller_user)
+
+# Fractional weighed offer with less than one kilogram available.
+qa_kg=UnitOfMeasure.objects.create(name="QA checkout kilogram",abbreviation="QA-KG")
+qa_weighted=Item.objects.create(category=category,name="QA checkout measured produce",sku="QA-WEIGH",
+    base_unit=qa_kg,unit="QA-KG",business_type="resale_revenue",reorder_level=0)
+InventoryBalance.objects.create(item=qa_weighted,store=market,quantity_in_stock=Decimal("0.375"),
+    weighted_average_cost=Decimal("50"))
+qa_weight_offer=RetailOffer.objects.create(store=market,item=qa_weighted,unit=qa_kg,
+    weighted=True,conversion_factor=1,created_by=controller_user)
+RetailBarcode.objects.create(store=market,offer=qa_weight_offer,code="0000613")
+RetailPrice.objects.create(offer=qa_weight_offer,effective_date=timezone.localdate(),retail_price=100,
+    tax_category="standard",tax_rate=18,evidence="Fictional weighed checkout validation",created_by=controller_user)

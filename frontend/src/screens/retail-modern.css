@@ -66,3 +66,15 @@
  .retail-preview .rc-product-list .rc-product>.rc-product-top{justify-self:start}
 }
 }
+
+/* Prices and pack labels must remain inside the tile even for long product
+   names, especially on the two-column mobile register. Preserve list mode. */
+@media screen {
+ .retail-pos .rc-product-grid:not(.rc-product-list){grid-auto-rows:minmax(min-content,max-content);align-content:start}
+ .application-root.screen-app .retail-pos .rc-product-grid:not(.rc-product-list) .rc-product{
+  height:auto!important;max-height:none!important;min-width:0;white-space:normal!important;align-self:stretch
+ }
+ .retail-pos .rc-product-grid:not(.rc-product-list) .rc-product>:is(strong,small,.rc-product-top,.rc-product-price){
+  flex-shrink:0;min-width:0;overflow-wrap:anywhere;
+ }
+}
