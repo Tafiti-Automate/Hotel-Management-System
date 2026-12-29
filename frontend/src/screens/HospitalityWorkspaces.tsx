@@ -4,7 +4,7 @@ import FrontOfficeDialog from '../components/FrontOfficeDialog'
 import RoomStatusBoard from '../components/RoomStatusBoard'
 import ConfirmTransaction from '../components/ConfirmTransaction'
 import { workspaceScope } from '../features/shared/registerContinuity'
-import { getSessionGeneration } from '../lib/api'
+import { getSessionGeneration, captureSessionGuard } from '../lib/api'
 import {OperationMetrics,ReservationTabs} from '../components/FrontOfficeOperations'
 import {reportingToday} from '../features/shared/profitabilityPeriod'
 import {availabilityKey,reservationMatches,reservationsForView,roomState,roomTypeLabel,guestLabel,stayNights,billingSummaries,folioBalance,type ReservationView,type FolioBalance} from '../features/shared/frontOfficeExperience'
@@ -15,7 +15,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Icon } from '../components/Icon'
 import MenuItemPhoto from '../components/MenuItemPhoto'
 import RestaurantTableCard from '../components/RestaurantTableCard'
-import { tableServiceState,tableServiceLabel,tableServiceCounts,openTableCheck,type TableServiceState } from '../features/shared/fbPresentation'
+import { tableServiceState,tableServiceLabel,tableServiceCounts,openTableCheck,filterServiceTables,filterServiceChecks,ticketAgeLabel,orderProgress,type TableServiceState,type ServiceCheckView } from '../features/shared/fbPresentation'
 import { menuSubcategory } from '../features/shared/menuCatalogue'
 import { createBackendRecord, updateBackendRecord, errorMessage, readBackendPayload, readBackendRecords, runBackendAction } from '../lib/api'
 import type { Row } from '../lib/data'
@@ -398,6 +398,10 @@ export function BarPosWorkspace() {
   const [outlet, setOutlet] = useState('')
   const [selectedTable, setSelectedTable] = useState('')
   const [tableFilter,setTableFilter]=useState<TableServiceState|''>('')
+  const [tableSearch,setTableSearch]=useState(''),[checkSearch,setCheckSearch]=useState(''),[checkView,setCheckView]=useState<ServiceCheckView>('open')
+  const [checkPage,setCheckPage]=useState(0)
+  useEffect(()=>{setTableSearch('');setCheckSearch('');setCheckView('open');setCheckPage(0)},[outlet])
+
   const [floorLoaded,setFloorLoaded]=useState(false)
   const tableServiceLock=useRef(false)
   const [roomOptions,setRoomOptions]=useState<Row[]>([])
@@ -429,6 +433,12 @@ export function BarPosWorkspace() {
   const [menuSub,setMenuSub]=useState('')
   const [menuRevision,setMenuRevision]=useState(0)
   const [customOrder,setCustomOrder]=useState(false)
+  const [menuView,setMenuView]=useState<'grid'|'list'>('grid')
+  const [kotFreshness,setKotFreshness]=useState<number|null>(null),[kotReadFailed,setKotReadFailed]=useState(false)
+  const orderAnchor=useRef<HTMLElement>(null)
+  const kotReadSeq=useRef(0)
+  useEffect(()=>{setSelectedRecipe('');setOrderQuantity('1');setOrderNote('');setKotFreshness(null);setKotReadFailed(false);kotReadSeq.current++},[selectedCheck,outlet])
+
   const addLock=useRef(false)
   const pendingAdd=useRef<PendingDraft|null>(null)
   const [pendingDraft,setPendingDraft]=useState<PendingDraft|null>(null)
@@ -483,10 +493,33 @@ export function BarPosWorkspace() {
   const [success, setSuccess] = useState('')
   const propertyId = app.user.branchId
   const canAddLine = app.user.permissions.includes('hospitality.add_posorderline')
+  const sellingReadBlocked=useRef(false)
+  sellingReadBlocked.current=busy||saving||billBusy||Boolean(pendingDraft)||Boolean(posDialog)||Boolean(customOrder&&selectedRecipe)
+  useEffect(()=>{
+    if(posPane!=='selling'||!selectedCheck||loadedCheck!==selectedCheck)return
+    let stopped=false,inFlight=false
+    const refresh=async()=>{
+      if(stopped||inFlight||sellingReadBlocked.current||document.visibilityState!=='visible')return
+      const valid=captureSessionGuard(),seq=++kotReadSeq.current,check=selectedCheck,scope=outlet
+      inFlight=true
+      try{
+        const rows=await readBackendPayload<Row[]>('hospitality-pos-checks/'+encodeURIComponent(check)+'/kitchen-tickets')
+        if(!Array.isArray(rows))throw Error('Kitchen progress unavailable.')
+        if(!stopped&&valid()&&seq===kotReadSeq.current&&!sellingReadBlocked.current&&orderContext.current.check===check&&orderContext.current.outlet===scope){setTickets(rows);setKotFreshness(Date.now());setKotReadFailed(false)}
+      }catch{if(!stopped&&valid()&&seq===kotReadSeq.current&&!sellingReadBlocked.current)setKotReadFailed(true)}
+      finally{inFlight=false}
+    }
+    const timer=window.setInterval(()=>void refresh(),15000)
+    const onVisible=()=>void refresh()
+    document.addEventListener('visibilitychange',onVisible)
+    return()=>{stopped=true;window.clearInterval(timer);document.removeEventListener('visibilitychange',onVisible)}
+  },[posPane,selectedCheck,loadedCheck,outlet])
   const canOpenSession = app.user.role.toLowerCase() === 'cashier' && app.user.permissions.includes('hospitality.add_cashiersession')
   const canVoidLine = app.user.role.toLowerCase() === 'bar supervisor' && app.user.permissions.includes('hospitality.change_posorderline')
   const canAdjustBill = app.user.role.toLowerCase()==='bar supervisor' && app.user.permissions.includes('hospitality.change_poscheck')
   const [adjustAction,setAdjustAction]=useState('split')
+  const [adjustOpen,setAdjustOpen]=useState(false),[tillOpen,setTillOpen]=useState<'open'|'close'|null>(null)
+  useEffect(()=>{setAdjustOpen(false);setTillOpen(null)},[selectedCheck,outlet])
   const [adjustLines,setAdjustLines]=useState<string[]>([])
   const [partialQuantities,setPartialQuantities]=useState<Record<string,string>>({})
   const [discountAmount,setDiscountAmount]=useState('')
@@ -586,7 +619,7 @@ export function BarPosWorkspace() {
         readBackendPayload('hospitality-pos-checks/' + encodeURIComponent(selectedCheck) + '/lines') as unknown as Promise<Row[]>,
         readBackendPayload('hospitality-pos-checks/' + encodeURIComponent(selectedCheck) + '/kitchen-tickets') as unknown as Promise<Row[]>,
       ])
-      if(active) {setOrderLines(rows);setTickets(ticketRows);setLoadedCheck(selectedCheck)}
+      if(active) {setOrderLines(rows);setTickets(ticketRows);setKotFreshness(Date.now());setKotReadFailed(false);setLoadedCheck(selectedCheck)}
     }catch(e){if(active) setError(errorMessage(e))}})()
     return ()=>{active=false}
   },[selectedCheck])
@@ -612,12 +645,13 @@ export function BarPosWorkspace() {
     finally{setSaving(false)}
   }
   const refreshRoomOrder = async () => {
+    kotReadSeq.current++
     if(!selectedCheck)return
     setSaving(true);setError('')
     try{
       const prefix='hospitality-pos-checks/'+encodeURIComponent(selectedCheck)
       const [lines,kots]=await Promise.all([readBackendPayload(prefix+'/lines'),readBackendPayload(prefix+'/kitchen-tickets')])
-      setOrderLines(lines as unknown as Row[]);setTickets(kots as unknown as Row[]);await load()
+      setOrderLines(lines as unknown as Row[]);setTickets(kots as unknown as Row[]);setKotFreshness(Date.now());setKotReadFailed(false);await load()
     }catch(e){setError(errorMessage(e))}
     finally{setSaving(false)}
   }
@@ -677,14 +711,16 @@ export function BarPosWorkspace() {
     finally {addLock.current=false;setSaving(false);requestAnimationFrame(()=>menuInput.current?.focus({preventScroll:true}))}
   }
   const refreshSelling=async()=>{
+    kotReadSeq.current++
     if(addLock.current||saving||billBusy)return
     await load()
     if(selectedCheck){
       const check=selectedCheck
       try{
-        const rows=await readBackendPayload('hospitality-pos-checks/'+encodeURIComponent(check)+'/lines') as unknown as Row[]
+        const prefix='hospitality-pos-checks/'+encodeURIComponent(check)
+        const [rows,kots]=await Promise.all([readBackendPayload<Row[]>(prefix+'/lines'),readBackendPayload<Row[]>(prefix+'/kitchen-tickets')])
         if(orderContext.current.check!==check)return
-        setOrderLines(rows);setLoadedCheck(check)
+        setOrderLines(rows);setTickets(kots);setKotFreshness(Date.now());setKotReadFailed(false);setLoadedCheck(check)
         const pending=pendingAdd.current
         if(pending&&pending.check===check&&rows.some(row=>matchesPendingLine(row,pending))){
           clearPendingDraft();setSuccess('Previously uncertain item located in the confirmed order.')
@@ -712,7 +748,7 @@ export function BarPosWorkspace() {
     setSaving(true);setError('');setSuccess('')
     try {
       await createBackendRecord('hospitality-cashier-sessions/open', {outlet,opening_float:openingFloat})
-      setSuccess('Till session opened. No customer payment has been captured.')
+      setTillOpen(null);setSuccess('Till session opened. No customer payment has been captured.')
       await load()
     } catch(e) {setError(errorMessage(e))}
     finally {setSaving(false)}
@@ -727,6 +763,7 @@ export function BarPosWorkspace() {
     try{printKitchenTicket(ticket,documentOptions.printers?.kot)}catch(e){setError(errorMessage(e))}
   }
   const sendKot = async () => {
+    kotReadSeq.current++
     if (!selectedCheck || loadedCheck!==selectedCheck || !canSendKot || saving || billBusy) return
     setSaving(true);setError('');setSuccess('')
     try {
@@ -768,6 +805,7 @@ export function BarPosWorkspace() {
     finally {setBillBusy(false)}
   }
   const requestKitchenCancellation = async (line:string) => {
+    kotReadSeq.current++
     if (!selectedCheck||!canAdjustBill||billBusy||saving) return
     const reason=window.prompt('Reason for cancelling the dispatched item (8+ characters)')
     if(!reason||reason.trim().length<8)return
@@ -810,7 +848,7 @@ export function BarPosWorkspace() {
         discount_amount:adjustAction==='discount'?discountAmount:null,
         pax:adjustAction==='set_pax'?Number(adjustPax):null,
       })
-      setSuccess('Bill operation recorded: '+val(row.action));setBillPreview(null);setPreflight(null)
+      setSuccess('Bill operation recorded: '+val(row.action));setAdjustOpen(false);setBillPreview(null);setPreflight(null)
       setAdjustLines([]);setPartialQuantities({});setDiscountAmount('');setAdjustReason('');setAdjustTarget('')
       await load()
       setSelectedCheck('')
@@ -1013,7 +1051,7 @@ export function BarPosWorkspace() {
     try {
       await runBackendAction('hospitality-cashier-sessions',val(activeTill.id),'close',{closing_count:closingCount,note:closingNote.trim()})
       setTillSummary(await readBackendPayload('hospitality-cashier-sessions/'+encodeURIComponent(val(activeTill.id))+'/cash-summary') as unknown as TillSummary)
-      setClosingCount('');setClosingNote('');setBillPreview(null);setPreflight(null);setSuccess('Till closed. Review the recorded variance.')
+      setClosingCount('');setClosingNote('');setTillOpen(null);setBillPreview(null);setPreflight(null);setSuccess('Till closed. Review the recorded variance.')
       await load()
     } catch(e){setError(errorMessage(e))}
     finally{setSaving(false)}
@@ -1062,7 +1100,13 @@ export function BarPosWorkspace() {
   }
   const outletTables = floorLoaded&&outlet?tables.filter(row => val(row.outlet) === outlet && row.is_active !== false):[]
   const floorCounts=tableServiceCounts(outletTables)
-  const visibleTables=outletTables.filter(table=>!tableFilter||tableServiceState(table)===tableFilter)
+  const visibleTables=filterServiceTables(outletTables,tableFilter,tableSearch)
+  const checkCounts={open:filterServiceChecks(selectedChecks,'open','').length,requested:filterServiceChecks(selectedChecks,'requested','').length,history:filterServiceChecks(selectedChecks,'history','').length,all:selectedChecks.length}
+  const visibleChecks=filterServiceChecks(selectedChecks,checkView,checkSearch)
+  const pageCount=Math.max(1,Math.ceil(visibleChecks.length/12)),safeCheckPage=Math.min(checkPage,pageCount-1)
+  const checkRows=visibleChecks.slice(safeCheckPage*12,(safeCheckPage+1)*12)
+  const orderStages=orderProgress(loadedCheck===selectedCheck?orderLines:[],tickets)
+
   const canSendKot = app.user.permissions.includes('hospitality.add_kitchenorderticket')
   const currentCheck=selectedChecks.find(row=>val(row.id)===selectedCheck&&val(row.outlet)===outlet)
   const readyCheck=Boolean(currentCheck&&loadedCheck===selectedCheck)
@@ -1073,11 +1117,11 @@ export function BarPosWorkspace() {
   const menuResults=loadedOutlet===outlet?menu.filter(row=>(!menuCategory||(val(row.category)||'Uncategorized')===menuCategory)&&(!menuSub||menuSubcategory(row)===menuSub)&&val(row.name).toLowerCase().includes(menuSearch.trim().toLowerCase())):[]
   const navigateBill=(pane:'bill'|'settle'|'options')=>{if(pendingAdd.current||addLock.current)return;setPosPane(pane);if(currentCheck?.status==='open'&&readyCheck)void previewBill()}
   useEffect(()=>{
-    if(posPane==='selling'&&canOrder)menuInput.current?.focus({preventScroll:true})
+    if(posPane==='selling'&&canOrder&&!document.querySelector('dialog[open]'))menuInput.current?.focus({preventScroll:true})
   },[posPane,canOrder])
   useEffect(()=>{
     const key=(event:KeyboardEvent)=>{
-      if(event.key==='F2'&&posPane==='selling'&&canOrder&&!event.isComposing){event.preventDefault();menuInput.current?.focus({preventScroll:true});menuInput.current?.select()}
+      if(event.key==='F2'&&posPane==='selling'&&canOrder&&!event.isComposing&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!document.querySelector('dialog[open]')){event.preventDefault();menuInput.current?.focus({preventScroll:true});menuInput.current?.select()}
     }
     window.addEventListener('keydown',key)
     return()=>window.removeEventListener('keydown',key)
@@ -1104,11 +1148,12 @@ export function BarPosWorkspace() {
     <section className="hs-panel hs-pos-floor">
       <div className="hs-panel-head"><div><h2>Restaurant tables</h2><p className="axis-fb-hint">Select a table to open or resume its assigned check. Physical clearing is a service action, not a payment.</p></div><div className="axis-pos-dialog-actions">{canCreate&&<><button type="button" className="hs-button hs-button-primary" disabled={!outlet||busy||saving||billBusy||openingUncertain||Boolean(pendingDraft)} onClick={startWalkIn}><Icon name="add" size={16}/>Walk-in</button><button type="button" className="hs-button" disabled={!outlet||busy||saving||billBusy||openingUncertain||Boolean(pendingDraft)} onClick={startRoomService}>Room service</button></>}<button className="hs-button" type="button" disabled={busy||saving||billBusy||openingUncertain||Boolean(pendingDraft)} onClick={()=>void load()}><Icon name="refresh" size={16}/>Refresh tables</button></div></div>
       {floorLoaded&&outlet&&<div className="axis-floor-summary" aria-label="Table status filters">{(['available','occupied','bill_requested','to_clear'] as const).map(state=><button key={state} type="button" className={'axis-table-'+state} aria-pressed={tableFilter===state} onClick={()=>setTableFilter(old=>old===state?'':state)}><span><i/>{tableServiceLabel[state]}</span><strong>{floorCounts[state]}</strong></button>)}</div>}
+      <div className="axis-pos-filterbar"><label>Find table<input value={tableSearch} onChange={e=>setTableSearch(e.target.value)} placeholder="Table number or name"/></label><button type="button" className="hs-button" onClick={()=>{setTableSearch('');setTableFilter('')}}>Clear table filters</button><small>{floorLoaded?visibleTables.length+' of '+outletTables.length+' tables':'Waiting for table status'}</small></div>
       <div className="hs-pos-table-grid" aria-busy={!floorLoaded||busy}>{visibleTables.map(table => {
         const openId=openTableCheck(table)
         const selected = selectedTable === val(table.id) || Boolean(openId&&selectedCheck===openId)
         return <RestaurantTableCard key={val(table.id)} table={table} selected={selected} disabled={!floorLoaded||busy||saving||billBusy||openingUncertain||Boolean(pendingDraft)||(!canCreate&&tableServiceState(table)==='available')} onSelect={()=>chooseTable(table)} onClear={canTableService&&tableServiceState(table)==='to_clear'&&table.clear_check?()=>void tableServiceAction(val(table.clear_check),'clear-table'):undefined}/>
-      })}{!floorLoaded?<div className="hs-empty">Table status unavailable. Refresh before selecting a table.</div>:!visibleTables.length&&<div className="hs-empty">{outletTables.length?'No tables match this status.':'No active tables for this outlet. A Bar Supervisor or F&B Manager can add them in POS management.'}</div>}</div>
+      })}{!floorLoaded?<div className="hs-empty">Table status unavailable. Refresh before selecting a table.</div>:!visibleTables.length&&<div className="hs-empty">{outletTables.length?'No tables match the selected filters.':'No active tables for this outlet. A Bar Supervisor or F&B Manager can add them in POS management.'}</div>}</div>
 
     </section>
 
@@ -1137,39 +1182,45 @@ export function BarPosWorkspace() {
       {!canCreate&&<Notice message="This role can view assigned checks but cannot open new ones." kind="info"/>}
       {!outlets.length&&!busy&&<Notice message="No assigned outlets. Ask the system administrator to assign your employee to a bar or restaurant outlet." kind="info"/>}
       <section className="hs-panel">
-        <div className="hs-panel-head"><h2>Check register</h2><span>{selectedChecks.length} checks</span></div>
-        <div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Reference</th><th>Outlet</th><th>Tab / table</th><th>Status</th></tr></thead>
-          <tbody>{selectedChecks.map(r => <tr key={val(r.id)} className={selectedCheck===val(r.id) ? "hs-selected" : ""}><td><button type="button" className="hs-link" disabled={saving||billBusy} onClick={() => {setSelectedCheck(val(r.id));setPosPane(r.status==='open'?'selling':'settle')}}>{val(r.reference)}</button></td><td>{outlets.find(o => val(o.id) === val(r.outlet))?.name || '—'}</td><td>{val(r.table_reference) || 'Walk-in'}</td><td><span className="hs-pill">{val(r.status)}</span></td></tr>)}</tbody></table>{!busy && !selectedChecks.length && <div className="hs-empty">No checks for the selected outlet.</div>}</div>
+        <div className="hs-panel-head"><div><h2>Check register</h2><p className="axis-fb-hint">Active orders first; settled and cancelled checks stay in history.</p></div><span>{busy?'Refreshing…':visibleChecks.length+' matches'}</span></div>
+        <div className="axis-pos-filterbar"><nav className="axis-fb-tabs" aria-label="Check status filters">{([['open','Open orders'],['requested','Bill requested'],['history','History'],['all','All checks']] as const).map(([key,label])=><button key={key} type="button" aria-pressed={checkView===key} onClick={()=>{setCheckView(key);setCheckPage(0)}}>{label} <b>{checkCounts[key]}</b></button>)}</nav><label>Find check<input value={checkSearch} onChange={e=>{setCheckSearch(e.target.value);setCheckPage(0)}} placeholder="Reference or table"/></label></div>
+        <div className="hs-table-wrap axis-pos-check-table"><table className="hs-table"><thead><tr><th>Reference / table</th><th>Outlet</th><th>Status</th><th>Action</th></tr></thead>
+          <tbody>{checkRows.map(r => <tr key={val(r.id)} className={selectedCheck===val(r.id) ? "hs-selected" : ""}><td data-label="Check"><strong>{val(r.reference)}</strong><small>{val(r.table_reference)||'Walk-in'}{r.pax?' · '+val(r.pax)+' guests':''}</small></td><td data-label="Outlet">{outlets.find(o => val(o.id) === val(r.outlet))?.name || '—'}</td><td data-label="Status"><span className="hs-pill" data-check-status={r.status==='open'&&r.bill_requested_at?'requested':val(r.status)}>{r.status==='open'&&r.bill_requested_at?'Bill requested':r.status==='open'?'Open order':r.status==='void'?'Voided':val(r.status).replace(/_/g,' ')}</span></td><td data-label="Action"><button type="button" className="hs-button" aria-label={(r.status==='open'?(canOpenSession&&r.bill_requested_at?'Review bill':'Open order'):'View check')+' '+val(r.reference)} disabled={saving||billBusy||busy||openingUncertain||Boolean(pendingDraft)} onClick={()=>{setSelectedCheck(val(r.id));setPosPane(r.status==='open'?(canOpenSession&&r.bill_requested_at?'settle':'selling'):'settle')}}>{r.status==='open'?(canOpenSession&&r.bill_requested_at?'Review bill':'Open order'):'View check'}<Icon name="chevron_right" size={15}/></button></td></tr>)}</tbody></table>{!busy&&!checkRows.length&&<div className="hs-empty">No checks match this view.</div>}</div>
+        <div className="axis-pos-register-foot"><span>Page {safeCheckPage+1} of {pageCount}</span><div><button type="button" className="hs-button" disabled={safeCheckPage===0||busy} onClick={()=>setCheckPage(safeCheckPage-1)}>Previous</button> <button type="button" className="hs-button" disabled={safeCheckPage>=pageCount-1||busy} onClick={()=>setCheckPage(safeCheckPage+1)}>Next</button></div></div>
 
       </section>
     </div>
     <div hidden={posPane!=='selling'} className="hs-selling-pane">
       {!readyCheck&&<Notice message={selectedCheck?'Loading current order…':'Open or select an order in TABS first.'} kind="info"/>}
       <div className="hs-selling-grid">
-        <section className="hs-panel"><div className="hs-panel-head"><h2>Published menu</h2><span>{menuResults.length} items · outlet stock estimate</span></div><div className="hs-panel-body">
+        <section className="hs-panel"><div className="hs-panel-head"><div><h2>Published menu</h2><span>{menuResults.length} items · outlet stock estimate</span></div><div className="axis-fb-segment" aria-label="Selling menu display"><button type="button" aria-pressed={menuView==='grid'} onClick={()=>setMenuView('grid')}><Icon name="grid_view" size={16}/>Grid</button><button type="button" aria-pressed={menuView==='list'} onClick={()=>setMenuView('list')}><Icon name="view_list" size={16}/>List</button></div></div><div className="hs-panel-body">
           <form className="hs-selling-menu-form" onSubmit={e=>{e.preventDefault();if(customOrder&&selectedRecipe)void addOrderLine(selectedRecipe,orderQuantity,orderNote)}}>
-            <label>Find menu item <span className="axis-pos-key">F2</span><input ref={menuInput} value={menuSearch} onChange={e => {setMenuSearch(e.target.value);setSelectedRecipe('')}} onCompositionStart={()=>{menuComposing.current=true}} onCompositionEnd={()=>{menuComposing.current=false}} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();setMenuSearch('');setSelectedRecipe('')}if(e.key==='Enter'&&!e.nativeEvent.isComposing&&!menuComposing.current){e.preventDefault();const item=exactMenuItem(menuResults,menuSearch);if(item){if(customOrder)setSelectedRecipe(val(item.id));else void addOrderLine(val(item.id),'1','')}else setError('Enter requires one exact menu item name. Select a matching product instead.')}}} placeholder="Search published menu" disabled={!canOrder}/></label>
+            <label>Find menu item <span className="axis-pos-key">F2</span><input ref={menuInput} value={menuSearch} onChange={e => {setMenuSearch(e.target.value);setSelectedRecipe('')}} onCompositionStart={()=>{menuComposing.current=true}} onCompositionEnd={()=>{menuComposing.current=false}} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();setMenuSearch('');setSelectedRecipe('')}if(e.key==='Enter'&&!e.nativeEvent.isComposing&&!menuComposing.current){e.preventDefault();const item=exactMenuItem(menuResults,menuSearch);if(item){if(customOrder){setError('');setSelectedRecipe(val(item.id));setOrderQuantity('1');setOrderNote('')}else void addOrderLine(val(item.id),'1','')}else setError('Enter requires one exact menu item name. Select a matching product instead.')}}} placeholder="Search published menu" disabled={!canOrder}/></label>
             {menuCategories.length>0&&<div className="hs-category-pills" aria-label="Menu categories">{['',...menuCategories].map(category=><button key={category||'all'} type="button" aria-pressed={menuCategory===category} disabled={saving||billBusy} onClick={()=>{setMenuCategory(category);setMenuSub('');setSelectedRecipe('')}}>{category||'All'}</button>)}</div>}
             {menuSubcategories.some(sub=>sub!=='No subcategory')&&<label>Subcategory<select value={menuSub} disabled={saving||billBusy} onChange={e=>{setMenuSub(e.target.value);setSelectedRecipe('')}}><option value="">All subcategories</option>{menuSubcategories.map(sub=><option key={sub}>{sub}</option>)}</select></label>}
             <label className="hs-custom-order-toggle"><input type="checkbox" checked={customOrder} disabled={saving||billBusy} onChange={e=>{setCustomOrder(e.target.checked);setSelectedRecipe('');setOrderQuantity('1');setOrderNote('')}}/> Custom quantity / kitchen note</label>
-            <div className="hs-selling-products" aria-label="Published menu items">{menuResults.map(row=><button type="button" className="hs-selling-product" key={val(row.id)} aria-pressed={customOrder&&selectedRecipe===val(row.id)} disabled={!canOrder} onClick={()=>{if(customOrder)setSelectedRecipe(val(row.id));else void addOrderLine(val(row.id),'1','')}}><MenuItemPhoto item={row}/><small className="axis-fb-product-category">{val(row.category)}{val(row.subcategory)?' · '+val(row.subcategory):''}</small><strong>{val(row.name)}</strong><span className="hs-product-price">{Number(row.price).toLocaleString('en-UG',{maximumFractionDigits:2})} UGX</span><small className="hs-product-stock" style={{fontSize:11,lineHeight:1.3,color:val(row.stock_status)==='out_of_stock'?'var(--danger,#a33)':undefined}}>{val(row.stock_status)==='recipe_unavailable'?'Stock mapping unavailable':val(row.stock_status)==='stock_review'?'Stock requires review':val(row.available_servings)===''?'Stock unavailable':val(row.available_servings)==='0'?'0 full servings available':Number(row.available_servings).toLocaleString('en-UG')+' servings available'}</small></button>)}{!menuResults.length&&<p className="hs-empty">{loadedOutlet===outlet?'No matching published menu items.':'Choose an outlet or load its menu.'}</p>}</div>
+            <div className={'hs-selling-products'+(menuView==='list'?' axis-pos-menu-list':'')} aria-label="Published menu items">{menuResults.map(row=><button type="button" className="hs-selling-product" key={val(row.id)} aria-pressed={customOrder&&selectedRecipe===val(row.id)} disabled={!canOrder} onClick={()=>{if(customOrder){setError('');setSelectedRecipe(val(row.id));setOrderQuantity('1');setOrderNote('')}else void addOrderLine(val(row.id),'1','')}}><MenuItemPhoto item={row}/><small className="axis-fb-product-category">{val(row.category)}{val(row.subcategory)?' · '+val(row.subcategory):''}</small><strong>{val(row.name)}</strong><span className="hs-product-price">{Number(row.price).toLocaleString('en-UG',{maximumFractionDigits:2})} UGX</span><small className="hs-product-stock" style={{fontSize:11,lineHeight:1.3,color:val(row.stock_status)==='out_of_stock'?'var(--danger,#a33)':undefined}}>{val(row.stock_status)==='recipe_unavailable'?'Stock mapping unavailable':val(row.stock_status)==='stock_review'?'Stock requires review':val(row.available_servings)===''?'Stock unavailable':val(row.available_servings)==='0'?'0 full servings available':Number(row.available_servings).toLocaleString('en-UG')+' servings available'}</small></button>)}{!menuResults.length&&<p className="hs-empty">{loadedOutlet===outlet?'No matching published menu items.':'Choose an outlet or load its menu.'}</p>}</div>
             {!customOrder&&<p className="hs-selling-choice">Tap a menu item to add one serving. Availability is estimated from posted outlet stock, not reserved by draft orders. Final settlement validates all ingredients.</p>}
-            {customOrder&&<div className="hs-custom-order-fields">
-            <p className="hs-selling-choice">{selectedRecipe?'Selected: '+val(menu.find(row=>val(row.id)===selectedRecipe)?.name):'Select an item to add to the order.'}</p>
-            <label>Quantity<input type="number" step="0.0001" min="0.0001" value={orderQuantity} onChange={e=>setOrderQuantity(e.target.value)} disabled={!canOrder}/></label>
-
-          {!!documentOptions.kot_notes.length&&<label>Preset KOT Notes<select value="" disabled={!canOrder} onChange={e=>{if(e.target.value)setOrderNote(e.target.value)}}><option value="">Choose preset note</option>{documentOptions.kot_notes.map(note=><option key={note} value={note}>{note}</option>)}</select></label>}
-          {documentOptions.printers&&<p className="hs-muted">Print profiles: KOT {documentOptions.printers.kot?.paper||"A4"} · Bill {documentOptions.printers.bill?.paper||"A4"} · Receipt {documentOptions.printers.receipt?.paper||"A4"}. Select the physical printer in the print dialog.</p>}
-          <label>Kitchen order note (optional)<input maxLength={250} value={orderNote} disabled={!canOrder} onChange={e=>setOrderNote(e.target.value)} placeholder="e.g. no onions, well done, serve together"/></label>
-            <button className="hs-button hs-button-primary" disabled={!canOrder || !selectedRecipe || Number(orderQuantity)<=0} type="submit">{saving?'Adding…':'Add draft order item'}</button>
-            </div>}
+            {customOrder&&!selectedRecipe&&<p className="hs-selling-choice">Select an item to enter the quantity and kitchen instructions.</p>}
           </form>
+          {readyCheck&&<button type="button" className="hs-button hs-button-primary axis-pos-jump" onClick={()=>orderAnchor.current?.scrollIntoView({block:'start',behavior:'instant'})}>View current order ({orderStages.total}) <Icon name="chevron_right" size={16}/></button>}
+          {customOrder&&selectedRecipe&&!draftUncertain&&<FrontOfficeDialog title={'Customize '+val(menu.find(row=>val(row.id)===selectedRecipe)?.name)} subtitle={currentCheck?val(currentCheck.table_reference)||'Walk-in':'Selected check'} busy={saving||billBusy} onClose={()=>{if(!addLock.current){setSelectedRecipe('');setError('')}}}
+            footer={<><button type="button" className="hs-button" disabled={saving||billBusy} onClick={()=>{setSelectedRecipe('');setError('')}}>Cancel</button><button type="submit" form="axis-pos-custom-item" className="hs-button hs-button-primary" disabled={!canOrder||!selectedRecipe||!menu.some(row=>val(row.id)===selectedRecipe)||!Number.isFinite(Number(orderQuantity))||Number(orderQuantity)<=0}>{saving?'Adding…':'Add draft order item'}</button></>}>
+            <Notice message={error}/>
+            <form id="axis-pos-custom-item" className="hs-custom-order-fields" onSubmit={e=>{e.preventDefault();void addOrderLine(selectedRecipe,orderQuantity,orderNote)}}>
+              <p className="hs-selling-choice">Quantity, serving preferences and kitchen instructions. Extra-priced items must be selected from the published menu; a note does not change the price.</p>
+              <label>Quantity<input type="number" step="0.0001" min="0.0001" required value={orderQuantity} onChange={e=>setOrderQuantity(e.target.value)} disabled={!canOrder}/></label>
+              {!!documentOptions.kot_notes.length&&<label>Preset KOT Notes<select value="" disabled={!canOrder} onChange={e=>{if(e.target.value)setOrderNote(e.target.value)}}><option value="">Choose preset note</option>{documentOptions.kot_notes.map(note=><option key={note} value={note}>{note}</option>)}</select></label>}
+              <label>Kitchen order note (optional)<textarea maxLength={250} rows={3} value={orderNote} disabled={!canOrder} onChange={e=>setOrderNote(e.target.value)} placeholder="e.g. no onions, well done, serve together"/></label>
+            </form>
+          </FrontOfficeDialog>}
         </div></section>
-        <section className="hs-panel hs-current-order">
-        <div className="hs-panel-head hs-panel-divider"><h2>Current Order</h2><span>Menu items and kitchen status</span></div>
+        <section ref={orderAnchor} className="hs-panel hs-current-order">
+        <div className="hs-panel-head hs-panel-divider"><h2>Current Order</h2><span>{orderStages.total} active items</span></div>
         <div className="hs-panel-body">
 
           {roomOrder&&<div className="hs-panel-body"><h3>Room Service · {val(roomOrder.table_reference)}</h3><div className="axis-fb-service-steps" aria-label="Room service stages">{[['Order open',true],['Kitchen dispatched',orderLines.some(row=>!row.voided_at&&row.kitchen_ticket)],['Ready',orderLines.some(row=>!row.voided_at)&&orderLines.filter(row=>!row.voided_at).every(row=>row.kitchen_ticket&&tickets.some(t=>val(t.id)===val(row.kitchen_ticket)&&t.status==='ready'))],['Delivered',Boolean(roomOrder.room_service_delivered_at)],['Folio charged',roomOrder.status==='settled']].map(([label,done])=><span key={String(label)} data-done={Boolean(done)}><Icon name={done?'check_circle':'radio_button_unchecked'} size={15}/>{label}</span>)}</div><p>{roomOrder.room_service_delivered_at?`Delivered ${val(roomOrder.room_service_delivered_at).replace("T"," ").slice(0,16)}`:"Awaiting delivery"}</p><button className="hs-button" type="button" disabled={saving} onClick={()=>void refreshRoomOrder()}>Refresh KOT progress</button>{!roomOrder.room_service_delivered_at&&canCreate&&roomOrder.status==="open"&&<button className="hs-button hs-button-primary" type="button" disabled={saving} onClick={()=>void deliverRoomService()}>Confirm room delivery</button>}</div>}
+          {readyCheck&&<><div className="axis-pos-order-progress" aria-label="Current order progress">{([['draft','Unsent'],['queued','In kitchen'],['ready','Ready'],['unknown','Unconfirmed']] as const).map(([key,label])=><div key={key}><small>{label}</small><strong>{orderStages[key]}</strong></div>)}</div><div className="axis-pos-kot-freshness"><small>{kotReadFailed?'Kitchen status refresh failed. Last results may be stale.':kotFreshness?'Kitchen status checked '+new Date(kotFreshness).toLocaleTimeString('en-UG',{hour:'2-digit',minute:'2-digit',timeZone:'Africa/Kampala'})+' · refreshes every 15s':'Kitchen status not yet available'}</small><button type="button" className="hs-button" disabled={saving||billBusy||busy||Boolean(pendingDraft)} onClick={()=>void refreshSelling()}>Refresh order</button></div></>}
           <div className="hs-order-list" aria-label="Current order lines">{pendingDraft&&pendingDraft.check===selectedCheck&&<article className="hs-order-item axis-pos-pending" role="status"><div className="hs-order-line-main"><strong>{pendingDraft.quantity} × {pendingDraft.name}</strong><b>{draftUncertain?'Unconfirmed':'Adding…'}</b></div><div className="hs-order-line-meta"><span>Not included in confirmed subtotal</span>{draftUncertain&&<button type="button" className="hs-button" disabled={saving||billBusy||!readyCheck} onClick={()=>void addOrderLine(pendingDraft.recipe,pendingDraft.quantity,pendingDraft.note,true)}>Retry original item</button>}</div></article>}{(readyCheck?orderLines:[]).map(line=>{const ticket=tickets.find(row=>val(row.id)===val(line.kitchen_ticket));const cancellation=line.cancellation as Row|null|undefined;return <article className={'hs-order-item'+(line.voided_at?' is-voided':'')} key={val(line.id)}><div className="hs-order-line-main"><strong>{val(line.quantity)} × {val(line.item_name_snapshot)}</strong><b>{Number(line.line_total||0).toLocaleString('en-UG',{maximumFractionDigits:2})}</b></div><div className="hs-order-line-meta"><span>UGX {val(line.unit_price_snapshot)} / serving{line.order_note?' · '+val(line.order_note):''}</span>{line.voided_at ? <span className="hs-pill">Voided — {val(line.void_reason)}</span> : ticket ? <><span className={`hs-pill hs-kot-${val(ticket.status)}`}>KOT · {val(ticket.status)}</span>{cancellation?.status==='pending'?<small>Awaiting chef review</small>:canAdjustBill&&['new','seen'].includes(val(ticket.status))&&<button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void requestKitchenCancellation(val(line.id))}>Delete Item(s)</button>}</> : canVoidLine ? <button className="hs-button" disabled={saving} type="button" onClick={() => void voidLine(val(line.id))}>Void</button> : <span className="hs-pill">Draft</span>}</div></article>})}{readyCheck&&!orderLines.length&&!pendingDraft&&<p className="hs-empty">No items yet. Select a product to begin.</p>}</div>
           <strong className="hs-order-total hs-menu-subtotal"><span>{currentCheck?val(currentCheck.table_reference)||'Walk-in':'No check selected'}</span>Menu subtotal: {(readyCheck?orderLines:[]).filter(row=>!row.voided_at).reduce((sum,row)=>sum+Number(row.line_total||0),0).toLocaleString('en-UG',{maximumFractionDigits:2})} UGX<small>Review bill for discounts and extra charges</small></strong>
           <div className="hs-inline-actions"><button type="button" className="hs-button hs-button-primary" disabled={!canDispatch} onClick={() => void sendKot()}><Icon name="restaurant" size={16}/> Send KOT to kitchen</button><button type="button" className="hs-button" disabled={!readyCheck||currentCheck?.status!=='open'||saving||billBusy||Boolean(pendingDraft)} onClick={()=>navigateBill('bill')}>Review / Print Bill</button>{canTableService&&readyCheck&&currentCheck?.table&&!currentCheck?.reservation&&currentCheck?.status==='open'&&<button type="button" className="hs-button hs-button-primary" disabled={saving||billBusy||Boolean(pendingDraft)||Boolean(currentCheck.bill_requested_at)||!orderLines.some(row=>!row.voided_at)} onClick={()=>void tableServiceAction(selectedCheck,'request-table-bill')}>{currentCheck.bill_requested_at?'Bill requested':'Request bill'}</button>}{(readyCheck?tickets:[]).map(ticket=><span key={val(ticket.id)}><span className={`hs-pill hs-kot-${val(ticket.status)}`}>{val(ticket.ticket_number)} · {val(ticket.status)}</span><button className="hs-button" type="button" disabled={saving||billBusy} onClick={()=>void printKotCopy(val(ticket.id))}>Print KOT copy</button></span>)}</div>
@@ -1185,7 +1236,7 @@ export function BarPosWorkspace() {
         {canOpenSession&&<button type="button" className="hs-button" onClick={()=>setPosPane('cashier')}>Deposits / Cashier Handover</button>}
         {canOpenSession&&<button type="button" className="hs-button" onClick={()=>navigateBill('settle')}>Returns / Reversed Sale</button>}
         <button type="button" className="hs-button" onClick={()=>setPosPane('analytics')}>Check analytics</button>
-        {canAdjustBill&&readyCheck&&currentCheck?.status==='open'&&<>{[{key:'split',label:'Split / Transfer'},{key:'merge',label:'Merge bills'},{key:'discount',label:'Discounts'},{key:'extra_charge',label:'Extra Charge'},{key:'set_pax',label:'Number of Pax'}].map(op=><button type="button" className="hs-button" key={op.key} onClick={()=>{setAdjustAction(op.key);setAdjustTarget('');setAdjustLines([]);setPartialQuantities({});setDiscountAmount('');void previewBill()}}>{op.label}</button>)}</>}
+        {canAdjustBill&&readyCheck&&currentCheck?.status==='open'&&<>{[{key:'split',label:'Split / Transfer'},{key:'merge',label:'Merge bills'},{key:'discount',label:'Discounts'},{key:'extra_charge',label:'Extra Charge'},{key:'set_pax',label:'Number of Pax'}].map(op=><button type="button" className="hs-button" key={op.key} onClick={()=>{setAdjustAction(op.key);setAdjustTarget('');setAdjustLines([]);setPartialQuantities({});setDiscountAmount('');setAdjustReason('');setAdjustOpen(true);void previewBill()}}>{op.label}</button>)}</>}
       </div></section>}
       <section className="hs-panel">
         <div className="hs-panel-head hs-panel-divider"><h2>{posPane==='options'?'Bill Options':posPane==='settle'?'Settle Payment':'Bill Review'}</h2><span>Server-validated · authorized operations only</span></div>
@@ -1193,7 +1244,7 @@ export function BarPosWorkspace() {
           <button className="hs-button hs-button-primary" type="button" disabled={!readyCheck || currentCheck?.status!=='open' || billBusy || saving} onClick={() => void previewBill()}>{billBusy?'Loading bill…':'Review bill'}</button>
           <Notice message={billError}/>
           {visibleBill && <div>
-            <p>{visibleBill.reference} · {visibleBill.table} · {visibleBill.outlet}</p>
+            <div className="axis-pos-bill-overview"><div><small>Check / table</small><strong>{visibleBill.reference}</strong><span>{visibleBill.table} · {visibleBill.outlet}</span></div><div><small>Server-calculated amount due</small><strong>{visibleBill.currency} {Number(visibleBill.draft_total).toLocaleString('en-UG',{minimumFractionDigits:2,maximumFractionDigits:2})}</strong><span>Provisional until settlement</span></div><div><small>Settlement readiness</small><strong>{visibleBill.electronic_hold?'Electronic review pending':visibleBill.kitchen_hold?'Kitchen review pending':visibleBill.posting_date_locked?'Business date closed':'Review required'}</strong><span>Validated before recording payment</span></div></div>
             <p>Number of Pax: {visibleBill.pax??"Not recorded"} · Posting Date: {visibleBill.posting_date||"—"} {visibleBill.posting_date_locked?"(closed)":""}</p>
             {visibleBill.footer_note&&<p>Footer Notes: {visibleBill.footer_note}</p>}
             {visibleBill.posting_date_locked&&<Notice message="This outlet business date is closed. New postings are prohibited." kind="info"/>}
@@ -1204,14 +1255,16 @@ export function BarPosWorkspace() {
             <p>Snapshot: {new Date(visibleBill.as_of).toLocaleString('en-UG')}</p>
             <button type="button" className="hs-button" disabled={saving || billBusy || !visibleBill.active_line_count} onClick={() => {try {printProvisionalBill(visibleBill,documentOptions.printers?.bill)} catch(e){setBillError(errorMessage(e))}}}>Print provisional bill</button>
             {canOpenSession && <p>{visibleBill.cashier_session_open ? 'Your till is open for this outlet.' : 'No open till for this outlet.'}</p>}
-            <div className="hs-inline-actions" aria-label="Planned settlement methods">{visibleBill.methods.map(method=><span key={method.code} className="hs-pill">{method.label}</span>)}</div>
+            <div className="hs-inline-actions" aria-label="Planned settlement methods">{visibleBill.methods.map(method=><span key={method.code} className="hs-pill" data-payment-enabled={method.enabled}>{method.label} · {method.enabled?'Available':'Not yet validated'}</span>)}</div>
             <Notice message={visibleBill.notice} kind="info"/>
             {visibleBill.electronic_hold && <Notice message="Electronic evidence is awaiting resolution. Do not collect cash or change this bill." kind="info"/>}
             {visibleBill.kitchen_hold&&<Notice message="Kitchen cancellation pending. Wait for chef acknowledgement before settling or changing this bill." kind="info"/>}
-            {posPane==='options'&&canAdjustBill&&!visibleBill.electronic_hold&&!visibleBill.kitchen_hold&&<div className="hs-order-form">
-              <h3>Supervisor bill operations</h3>
-              <label>Operation<select value={adjustAction} disabled={billBusy} onChange={e=>{setAdjustAction(e.target.value);setAdjustTarget('');setAdjustLines([]);setPartialQuantities({});setDiscountAmount('')}}>{['split','merge','transfer_table','transfer_waiter','cancel','discount','extra_charge','remove_charge','set_pax'].map(k=><option key={k} value={k}>{k.replace(/_/g,' ')}</option>)}</select></label>
-              {adjustAction==='split'&&<fieldset><legend>Select undispatched items; optional quantity to move</legend>{orderLines.filter(row=>!row.voided_at&&!row.kitchen_ticket).map(row=><div key={val(row.id)}><label><input type="checkbox" checked={adjustLines.includes(val(row.id))} onChange={e=>setAdjustLines(old=>e.target.checked?[...old,val(row.id)]:old.filter(id=>id!==val(row.id)))}/> {val(row.item_name_snapshot)} · {val(row.quantity)}</label>{adjustLines.includes(val(row.id))&&<label>Quantity to move<input type="number" min="0.0001" max={val(row.quantity)} step="0.0001" value={partialQuantities[val(row.id)]||''} placeholder="Whole item" onChange={e=>setPartialQuantities(old=>({...old,[val(row.id)]:e.target.value}))}/></label>}</div>)}</fieldset>}
+            {posPane==='options'&&canAdjustBill&&!visibleBill.electronic_hold&&!visibleBill.kitchen_hold&&<button type="button" className="hs-button" disabled={saving||billBusy} onClick={()=>{setAdjustReason('');setAdjustOpen(true)}}>Open supervisor bill controls</button>}
+            {posPane==='options'&&adjustOpen&&canAdjustBill&&!visibleBill.electronic_hold&&!visibleBill.kitchen_hold&&<FrontOfficeDialog title="Supervisor bill operations" subtitle={visibleBill.reference+' · '+visibleBill.table} busy={billBusy||saving} onClose={()=>{setAdjustOpen(false);setBillError('')}} footer={<><button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>{setAdjustOpen(false);setBillError('')}}>Cancel</button><button className="hs-button hs-button-primary" type="button" disabled={billBusy||saving||adjustReason.trim().length<8||(adjustAction==='split'&&!adjustLines.length)||(['merge','transfer_table','transfer_waiter','discount','extra_charge'].includes(adjustAction)&&!adjustTarget)||(adjustAction==='discount'&&Number(discountAmount)<=0)||(adjustAction==='set_pax'&&(!Number.isInteger(Number(adjustPax))||Number(adjustPax)<1||Number(adjustPax)>255))} onClick={()=>void adjustBill()}>Apply draft adjustment</button></>}><div className="hs-order-form">
+              <Notice message={billError}/>
+
+              <label>Operation<select aria-label="Operation" value={adjustAction} disabled={billBusy} onChange={e=>{setAdjustAction(e.target.value);setAdjustTarget('');setAdjustLines([]);setPartialQuantities({});setDiscountAmount('')}}>{['split','merge','transfer_table','transfer_waiter','cancel','discount','extra_charge','remove_charge','set_pax'].map(k=><option key={k} value={k}>{k.replace(/_/g,' ')}</option>)}</select></label>
+              {adjustAction==='split'&&<fieldset className="axis-pos-split-lines"><legend>Select undispatched items; optional quantity to move</legend>{orderLines.filter(row=>!row.voided_at&&!row.kitchen_ticket).map(row=><div key={val(row.id)}><label><input type="checkbox" checked={adjustLines.includes(val(row.id))} onChange={e=>setAdjustLines(old=>e.target.checked?[...old,val(row.id)]:old.filter(id=>id!==val(row.id)))}/> {val(row.item_name_snapshot)} · {val(row.quantity)}</label>{adjustLines.includes(val(row.id))&&<label>Quantity to move<input type="number" min="0.0001" max={val(row.quantity)} step="0.0001" value={partialQuantities[val(row.id)]||''} placeholder="Whole item" onChange={e=>setPartialQuantities(old=>({...old,[val(row.id)]:e.target.value}))}/></label>}</div>)}</fieldset>}
               {adjustAction==='set_pax'&&<label>Number of Pax<input type="number" min="1" max="255" step="1" value={adjustPax} onChange={e=>setAdjustPax(e.target.value)} disabled={billBusy}/></label>}
               {adjustAction==='discount'&&<><label>Discount line<select value={adjustTarget} onChange={e=>setAdjustTarget(e.target.value)}><option value="">Select active line</option>{orderLines.filter(row=>!row.voided_at).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.item_name_snapshot)} · UGX {val(row.line_total)}</option>)}</select></label><label>Additional discount (UGX)<input type="number" min="0.01" step="0.01" value={discountAmount} onChange={e=>setDiscountAmount(e.target.value)}/></label></>}
               {adjustAction==='extra_charge'&&<><button type="button" className="hs-button" disabled={billBusy} onClick={()=>void loadAdjustmentOptions()}>Load approved extra charges</button><label>Extra charge<select value={adjustTarget} onChange={e=>setAdjustTarget(e.target.value)}><option value="">Select approved fee</option>{extraCharges.map(row=><option key={val(row.code)} value={val(row.code)}>{val(row.label)} · UGX {val(row.amount)}</option>)}</select></label></>}
@@ -1220,11 +1273,11 @@ export function BarPosWorkspace() {
               {adjustAction==='transfer_table'&&<label>Destination table<select value={adjustTarget} onChange={e=>setAdjustTarget(e.target.value)}><option value="">Select table</option>{tables.filter(row=>val(row.outlet)===outlet&&row.is_active!==false&&!selectedChecks.some(c=>c.status==='open'&&val(c.table)===val(row.id))).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.code)}</option>)}</select></label>}
               {adjustAction==='transfer_waiter'&&<><button className="hs-button" type="button" disabled={billBusy} onClick={()=>void loadAdjustmentOptions()}>Load assigned operators</button><label>New operator<select value={adjustTarget} onChange={e=>setAdjustTarget(e.target.value)}><option value="">Select operator</option>{adjustWaiters.map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.name)}</option>)}</select></label></>}
               <label>Reason<input maxLength={250} value={adjustReason} disabled={billBusy} onChange={e=>setAdjustReason(e.target.value)}/></label>
-              <button className="hs-button hs-button-primary" type="button" disabled={billBusy||saving||adjustReason.trim().length<8||(adjustAction==='split'&&!adjustLines.length)||(['merge','transfer_table','transfer_waiter','discount','extra_charge'].includes(adjustAction)&&!adjustTarget)||(adjustAction==='discount'&&Number(discountAmount)<=0)||(adjustAction==='set_pax'&&(!Number.isInteger(Number(adjustPax))||Number(adjustPax)<1||Number(adjustPax)>255))} onClick={()=>void adjustBill()}>Apply draft adjustment</button>
+
               <Notice message="Only authorized draft adjustments. Dispatched items and financial records remain protected." kind="info"/>
-            </div>}
+            </div></FrontOfficeDialog>}
             {posPane==='settle'&&canOpenSession && visibleBill.cashier_session_open && !visibleBill.electronic_hold && !visibleBill.kitchen_hold && <div className="hs-order-form">
-              <button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void loadAccountTargets()}>Load approved settlement accounts</button>
+              <h3>Charge to an approved account</h3><p className="hs-selling-choice">Guest folio, company or other authorized account only. This records an unpaid charge, not cash received.</p><button type="button" className="hs-button" disabled={billBusy||saving} onClick={()=>void loadAccountTargets()}>Load approved settlement accounts</button>
               {!!accountOptions.length && <><label>Account<select value={accountTarget} disabled={billBusy} onChange={e=>setAccountTarget(e.target.value)}><option value="">Choose approved account</option>{accountOptions.map(row=><option key={val(row.method)+':'+val(row.id)} value={val(row.method)+':'+val(row.id)}>{val(row.method).replace('_',' ')} · {val(row.label)}</option>)}</select></label>
               <label>Reason / reference (required for house use or complimentary)<input maxLength={250} value={accountReason} disabled={billBusy} onChange={e=>setAccountReason(e.target.value)}/></label>
               <button type="button" className="hs-button" disabled={billBusy||saving||!accountTarget} onClick={()=>void accountAction(true)}>Validate account charge</button></>}
@@ -1232,13 +1285,13 @@ export function BarPosWorkspace() {
             </div>}
              {posPane==='settle'&&canOpenSession&&visibleBill.momo_enabled&&!visibleBill.electronic_hold&&!visibleBill.kitchen_hold&&<div className="hs-order-form"><h3>MTN MoMo request to pay</h3><p>Full bill only. Customer approves on their own phone. Never enter or request a PIN.</p><label>Customer mobile number<input type="tel" autoComplete="off" value={momoPhone} onChange={e=>setMomoPhone(e.target.value)} placeholder="07XXXXXXXX"/></label><button type="button" className="hs-button hs-button-primary" disabled={billBusy||saving||!momoPhone.trim()} onClick={()=>void requestMomo()}>Request MTN payment</button></div>}
             {posPane==='settle'&&canOpenSession && visibleBill.cashier_session_open && !visibleBill.electronic_hold && !visibleBill.kitchen_hold && <form className="hs-order-form" onSubmit={e=>void prepareSettlement(e)}>
-              <label>Settlement validation<select value={tenderMethod} disabled={billBusy} onChange={e=>setTenderMethod(e.target.value as 'cash'|'electronic'|'mixed')}><option value="cash">Cash</option><option value="electronic">Electronic</option><option value="mixed">Cash + electronic</option></select></label>
+              <h3>Payment validation</h3><div className="axis-pos-tender-choices" role="group" aria-label="Settlement validation">{([['cash','Cash','Record counted cash'],['electronic','Electronic','Requires verified reference'],['mixed','Cash + electronic','Validate both portions']] as const).map(([method,label,hint])=><button key={method} type="button" className="hs-button" aria-pressed={tenderMethod===method} disabled={billBusy||saving} onClick={()=>setTenderMethod(method)}><strong>{label}</strong><small>{hint}</small></button>)}</div>
               <label>{tenderMethod==='cash'?'Proposed cash tender':'Proposed electronic amount'}<input type="number" min="0.01" step="0.01" value={tenderAmount} disabled={billBusy} required onChange={e=>setTenderAmount(e.target.value)}/></label>
               {tenderMethod!=='cash' && <label>Payment channel<select value={electronicChannel} disabled={billBusy} onChange={e=>setElectronicChannel(e.target.value)}><option value="mobile_money">Mobile money</option><option value="card">Card</option><option value="bank_transfer">Bank transfer</option></select></label>}
               {tenderMethod!=='cash' && <label>Transaction reference<input value={paymentReference} maxLength={100} required disabled={billBusy} onChange={e=>setPaymentReference(e.target.value)}/></label>}
               <button className="hs-button hs-button-primary" type="submit" disabled={billBusy || saving || !tenderAmount || !visibleBill.active_line_count}>Validate settlement details</button>
             </form>}
-            {posPane==='settle'&&preflight && preflight.check===visibleBill.check && preflight.bill_fingerprint===visibleBill.bill_fingerprint && <div aria-live="polite">
+            {posPane==='settle'&&preflight && preflight.check===visibleBill.check && preflight.bill_fingerprint===visibleBill.bill_fingerprint && <div className="axis-pos-preflight" aria-live="polite">
               <p>Bill: UGX {preflight.bill_total} · Proposed tender: UGX {preflight.tendered} · {tenderMethod==='mixed'?'Exact cash remainder: UGX '+(Number(preflight.bill_total)-Number(preflight.tendered)).toFixed(2):'Proposed change: UGX '+preflight.change}</p>
               <ul>{preflight.blockers.map(reason=><li key={reason}>{reason}</li>)}</ul>
               <Notice message={preflight.notice} kind="info"/>
@@ -1266,11 +1319,10 @@ export function BarPosWorkspace() {
     </div>
     {canOpenSession&&<div hidden={posPane!=='cashier'} className="hs-selling-pane"><section className="hs-panel">
         {canOpenSession && <div className="hs-panel-head hs-panel-divider"><h2>Cashier till session</h2><span>Native cash pilot reconciliation</span></div>}
-        {canOpenSession && <form className="hs-panel-body hs-order-form" onSubmit={e => void openCashier(e)}>
-          <label>Opening cash float<input type="number" step="0.01" min="0" value={openingFloat} onChange={e=>setOpeningFloat(e.target.value)} disabled={saving || cashierSessions.some(x=>x.status==='open')}/></label>
-          <button className="hs-button hs-button-primary" type="submit" disabled={saving || !outlet || cashierSessions.some(x=>x.status==='open')}>Open cashier session</button>
-          <span className="hs-pill">{cashierSessions.find(x=>x.status==='open') ? 'Till open' : 'No open till'}</span>
-        </form>}
+        {canOpenSession && <div className="hs-panel-body"><div className="axis-pos-till-overview"><div><small>Assigned outlet</small><strong>{val(outlets.find(row=>val(row.id)===(activeTill?val(activeTill.outlet):outlet))?.name)||'Choose outlet'}</strong></div><div><small>Cashier session</small><strong>{activeTill?'Till open':'No open till'}</strong></div><div className="hs-inline-actions">{!activeTill?<button type="button" className="hs-button hs-button-primary" disabled={saving||billBusy||!outlet} onClick={()=>{setError('');setTillOpen('open')}}>Open cashier session</button>:<button type="button" className="hs-button" disabled={saving||billBusy} onClick={()=>{setError('');setClosingCount('');setClosingNote('');setTillOpen('close');void viewTill(val(activeTill.id))}}>Count and close till</button>}</div></div></div>}
+        {tillOpen==='open'&&canOpenSession&&!activeTill&&<FrontOfficeDialog title="Open cashier session" subtitle={val(outlets.find(row=>val(row.id)===outlet)?.name)} busy={saving||billBusy} onClose={()=>{setTillOpen(null);setError('')}} footer={<><button type="button" className="hs-button" disabled={saving||billBusy} onClick={()=>{setTillOpen(null);setError('')}}>Cancel</button><button form="axis-hotel-till-open" type="submit" className="hs-button hs-button-primary" disabled={saving||billBusy||!outlet||!openingFloat.trim()||Number(openingFloat)<0}>Open cashier session</button></>}>
+          <Notice message={error}/><form id="axis-hotel-till-open" className="hs-order-form" onSubmit={e=>void openCashier(e)}><label>Opening cash float<input type="number" step="0.01" min="0" required value={openingFloat} onChange={e=>setOpeningFloat(e.target.value)} disabled={saving||billBusy}/></label><p>Record cash actually present at the start of the shift. Opening the till does not record a sale.</p></form>
+        </FrontOfficeDialog>}
         {canOpenSession&&activeTill&&<div className="hs-panel-body"><h3>Deposits</h3><button type="button" className="hs-button" disabled={saving||billBusy} onClick={()=>void loadDeposits()}>Load reservation deposits</button>
           {!!depositOptions.length&&<form className="hs-order-form" onSubmit={e=>void collectDeposit(e)}>
             <label>Reservation<select value={depositBooking} disabled={saving} onChange={e=>{setDepositBooking(e.target.value);setDepositRequest('')}}><option value="">Select booking</option>{depositOptions.map(row=><option key={val(row.id)} value={val(row.kind)+':'+val(row.id)}>{val(row.kind)} · {val(row.label)} · unapplied UGX {val(row.unapplied)}</option>)}</select></label>
@@ -1281,14 +1333,14 @@ export function BarPosWorkspace() {
           {depositRows.map(row=><div key={val(row.id)}><p>{val(row.reference)} · {val(row.booking)} · UGX {val(row.amount)} · {val(row.journal_status)}</p><button type="button" className="hs-button" onClick={()=>printDeposit(row)}>Print deposit receipt</button></div>)}
           <Notice message="Approved cash advances only. Deposits are liabilities, not sales revenue. Finance allocates posted advances to matching receivables." kind="info"/>
         </div>}
-        {canOpenSession && activeTill && <div className="hs-panel-body">
-          <button type="button" className="hs-button" disabled={saving||billBusy} onClick={()=>void viewTill(val(activeTill.id))}>Review till totals</button>
-          <form className="hs-order-form" onSubmit={e=>void closeTill(e)}>
-            <label>Physical cash count<input type="number" min="0" step="0.01" required value={closingCount} disabled={saving||billBusy} onChange={e=>setClosingCount(e.target.value)}/></label>
-            <label>Variance explanation<textarea maxLength={250} value={closingNote} disabled={saving||billBusy} onChange={e=>setClosingNote(e.target.value)}/></label>
-            <button className="hs-button hs-button-primary" disabled={saving||billBusy||!closingCount}>Close till</button>
-          </form>
-        </div>}
+        {canOpenSession&&activeTill&&<div className="hs-panel-body"><button type="button" className="hs-button" disabled={saving||billBusy} onClick={()=>void viewTill(val(activeTill.id))}>Review till totals</button></div>}
+        {tillOpen==='close'&&canOpenSession&&activeTill&&<FrontOfficeDialog title="Count and close till" subtitle={val(outlets.find(row=>val(row.id)===val(activeTill.outlet))?.name)||'Open cashier session · physical cash count'} busy={saving||billBusy} onClose={()=>{setTillOpen(null);setError('')}} footer={<><button type="button" className="hs-button" disabled={saving||billBusy} onClick={()=>{setTillOpen(null);setError('')}}>Cancel</button><button type="submit" form="axis-hotel-till-close" className="hs-button hs-button-primary" disabled={saving||billBusy||!closingCount||Number(closingCount)<0}>Close till</button></>}>
+          <Notice message={error}/><form id="axis-hotel-till-close" className="hs-order-form" onSubmit={e=>void closeTill(e)}>
+          {tillSummary?.session===val(activeTill.id)&&<div className="axis-pos-till-overview"><div><small>Expected cash (UGX)</small><strong>{tillSummary.expected_cash}</strong></div><div><small>Receipts</small><strong>{tillSummary.receipt_count}</strong></div></div>}
+          <p>Enter the cash physically present, even if it differs from the system total.</p>
+          <label>Physical cash count<input type="number" min="0" step="0.01" required value={closingCount} disabled={saving||billBusy} onChange={e=>setClosingCount(e.target.value)}/></label>
+          <label>Variance explanation<textarea maxLength={250} value={closingNote} disabled={saving||billBusy} onChange={e=>setClosingNote(e.target.value)}/></label>
+          </form></FrontOfficeDialog>}
         {canOpenSession && tillSummary && <div className="hs-panel-body"><h3>Till reconciliation</h3>
           <p>Opening float: UGX {tillSummary.opening_float} · Cash sales: UGX {tillSummary.cash_sales} · Cash refunds: UGX {tillSummary.cash_refunds||'0.00'} · Deposits: UGX {tillSummary.cash_deposits||'0.00'}</p>
           <p>Expected cash: UGX {tillSummary.expected_cash} · Receipts: {tillSummary.receipt_count}</p>
@@ -1409,36 +1461,104 @@ export function KitchenDisplayWorkspace() {
   return <ScopedKitchenDisplay key={workspaceScope(getSessionGeneration(),app.user,app.currentBranch,'kitchen-display')}/>
 }
 function ScopedKitchenDisplay() {
-  const [tickets, setTickets] = useState<Row[]>([])
-  const [password, setPassword] = useState('')
-  const [verified, setVerified] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
-  const load = useCallback(async () => {
-    setBusy(true);setError('')
-    try {setTickets(await readBackendRecords('hospitality-kitchen-tickets'))} catch(e) {setError(errorMessage(e))} finally {setBusy(false)}
-  }, [])
-  useEffect(() => {if (verified) void load()}, [verified, load])
-  const unlock = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();setBusy(true);setError('')
-    try {await createBackendRecord('hospitality-kitchen-tickets/verify-access',{password});setPassword('');setVerified(true);setSuccess('Kitchen Display System unlocked. Review your assigned outlet tickets.')} catch(e) {setError(errorMessage(e))} finally {setBusy(false)}
+  const [tickets,setTickets]=useState<Row[]>([])
+  const [password,setPassword]=useState(''),[verified,setVerified]=useState(false)
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[success,setSuccess]=useState('')
+  const [lastChecked,setLastChecked]=useState<number|null>(null),[stale,setStale]=useState(false)
+  const [statusFilter,setStatusFilter]=useState(''),[search,setSearch]=useState(''),[outletFilter,setOutletFilter]=useState('')
+  const [now,setNow]=useState(()=>Date.now())
+  const [cancellationReview,setCancellationReview]=useState<{ticket:string;cancellation:string;decision:'approved'|'rejected'}|null>(null)
+  const [cancellationNote,setCancellationNote]=useState('')
+  const lock=useRef(false),mounted=useRef(true)
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[])
+  const fetchQueue=useCallback(async()=>{
+    const current=captureSessionGuard()
+    try{
+      const rows=await readBackendRecords('hospitality-kitchen-tickets')
+      if(!current()||!mounted.current)return false
+      if(!Array.isArray(rows))throw Error('Kitchen queue response unavailable.')
+      setTickets(rows);setLastChecked(Date.now());setNow(Date.now());setStale(false);setError('')
+      return true
+    }catch(e){if(current()&&mounted.current){setStale(true);setError(errorMessage(e))}return false}
+  },[])
+  const load=useCallback(async()=>{
+    if(lock.current)return
+    lock.current=true
+    setBusy(true)
+    try{await fetchQueue()}finally{lock.current=false;if(mounted.current)setBusy(false)}
+  },[fetchQueue])
+  useEffect(()=>{
+    if(!verified)return
+    void load()
+    const refresh=()=>{if(document.visibilityState==='visible')void load()}
+    const timer=window.setInterval(refresh,15000)
+    const ageTimer=window.setInterval(()=>setNow(Date.now()),15000)
+    document.addEventListener('visibilitychange',refresh)
+    return()=>{window.clearInterval(timer);window.clearInterval(ageTimer);document.removeEventListener('visibilitychange',refresh)}
+  },[verified,load])
+  const unlock=async(event:FormEvent<HTMLFormElement>)=>{
+    event.preventDefault()
+    if(lock.current||!password)return
+    lock.current=true;setBusy(true);setError('')
+    const current=captureSessionGuard()
+    try{
+      await createBackendRecord('hospitality-kitchen-tickets/verify-access',{password})
+      if(current()&&mounted.current){setPassword('');setVerified(true);setSuccess('Kitchen Display System unlocked. Review your assigned outlet tickets.')}
+    }catch(e){if(current()&&mounted.current)setError(errorMessage(e))}
+    finally{lock.current=false;if(mounted.current)setBusy(false)}
   }
-  const progress = async (id: string, action: 'seen'|'start'|'ready') => {
-    setBusy(true);setError('');setSuccess('')
-    try {await runBackendAction('hospitality-kitchen-tickets',id,action);setSuccess('KOT progress updated.');await load()} catch(e) {setError(errorMessage(e))} finally {setBusy(false)}
+  const progress=async(id:string,action:'seen'|'start'|'ready')=>{
+    if(lock.current||stale||!lastChecked)return
+    lock.current=true;setBusy(true);setError('');setSuccess('')
+    const current=captureSessionGuard()
+    try{
+      await runBackendAction('hospitality-kitchen-tickets',id,action)
+      if(current()&&mounted.current){setSuccess('KOT progress updated.');await fetchQueue()}
+    }catch(e){if(current()&&mounted.current){setError(errorMessage(e));setStale(true)}}
+    finally{lock.current=false;if(mounted.current)setBusy(false)}
   }
-  const reviewCancellation = async (ticket:string,cancellation:string,decision:'approved'|'rejected') => {
-    const note=window.prompt(decision==='approved'?'Confirm preparation has NOT begun. Record reason (8+ characters).':'Record rejection reason (8+ characters).')
-    if(!note||note.trim().length<8)return
-    setBusy(true);setError('');setSuccess('')
-    try{await runBackendAction('hospitality-kitchen-tickets',ticket,'review-cancellation',{cancellation,decision,note:note.trim()});setSuccess('Cancellation decision recorded.');await load()}catch(e){setError(errorMessage(e))}finally{setBusy(false)}
+  const reviewCancellation=async()=>{
+    if(!cancellationReview||cancellationNote.trim().length<8||lock.current||stale||!lastChecked)return
+    const {ticket,cancellation,decision}=cancellationReview
+    lock.current=true;setBusy(true);setError('');setSuccess('')
+    const current=captureSessionGuard()
+    try{
+      await runBackendAction('hospitality-kitchen-tickets',ticket,'review-cancellation',{cancellation,decision,note:cancellationNote.trim()})
+      if(current()&&mounted.current){setCancellationReview(null);setCancellationNote('');setSuccess('Cancellation decision recorded.');await fetchQueue()}
+    }catch(e){if(current()&&mounted.current){setError(errorMessage(e));setStale(true)}}
+    finally{lock.current=false;if(mounted.current)setBusy(false)}
   }
-  const groups: Array<[string,string]> = [['new','New'],['seen','Seen'],['processing','Processing'],['ready','Ready'],['cancelled','Cancelled']]
-  return <div className="hs-workspace hs-kitchen-workspace">
+  const groups: Array<[string,string]>=[['new','New'],['seen','Seen'],['processing','Processing'],['ready','Ready'],['cancelled','Cancelled']]
+  const outlets=Array.from(new Set(tickets.map(ticket=>val(ticket.outlet_name)).filter(Boolean))).sort()
+  const query=search.trim().toLowerCase()
+  const filtered=tickets.filter(ticket=>(!outletFilter||val(ticket.outlet_name)===outletFilter)&&(!query||[ticket.ticket_number,ticket.table_reference,ticket.check_reference,...(Array.isArray(ticket.lines)?(ticket.lines as Row[]).map(line=>line.item_name_snapshot):[])].some(value=>val(value).toLowerCase().includes(query))))
+  const displayedGroups=groups.filter(([status])=>!statusFilter||status===statusFilter)
+  return <div className="hs-workspace hs-kitchen-workspace axis-kitchen-live">
     <PageHeader eyebrow="Food & beverage · Chef station" title="Kitchen Display System" subtitle="Chef-controlled KOT queue. New, Seen, Processing and Ready are visible back in the POS order." refresh={()=>{if(verified)void load()}} busy={busy||!verified}/>
     <Notice message={error}/><Notice message={success} kind="success"/>
-    {!verified ? <section className="hs-panel hs-kitchen-unlock"><div className="hs-panel-head"><h2>Enter chef password</h2><span>Uses the signed-in chef account; no password is stored by the POS.</span></div><form className="hs-panel-body hs-booking-form" onSubmit={e=>void unlock(e)}><label>Account password<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} /></label><button className="hs-button hs-button-primary" disabled={busy||!password}>Access kitchen queue</button></form></section>
-    : <div className="hs-kitchen-columns">{groups.map(([status,label]) => <section className="hs-kitchen-column" key={status}><header><h2>{label}</h2><span>{tickets.filter(ticket=>val(ticket.status)===status).length}</span></header><div>{tickets.filter(ticket=>val(ticket.status)===status).map(ticket=>{const lines=Array.isArray(ticket.lines)?ticket.lines as Row[]:[];const action=status==='new'?'seen':status==='seen'?'start':status==='processing'?'ready':'';return <article className={`hs-kot-card hs-kot-${status}`} key={val(ticket.id)}><div className="hs-kot-card-head"><strong>{val(ticket.ticket_number)}</strong><span>{val(ticket.table_reference)||'Walk-in'}</span></div><p>{val(ticket.outlet_name)||'Assigned outlet'} · Check {val(ticket.check_reference)}</p><ul>{lines.map(line=>{const cancellation=line.cancellation as Row|null|undefined;return <li key={val(line.id)}><strong>{val(line.quantity).replace(/(?:\.0+|(\.\d*?[1-9])0+)$/,'$1')} ×</strong> {val(line.item_name_snapshot)}{line.order_note&&<small>{val(line.order_note)}</small>}{line.voided_at?<small>Cancelled — do not prepare</small>:cancellation?.status==='pending'&&<div><small>Cancellation requested: {val(cancellation.reason)}</small><button type="button" className="hs-button" disabled={busy} onClick={()=>void reviewCancellation(val(ticket.id),val(cancellation.id),'approved')}>Confirm not prepared</button><button type="button" className="hs-button" disabled={busy} onClick={()=>void reviewCancellation(val(ticket.id),val(cancellation.id),'rejected')}>Reject</button></div>}</li>})}</ul><footer><small>Sent {val(ticket.created_at).replace('T',' ').slice(0,16)}</small>{action&&<button className="hs-button hs-button-primary" disabled={busy||(action==='start'&&lines.some(line=>(line.cancellation as Row|null|undefined)?.status==='pending'))} onClick={()=>void progress(val(ticket.id),action as 'seen'|'start'|'ready')}>{action==='seen'?'Mark seen':action==='start'?'Start preparation':'Mark ready'}</button>}</footer></article>})}{!tickets.some(ticket=>val(ticket.status)===status)&&<p className="hs-kitchen-empty">No {label.toLowerCase()} KOTs.</p>}</div></section>)}</div>}
+    {!verified?<section className="hs-panel hs-kitchen-unlock"><div className="hs-panel-head"><h2>Enter chef password</h2><span>Uses the signed-in chef account; no password is stored by the POS.</span></div><form className="hs-panel-body hs-booking-form" onSubmit={e=>void unlock(e)}><label>Account password<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label><button className="hs-button hs-button-primary" disabled={busy||!password}>Access kitchen queue</button></form></section>:<>
+      <section className="hs-panel axis-kitchen-control">
+        <div className="hs-panel-head"><div><h2>Kitchen service board</h2><p className="axis-fb-hint">{stale?'Last refresh failed. Review the queue before changing ticket status.':lastChecked?'Auto-refresh every 15 seconds while visible.':'Loading assigned kitchen tickets…'}</p></div><span className="axis-kitchen-fresh" data-stale={stale||!lastChecked}>{lastChecked?'Checked '+new Date(lastChecked).toLocaleTimeString('en-UG',{hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'Africa/Kampala'}):'Waiting for kitchen status'}</span></div>
+        <div className="axis-kitchen-status-tabs" aria-label="Kitchen stage filters">{[['','All stages'],...groups].map(([status,label])=><button type="button" className={'hs-button'+(statusFilter===status?' hs-button-primary':'')} aria-pressed={statusFilter===status} key={status} onClick={()=>setStatusFilter(status)}><span>{label}</span><b>{lastChecked?filtered.filter(ticket=>!status||val(ticket.status)===status).length:'—'}</b></button>)}</div>
+        <div className="axis-pos-filterbar"><label>Find kitchen ticket<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Ticket, table, check or menu item"/></label><label>Assigned outlet<select value={outletFilter} onChange={e=>setOutletFilter(e.target.value)}><option value="">All assigned outlets</option>{outlets.map(name=><option key={name}>{name}</option>)}</select></label><button type="button" className="hs-button" onClick={()=>{setSearch('');setOutletFilter('');setStatusFilter('')}}>Clear filters</button></div>
+      </section>
+      <div className="hs-kitchen-columns" aria-busy={busy}>{displayedGroups.map(([status,label])=>{
+        const matches=filtered.filter(ticket=>val(ticket.status)===status).sort((a,b)=>['ready','cancelled'].includes(status)?val(b.created_at).localeCompare(val(a.created_at)):val(a.created_at).localeCompare(val(b.created_at)))
+        return <section className="hs-kitchen-column" data-stage={status} data-empty-all={!statusFilter&&filtered.length>0&&!matches.length} key={status}><header><h2>{label}</h2><span>{lastChecked?matches.length:'—'}</span></header><div>{matches.map(ticket=>{
+          const lines=Array.isArray(ticket.lines)?ticket.lines as Row[]:[]
+          const action=status==='new'?'seen':status==='seen'?'start':status==='processing'?'ready':''
+          return <article className={`hs-kot-card hs-kot-${status}`} key={val(ticket.id)}>
+            <div className="hs-kot-card-head"><strong>{val(ticket.ticket_number)}</strong><span>{val(ticket.table_reference)||'Walk-in'}</span></div>
+            <p>{val(ticket.outlet_name)||'Assigned outlet'} · Check {val(ticket.check_reference)}</p>
+            {!['ready','cancelled'].includes(status)&&<span className="axis-kot-age">{ticketAgeLabel(ticket.created_at,now)}</span>}
+            <ul>{lines.map(line=>{const cancellation=line.cancellation as Row|null|undefined;return <li key={val(line.id)}><strong>{val(line.quantity).replace(/(?:\.0+|(\.\d*?[1-9])0+)$/,'$1')} ×</strong> {val(line.item_name_snapshot)}{line.order_note&&<small className="axis-kot-note">{val(line.order_note)}</small>}{line.voided_at?<small>Cancelled — do not prepare</small>:cancellation?.status==='pending'&&<div className="axis-kot-cancel"><small>Cancellation requested: {val(cancellation.reason)}</small><button type="button" className="hs-button" disabled={busy||stale||!lastChecked} onClick={()=>{setCancellationNote('');setCancellationReview({ticket:val(ticket.id),cancellation:val(cancellation.id),decision:'approved'})}}>Confirm not prepared</button><button type="button" className="hs-button" disabled={busy||stale||!lastChecked} onClick={()=>{setCancellationNote('');setCancellationReview({ticket:val(ticket.id),cancellation:val(cancellation.id),decision:'rejected'})}}>Reject</button></div>}</li>})}</ul>
+            <footer><small>Sent {val(ticket.created_at).replace('T',' ').slice(0,16)}</small>{action&&<button className="hs-button hs-button-primary" disabled={busy||stale||!lastChecked||(action==='start'&&lines.some(line=>(line.cancellation as Row|null|undefined)?.status==='pending'))} onClick={()=>void progress(val(ticket.id),action as 'seen'|'start'|'ready')}>{action==='seen'?'Mark seen':action==='start'?'Start preparation':'Mark ready'}</button>}</footer>
+          </article>
+        })}{!matches.length&&<p className="hs-kitchen-empty">{lastChecked?'No '+label.toLowerCase()+' KOTs match this view.':'Queue not loaded.'}</p>}</div></section>
+      })}</div>
+      {cancellationReview&&<FrontOfficeDialog title={cancellationReview.decision==='approved'?'Confirm kitchen cancellation':'Reject kitchen cancellation'} subtitle="Chef decision · preparation evidence" busy={busy} onClose={()=>{setCancellationReview(null);setCancellationNote('')}} footer={<><button type="button" className="hs-button" disabled={busy} onClick={()=>{setCancellationReview(null);setCancellationNote('')}}>Cancel</button><button type="button" className="hs-button hs-button-primary" disabled={busy||stale||cancellationNote.trim().length<8} onClick={()=>void reviewCancellation()}>Record decision</button></>}>
+        <Notice message={error}/><p>{cancellationReview.decision==='approved'?'Confirm preparation has NOT begun. This records a chef decision on the original item.':'Document why this cancellation cannot be approved.'}</p><label>Decision reason<textarea value={cancellationNote} onChange={e=>setCancellationNote(e.target.value)} rows={3} maxLength={250} disabled={busy}/></label>
+      </FrontOfficeDialog>}
+    </>}
   </div>
 }
