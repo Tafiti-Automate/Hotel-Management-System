@@ -55,7 +55,16 @@ try{
  await context.close();context=undefined
 
  const fm=await login('qa-layout-finance',{width:1280,height:900})
+ const outage=/hospitality-accommodation-billing\/?$/
+ await fm.route(outage,async route=>{
+  if(route.request().method()==='GET')await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({detail:'Synthetic billing outage'})})
+  else await route.continue()
+ })
  await fm.goto(origin+'/front-desk/accommodation-billing')
+ await fm.getByRole('heading',{name:'Billing records unavailable'}).waitFor()
+ assert.equal(await fm.getByText('No open folios match.',{exact:true}).count(),0,'Failed read must not be presented as zero folios')
+ await fm.unroute(outage)
+ await fm.getByRole('button',{name:'Retry billing records',exact:true}).click()
  // Use actual route registry rather than a hard-coded alternative.
  await fm.getByRole('heading',{name:'Accommodation Billing'}).waitFor()
  await fm.getByRole('navigation',{name:'Accommodation billing sections'}).getByRole('button',{name:'Rate plans & agreements'}).click()

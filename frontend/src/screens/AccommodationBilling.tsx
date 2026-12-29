@@ -52,9 +52,10 @@ export default function AccommodationBilling(){
  const frontOffice=['front office manager','receptionist'].includes(role)
  const [search,setSearch]=useState('')
  const [busy,setBusy]=useState(false)
+ const [loaded,setLoaded]=useState(false)
  const [error,setError]=useState('')
  const [notice,setNotice]=useState('')
- async function load(){setBusy(true);setError('');try{setData(await readBackendPayload<Payload>(root))}catch(e){setError(errorMessage(e))}finally{setBusy(false)}}
+ async function load(){setBusy(true);setError('');try{const result=await readBackendPayload<Payload>(root);if(!result||!['room_types','plans','reservations','folios','departures'].every(key=>Array.isArray(result[key as keyof Payload])))throw new Error('Billing records could not be read. Refresh to retry.');setData(result);setLoaded(true)}catch(e){setError(errorMessage(e))}finally{setBusy(false)}}
  useEffect(()=>{void load()},[])
  const focus=app.frontOfficeFocus
  useEffect(()=>{
@@ -86,6 +87,14 @@ export default function AccommodationBilling(){
  const openAction=(action:'rate'|'agree'|'night',id='')=>{setError('');setNotice('');setActionDialog(action);if(action==='agree')setBookingId(id);if(action==='night')setNightFolio(id)}
  const closeAction=()=>{if(!busy){setActionDialog(null);setError('')}}
 
+ if(!loaded)return <section className="enterprise-workspace tafiti-report-center">
+ <header className="tafiti-report-center-header"><div className="tafiti-report-center-heading"><div><h1>Accommodation Billing</h1><p>Contracted room rates, completed nightly charges and guest folio balances.</p></div></div></header>
+ <section className="neo-data-state" role={error?'alert':'status'} aria-live="polite">
+ <h2>{error?'Billing records unavailable':'Loading accommodation billing'}</h2>
+ <p>{error||'Retrieving authorized room rates, guest folios and checkout records.'}</p>
+ {error&&!busy&&<button type="button" onClick={()=>void load()}>Retry billing records</button>}
+ </section>
+ </section>
  return <section className="enterprise-workspace tafiti-report-center">
  <header className="tafiti-report-center-header"><div className="tafiti-report-center-heading"><div><h1>Accommodation Billing</h1><p>Contracted room rates, completed nightly charges and guest folio balances.</p></div></div><button className="hs-button" disabled={busy} onClick={()=>void load()}>Refresh</button></header>
  {!folio&&<>{error&&<p className="fr-error" role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}</>}
