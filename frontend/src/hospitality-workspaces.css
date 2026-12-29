@@ -386,3 +386,33 @@ html:not([data-theme="dark"]) .hs-selling-workspace .hs-menu-subtotal{background
  @media(max-width:1200px) and (min-width:701px){.application-root.screen-app .axis-fo-metrics{grid-template-columns:repeat(6,minmax(0,1fr))}.application-root.screen-app .axis-fo-metric{grid-column:span 2}.application-root.screen-app .axis-fo-metric:nth-child(n+4){grid-column:span 3}}
  @media(max-width:700px){.application-root.screen-app .axis-fo-metric:last-child{grid-column:1/-1}}
 }
+
+/* Front Office action dialogs: native top layer stays above the workspace,
+   regardless of its scroll position or stacking context. */
+.application-root.screen-app .axis-fo-popup{
+ position:fixed;inset:0;margin:auto;width:min(600px,calc(100% - 32px));max-width:calc(100% - 32px);
+ max-height:calc(100dvh - 32px);padding:0;border:1px solid var(--border);border-radius:14px;
+ background:var(--surface);color:var(--text);box-shadow:0 22px 80px rgba(18,37,31,.28);overflow:hidden;
+}
+.application-root.screen-app .axis-fo-popup-wide{width:min(1050px,calc(100% - 32px))}
+.application-root.screen-app .axis-fo-popup::backdrop{background:rgba(18,37,31,.48)}
+.application-root.screen-app .axis-fo-popup-frame{display:flex;flex-direction:column;max-height:calc(100dvh - 34px);min-width:0}
+.application-root.screen-app .axis-fo-popup-head,.application-root.screen-app .axis-fo-popup-foot{flex:none;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 20px;background:var(--surface);border-bottom:1px solid var(--border)}
+.application-root.screen-app .axis-fo-popup-head h2{font-size:20px!important;margin:0!important}
+.application-root.screen-app .axis-fo-popup-head p{font-size:12px;margin:5px 0 0;color:var(--text-muted)}
+.application-root.screen-app .axis-fo-popup-body{overflow:auto;overscroll-behavior:contain;min-height:0;padding:16px;display:flex;flex-direction:column;gap:12px}
+.application-root.screen-app .axis-fo-popup-foot{border:0;border-top:1px solid var(--border);justify-content:flex-end;flex-wrap:wrap}
+.application-root.screen-app .axis-fo-popup .hs-notice{margin:0}
+.application-root.screen-app .axis-fo-popup .hs-booking-form{gap:12px}
+.application-root.screen-app .axis-fo-popup-booking-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
+.application-root.screen-app .axis-fo-popup-booking-grid>div{display:grid;gap:12px;min-width:0}
+.application-root.screen-app .axis-fo-popup-booking-grid .hs-panel-body{padding:12px}
+.application-root.screen-app .axis-fo-popup .hs-room-chips button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+@media(max-width:700px){
+ .application-root.screen-app .axis-fo-popup,.application-root.screen-app .axis-fo-popup-wide{width:calc(100% - 12px);max-width:calc(100% - 12px);max-height:calc(100dvh - 12px);border-radius:10px}
+ .application-root.screen-app .axis-fo-popup-frame{max-height:calc(100dvh - 14px)}
+ .application-root.screen-app .axis-fo-popup-head,.application-root.screen-app .axis-fo-popup-foot{padding:12px}
+ .application-root.screen-app .axis-fo-popup-body{padding:10px}
+ .application-root.screen-app .axis-fo-popup-booking-grid{grid-template-columns:minmax(0,1fr)}
+}
+.application-root.screen-app .axis-fo-preferred-room{font-size:13px;color:var(--text-muted);margin:0;padding:10px 12px;background:var(--surface-2);border-radius:8px}

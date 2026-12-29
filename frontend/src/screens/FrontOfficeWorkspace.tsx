@@ -5,6 +5,7 @@ import ConfirmTransaction from '../components/ConfirmTransaction'
 import {reportingToday} from '../features/shared/profitabilityPeriod'
 import {reservationsForView,roomTypeLabel,guestLabel,stayNights,billingSummaries,folioBalance,roomState,type ReservationView,type FolioBalance,type FrontOfficeFocus} from '../features/shared/frontOfficeExperience'
 import FrontOfficeReports from './FrontOfficeReports'
+import FrontOfficeDialog from '../components/FrontOfficeDialog'
 import RoomStatusBoard from '../components/RoomStatusBoard'
 import { workspaceScope } from '../features/shared/registerContinuity'
 import { getSessionGeneration } from '../lib/api'
@@ -220,15 +221,15 @@ function ScopedFrontOffice({ section }: { section: string }) {
     {['front-office-folios','front-office-departures'].includes(section)&&<button className="hs-button" onClick={()=>go('accommodation-billing','Accommodation Billing')}>Open Accommodation Billing & Checkout</button>}
     {loading && <div className="hs-notice hs-notice-info" role="status">Loading property records…</div>}
     {failures.map(error => <div key={error} className="hs-notice hs-notice-error" role="alert">{error}</div>)}
-    {actionError && <div className="hs-notice hs-notice-error" role="alert">{actionError}</div>}
+    {actionError && !selectedRoom&&!selectedReservation&&!preferredAssignmentRoom&& <div className="hs-notice hs-notice-error" role="alert">{actionError}</div>}
     {actionSuccess && <div className="hs-notice hs-notice-success" role="status">{actionSuccess}</div>}
     {dashboard?<OperationMetrics rooms={records.rooms} reservations={reservations} date={businessDate} roomReady={confirmed('rooms')&&!loading} reservationReady={confirmed('reservations')&&!loading} onView={showView} onRooms={()=>{setReadyFocus(n=>n+1);document.querySelector('.axis-room-board')?.scrollIntoView({block:'start'})}}/>:null}
     {['front-office-dashboard','front-office-housekeeping'].includes(section)&&hasDataAccess('rooms')&&<RoomStatusBoard readyFocus={readyFocus} rooms={records.rooms} types={records.types} reservations={reservations} guests={records.guests} ready={confirmed('rooms')} refreshing={loading} failed={failures.some(e=>e.startsWith('rooms:'))} actions={r=><div className="axis-fo-drawer-actions">
       {canBook&&canCheckIn&&roomState(r)==='ready'&&<button className="hs-button hs-button-primary" onClick={()=>booking('walkin',val(r.id))}>Walk-in for this room</button>}
       {confirmed('reservations')&&reservations.find(x=>val(x.room)===val(r.id)&&isReserved(x))&&<button className="hs-button" onClick={()=>review(reservations.find(x=>val(x.room)===val(r.id)&&isReserved(x))!)}>Review assigned arrival</button>}
-      {canMoveReservations&&roomState(r)==='ready'&&confirmed('reservations')&&reservations.some(x=>isReserved(x)&&day(x.arrival_date)<=businessDate&&day(x.departure_date)>businessDate)&&<button className="hs-button" onClick={()=>go('front-office-assignments','Room Assignments & Moves',{kind:'assign-room',id:val(r.id)})}>Assign pending arrival</button>}
-      {canMoveReservations&&confirmed('reservations')&&reservations.find(x=>val(x.room)===val(r.id)&&isActiveBooking(x))&&section!=='front-office-assignments'&&<button className="hs-button" onClick={()=>go('front-office-assignments','Room Assignments & Moves',{kind:'assignment',id:val(reservations.find(x=>val(x.room)===val(r.id)&&isActiveBooking(x))?.id)})}>Room assignment / move</button>}
-      {canChangeRooms&&<button className="hs-button" onClick={()=>section==='front-office-housekeeping'?(setSelectedRoom(val(r.id)),setCondition(''),setReason('')):go('front-office-housekeeping','Housekeeping Status',{kind:'condition',id:val(r.id)})}>Change condition / out of order</button>}
+      {canMoveReservations&&roomState(r)==='ready'&&confirmed('reservations')&&reservations.some(x=>isReserved(x)&&day(x.arrival_date)<=businessDate&&day(x.departure_date)>businessDate)&&<button className="hs-button" onClick={()=>{setPreferredAssignmentRoom(val(r.id));setSelectedReservation('');setTargetRoom('');setMoveReason('');setActionError('')}}>Assign pending arrival</button>}
+      {canMoveReservations&&confirmed('reservations')&&reservations.find(x=>val(x.room)===val(r.id)&&isActiveBooking(x))&&section!=='front-office-assignments'&&<button className="hs-button" onClick={()=>{setSelectedReservation(val(reservations.find(x=>val(x.room)===val(r.id)&&isActiveBooking(x))?.id));setPreferredAssignmentRoom('');setTargetRoom('');setMoveReason('');setActionError('')}}>Room assignment / move</button>}
+      {canChangeRooms&&<button className="hs-button" onClick={()=>{setSelectedRoom(val(r.id));setCondition('');setReason('');setActionError('')}}>Change condition / out of order</button>}
     </div>}/>}
     <div className="hs-inline-actions" style={{margin:'12px 0'}}>
       <button type="button" className="hs-button hs-button-primary" onClick={() => go('front-desk-reservations', 'Reservation Management')}>Reservations Desk</button>
@@ -243,7 +244,6 @@ function ScopedFrontOffice({ section }: { section: string }) {
         <label>Search<input type="search" value={search} onChange={e => {setSearch(e.target.value);setPage(1)}} placeholder="Search by number, status or guest"/></label>
         {showingDate && <label>Business date<input type="date" value={businessDate} onChange={e => setBusinessDate(e.target.value)}/></label>}
       </div>
-      {section==='front-office-assignments'&&preferredAssignmentRoom&&<div className="hs-panel-body"><strong>Assign ready room {display(roomById.get(preferredAssignmentRoom)?.number)}</strong><p>Select a pending arrival below. The system rechecks room availability, capacity and conflicts before saving.</p><label>Pending arrival<select value={selectedReservation} onChange={e=>{setSelectedReservation(e.target.value);setTargetRoom(preferredAssignmentRoom);setMoveReason('')}}><option value="">Select reservation</option>{reservations.filter(r=>isReserved(r)&&day(r.arrival_date)<=businessDate&&day(r.departure_date)>businessDate&&val(r.room)!==preferredAssignmentRoom).map(r=><option key={val(r.id)} value={val(r.id)}>{display(r.reference)} · {guestName(r)}</option>)}</select></label><button className="hs-button" onClick={()=>{setPreferredAssignmentRoom('');setSelectedReservation('');setTargetRoom('')}}>Cancel assignment</button></div>}
       <div className="hs-table-wrap" role="region" aria-label="Scrollable front-office records" tabIndex={0}><table className="hs-table">
       {roomRegister ? <>
         <thead><tr><th>Room</th><th>Floor</th><th>Occupancy</th><th>Housekeeping</th><th>Active</th><th>Action</th></tr></thead>
@@ -282,8 +282,9 @@ function ScopedFrontOffice({ section }: { section: string }) {
         <div className="hs-empty">No matching records for this property and selection.</div>}
       </div>
       {!roomRegister&&!guestRegister&&!folioRegister&&<div className="axis-audit-pager"><span>Page {currentPage} of {totalPages}</span><div className="hs-inline-actions"><button className="hs-button" disabled={currentPage<=1} onClick={()=>setPage(currentPage-1)}>Previous</button><button className="hs-button" disabled={currentPage>=totalPages} onClick={()=>setPage(currentPage+1)}>Next</button></div></div>}
-      {section === 'front-office-housekeeping' && !!selectedRoom && <form className="hs-panel-body hs-booking-form" onSubmit={e => void saveRoomCondition(e)}>
-        <h3>Change condition · Room {display(roomById.get(selectedRoom)?.number)}</h3>
+    </section>
+      {!!selectedRoom && canChangeRooms && <FrontOfficeDialog title={'Change condition · Room '+display(roomById.get(selectedRoom)?.number)} busy={saving} onClose={()=>{if(!reason.trim()||window.confirm('Discard the unsaved condition change?')){setSelectedRoom('');setReason('');setCondition('');setActionError('')}}}>
+      {actionError&&<div className="hs-notice hs-notice-error" role="alert">{actionError}</div>}<form className="hs-panel-body hs-booking-form" onSubmit={e => void saveRoomCondition(e)}>
         <label>New condition<select required value={condition} disabled={saving} onChange={e => setCondition(e.target.value)}>
           <option value="">Choose condition</option><option value="dirty">Dirty</option><option value="clean">Clean</option>
           <option value="inspected">Inspected</option><option value="out_of_order">Out of order</option>
@@ -294,10 +295,13 @@ function ScopedFrontOffice({ section }: { section: string }) {
           <button type="submit" className="hs-button hs-button-primary" disabled={!confirmed('rooms')||loading||!condition || reason.trim().length < 8 || saving}>Save room condition</button>
           <button type="button" className="hs-button" onClick={() => setSelectedRoom('')} disabled={saving}>Cancel</button>
         </div>
-      </form>}
+      </form></FrontOfficeDialog>}
 
-      {section === 'front-office-assignments' && !!selectedReservation && <form className="hs-panel-body hs-booking-form" onSubmit={e => void saveRoomMove(e)}>
-        <h3>Move reservation · {display(pendingMove?.reference)}</h3>
+      {(!!selectedReservation||!!preferredAssignmentRoom)&&canMoveReservations&&<FrontOfficeDialog title={preferredAssignmentRoom?'Assign pending arrival · Room '+display(roomById.get(preferredAssignmentRoom)?.number):'Move reservation · '+display(pendingMove?.reference)} busy={saving} onClose={()=>{if(!moveReason.trim()||window.confirm('Discard this unsaved assignment or move?')){setSelectedReservation('');setPreferredAssignmentRoom('');setTargetRoom('');setMoveReason('');setActionError('')}}}>
+      {actionError&&<div className="hs-notice hs-notice-error" role="alert">{actionError}</div>}
+      {preferredAssignmentRoom&&<div className="hs-panel-body"><strong>Assign ready room {display(roomById.get(preferredAssignmentRoom)?.number)}</strong><p>Select a pending arrival below. The system rechecks room availability, capacity and conflicts before saving.</p><label>Pending arrival<select disabled={saving} value={selectedReservation} onChange={e=>{setSelectedReservation(e.target.value);setTargetRoom(preferredAssignmentRoom);setMoveReason('')}}><option value="">Select reservation</option>{reservations.filter(r=>isReserved(r)&&day(r.arrival_date)<=businessDate&&day(r.departure_date)>businessDate&&val(r.room)!==preferredAssignmentRoom).map(r=><option key={val(r.id)} value={val(r.id)}>{display(r.reference)} · {guestName(r)}</option>)}</select></label></div>}
+
+      {!!selectedReservation&&<form className="hs-panel-body hs-booking-form" onSubmit={e => void saveRoomMove(e)}>
         <p>Current room: {pendingMove ? roomLabel(pendingMove) : '—'}. Availability is verified again at submission.</p>
         <label>Destination room<select required value={targetRoom} disabled={saving} onChange={e => setTargetRoom(e.target.value)}>
           <option value="">Select an eligible room</option>{destinationOptions.map(r => <option key={val(r.id)} value={val(r.id)}>Room {val(r.number)} · {display(r.housekeeping_status)}</option>)}
@@ -305,9 +309,8 @@ function ScopedFrontOffice({ section }: { section: string }) {
         <label>Reason<textarea required minLength={8} maxLength={250} rows={2} value={moveReason}
           onChange={e => setMoveReason(e.target.value)} placeholder="Reason (8–250 characters)" disabled={saving}/></label>
         <div className="hs-inline-actions"><button className="hs-button hs-button-primary" type="submit" disabled={!confirmed('rooms')||!confirmed('reservations')||loading||!targetRoom || !destinationOptions.some(r=>val(r.id)===targetRoom) || moveReason.trim().length < 8 || saving}>Confirm room move</button>
-          <button type="button" className="hs-button" onClick={() => setSelectedReservation('')} disabled={saving}>Cancel</button></div>
-      </form>}
-    </section>
+          <button type="button" className="hs-button" onClick={() => {setSelectedReservation('');setPreferredAssignmentRoom('');setTargetRoom('');setMoveReason('')}} disabled={saving}>Cancel</button></div>
+      </form>}</FrontOfficeDialog>}
     {section === 'front-office-dashboard' && <div className="hs-notice hs-notice-info">Revenue and financial occupancy rates cannot be certified without a posted accommodation and payment ledger.</div>}
     {section === 'front-office-reports' && <div className="hs-notice hs-notice-info">These are live operating figures, not completed finance or statutory reports.</div>}
     {section === 'front-office-config' && <div className="hs-notice hs-notice-info">Authorized master-data changes are available from Room Management. This view does not silently alter operational settings.</div>}

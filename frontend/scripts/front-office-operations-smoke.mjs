@@ -15,21 +15,32 @@ const reservations=[
 ]
 const folio={id:'f1',branch:'qa-property',reservation:'stay',status:'open',balance:null}
 const summary={id:'f1',name:'RES-STAY · Test Guest',posted_balance:'15000.00',checkout_blockers:['Unpaid balance'],accommodation:'15000.00',pos:'0.00',applied:'0.00',payments:'0.00',pending_charges:'0.00',pending_payments:'0.00',unapplied_deposits:'0.00',pending_deposits:'0.00',pending_allocations:'0.00',missing_nights:0,nights:[],charges:[],deposits:[],settlements:[],status:'open',agreed_rate:'15000.00',overstay:false}
-const permissions=['hospitality.view_reservation','hospitality.view_room','hospitality.view_roomtype','hospitality.view_propertyguest','hospitality.view_guestfolio','hospitality.add_reservation','hospitality.change_reservation','hospitality.change_room','hospitality.add_guestfolio']
+const permissions=['hospitality.add_room','hospitality.add_roomtype','hospitality.change_roomtype','hospitality.view_reservation','hospitality.view_room','hospitality.view_roomtype','hospitality.view_propertyguest','hospitality.view_guestfolio','hospitality.add_reservation','hospitality.change_reservation','hospitality.change_room','hospitality.add_guestfolio']
 await mkdir('visual-artifacts',{recursive:true})
 const browser=await chromium.launch({headless:true,...(process.env.AXIS_TEST_CHROMIUM?{executablePath:process.env.AXIS_TEST_CHROMIUM,args:['--no-sandbox','--disable-dev-shm-usage']}:{})})
 try{
- for(const role of ['Front Office Manager','Receptionist','Reservations Agent']){
+ for(const role of ['Front Office Manager','Receptionist','Reservations Agent'].filter(r=>!process.env.AXIS_TEST_ROLE||r===process.env.AXIS_TEST_ROLE)){
   const agent=role==='Reservations Agent'
-  for(const width of [1580,820,390]){
+  for(const width of [1580,820,390].filter(w=>!process.env.AXIS_TEST_WIDTH||w===Number(process.env.AXIS_TEST_WIDTH))){
    const context=await browser.newContext({viewport:{width,height:900},reducedMotion:'reduce'})
    const identity={id:'qa-user',name:'Synthetic '+role,username:'visual-qa',role,branch_id:'qa-property',branch_name:'Test Property',employee_id:'qa-assigned-employee',is_staff:true,is_superuser:false,permissions:agent?permissions.filter(p=>!['hospitality.change_room','hospitality.change_reservation','hospitality.add_guestfolio','hospitality.view_guestfolio'].includes(p)):permissions}
    try{
     await context.addInitScript(identity=>{localStorage.setItem('hms_user',JSON.stringify(identity));localStorage.setItem('hms_token','q'.repeat(40));localStorage.setItem('hms_last_activity',String(Date.now()))},identity)
-    const page=await context.newPage(),errors=[]
+    const page=await context.newPage(),errors=[],writes=[]
+    page.on('dialog',dialog=>dialog.accept())
     page.on('pageerror',e=>errors.push(String(e)))
     await page.route('**/api/**',async route=>{
      const path=new URL(route.request().url()).pathname.replace(/\/$/,'')
+     if(route.request().method()==='POST'&&path.endsWith('/hospitality-reservations')){
+      writes.push({path,body:route.request().postDataJSON()})
+      await route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({id:'qa-new-reservation'})})
+      return
+     }
+     if(route.request().method()==='POST'&&path.endsWith('/hospitality-guests/register')){
+      writes.push({path,body:route.request().postDataJSON()})
+      await route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({id:'g2'})})
+      return
+     }
      const data=path.endsWith('/auth/me')?identity:path.endsWith('/api/session')?{authenticated:true}:path.endsWith('/branches')?[{id:'qa-property',name:'Test Property'}]:path.endsWith('/hospitality-rooms')?rooms:path.endsWith('/hospitality-room-types')?[{id:'type-1',branch:'qa-property',name:'Deluxe Double',is_active:true}]:path.endsWith('/availability')?rooms.slice(2):path.endsWith('/hospitality-reservations')?reservations:path.endsWith('/hospitality-guests')?guests:path.endsWith('/hospitality-folios')?[folio]:path.endsWith('/hospitality-accommodation-billing')?{folios:[summary],reservations:[],departures:[],plans:[],room_types:[]}:path.endsWith('/hospitality-front-office-reports')?{guests:[],rates:[],nationalities:[],totals:{stays:0,rooms:0,pax:0,nationality_missing:0}}:[]
      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)})
     })
@@ -51,20 +62,76 @@ try{
      await page.getByText('UGX 15,000.00',{exact:true}).waitFor()
      // Financial clearance is reviewed through the actual billing workspace.
      await page.getByRole('button',{name:'Review checkout',exact:true}).click()
-     await page.getByText('Unpaid balance',{exact:true}).waitFor()
+     await page.getByRole('dialog').getByText('Unpaid balance',{exact:true}).waitFor()
+     assert.ok(await page.locator('dialog[open]').evaluate(d=>d.matches(':modal')))
+     await page.getByRole('dialog').getByRole('button',{name:'Close dialog'}).click()
      assert.equal(await page.getByRole('button',{name:'Confirm checkout & release room',exact:true}).count(),0)
      await page.goBack()
      await page.locator('.axis-room-tile').first().waitFor()
     }
+    if(role==='Front Office Manager'){
+     // Direct room actions open over the same dashboard instead of navigating or scrolling to a form.
+     await page.locator('.axis-room-tile').nth(1).click()
+     const boardPath=page.url()
+     await page.getByRole('dialog').getByRole('button',{name:'Change condition / out of order'}).click()
+     const conditionDialog=page.getByRole('dialog',{name:/Change condition/})
+     await conditionDialog.waitFor()
+     assert.equal(page.url(),boardPath)
+     await conditionDialog.getByLabel('New condition').selectOption('clean')
+     await conditionDialog.getByLabel('Reason').fill('Synthetic inspection evidence')
+     await page.keyboard.press('Escape')
+     await conditionDialog.waitFor({state:'hidden'})
+     await page.getByRole('button',{name:'Room 104, Vacant · clean/inspected',exact:true}).click()
+     await page.getByRole('dialog').getByRole('button',{name:'Assign pending arrival'}).click()
+     const assignment=page.getByRole('dialog',{name:/Assign pending arrival/})
+     await assignment.waitFor()
+     await assignment.getByLabel('Pending arrival').selectOption('arrive')
+     assert.equal(await assignment.getByLabel('Destination room').inputValue(),'r4')
+     await assignment.getByRole('button',{name:'Close dialog'}).click()
+    }
     await page.getByRole('button',{name:'Room 103, Vacant · clean/inspected',exact:true}).click()
     await page.getByRole('dialog').getByRole('button',{name:agent?'Reserve this room':'Walk-in for this room',exact:true}).click()
-    await page.getByRole('heading',{name:agent?'New reservation':'Quick walk-in',exact:true}).waitFor()
+    const popup=page.getByRole('dialog',{name:agent?'New reservation':'Quick walk-in',exact:true})
+    await popup.waitFor()
+    assert.ok(await popup.evaluate(d=>{const b=d.getBoundingClientRect();return d.matches(':modal')&&b.x>=0&&b.y>=0&&b.right<=innerWidth+1&&b.bottom<=innerHeight+1}),role+' '+width+' modal fits viewport')
+    assert.ok(await popup.getByRole('button',{name:'Save reservation'}).isVisible())
     await page.getByText('Preferred room 103.',{exact:false}).waitFor()
     await page.getByLabel('Departure date').fill(offset(1))
     await page.getByRole('button',{name:'Check availability',exact:true}).click()
     const preferred=page.getByRole('button',{name:'Room 103',exact:true})
     await preferred.waitFor()
     assert.equal(await preferred.getAttribute('aria-pressed'),'true')
+    await page.screenshot({path:'visual-artifacts/fo-popup-'+role.replaceAll(' ','-')+'-'+width+'.png',animations:'disabled'})
+    await popup.getByRole('button',{name:'+ Register guest',exact:true}).click()
+    await popup.getByLabel('Guest name',{exact:true}).fill('Synthetic new guest')
+    await popup.getByRole('button',{name:'Register guest',exact:true}).click()
+    await popup.getByText('Guest registered to your property.',{exact:false}).waitFor()
+    assert.equal(await popup.getByLabel('Property guest').inputValue(),'g2')
+    await popup.getByRole('button',{name:'Save reservation',exact:true}).click()
+    await popup.waitFor({state:'hidden'})
+    assert.equal(writes.length,2)
+    assert.equal(writes[0].body.name,'Synthetic new guest')
+    assert.equal(writes[1].body.room,'r3')
+    assert.equal(writes[1].body.customer,'g2')
+    if(role==='Front Office Manager'){
+     const menu=page.getByRole('button',{name:'Open navigation',exact:true})
+     if(await menu.isVisible())await menu.click()
+     await page.locator('.neo-sidebar .neo-nav-item[data-route="front-desk-rooms"]').click()
+     await page.locator('.neo-workspace[data-route="front-desk-rooms"]').waitFor()
+     const newRoom=page.getByRole('button',{name:'+ New room',exact:true})
+     await newRoom.waitFor({timeout:10000}).catch(async e=>{console.log(await page.locator('body').innerText());throw e})
+     assert.equal(await page.getByLabel('Room number',{exact:true}).count(),0)
+     await newRoom.click()
+     const master=page.getByRole('dialog',{name:'New room',exact:true})
+     await master.getByLabel('Room number',{exact:true}).fill('999')
+     await master.getByRole('button',{name:'Close dialog'}).click()
+     await master.waitFor({state:'hidden'})
+     await page.getByRole('button',{name:'+ New room type',exact:true}).click()
+     await page.getByRole('dialog',{name:'New room type'}).getByLabel('Room type code').fill('QA')
+     await page.keyboard.press('Escape')
+     await page.getByRole('dialog',{name:'New room type'}).waitFor({state:'hidden'})
+    }
+    assert.equal(await page.locator('dialog[open]').count(),0)
     assert.deepEqual(errors,[],role+' '+width)
     console.log('Front Office operations passed',role,width)
    }finally{await context.close()}

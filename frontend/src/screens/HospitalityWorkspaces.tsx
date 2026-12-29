@@ -1,5 +1,6 @@
 import { OperationalHeader } from '../components/OperationalWorkspace'
 import OverviewAnalytics from '../components/OverviewAnalytics'
+import FrontOfficeDialog from '../components/FrontOfficeDialog'
 import RoomStatusBoard from '../components/RoomStatusBoard'
 import ConfirmTransaction from '../components/ConfirmTransaction'
 import { workspaceScope } from '../features/shared/registerContinuity'
@@ -47,10 +48,12 @@ function ScopedReception() {
   const [types,setTypes]=useState<Row[]>([])
   const [balances,setBalances]=useState<FolioBalance[]>([])
   const [bookingOpen,setBookingOpen]=useState(false)
+  const [guestFormOpen,setGuestFormOpen]=useState(false)
   const [readyFocus,setReadyFocus]=useState(0)
   const [walkIn,setWalkIn]=useState(false)
   const [preferredRoom,setPreferredRoom]=useState('')
   const [focusedReservation,setFocusedReservation]=useState('')
+  const [reviewId,setReviewId]=useState('')
   const date=reportingToday()
   const canBilling=canAccessRoute(app.user,'accommodation-billing')
   const [reservations, setReservations] = useState<Row[]>([])
@@ -126,11 +129,11 @@ function ScopedReception() {
 
   const registerGuest = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!newGuestName.trim() || !canCreate) return
+    if (!newGuestName.trim() || !canCreate || saving || busy || loadFailed || !loaded) return
     setSaving(true); setError(''); setSuccess('')
     try {
       const created = await createBackendRecord('hospitality-guests/register', {name: newGuestName.trim(), phone: newGuestPhone.trim(), nationality: newGuestNationality.trim()})
-      setGuest(val(created.id)); setNewGuestName(''); setNewGuestPhone(''); setNewGuestNationality('')
+      setGuest(val(created.id)); setNewGuestName(''); setNewGuestPhone(''); setNewGuestNationality('');setGuestFormOpen(false)
       setSuccess('Guest registered to your property. Verify identity before accepting a reservation.')
       await load()
     } catch (e) { setError(errorMessage(e)) }
@@ -162,7 +165,7 @@ function ScopedReception() {
         arrival_date: arrival, departure_date: departure, notes,
       })
       setSuccess('Reservation saved. This does not check in the guest or create a folio.')
-      setReference(''); setGuest(''); setRoom(''); setNotes(''); setVerifiedDates(''); setAvailable([]);setBookingOpen(false);setPreferredRoom('');setFocusedReservation(val(created.id));setRegisterSearch('');setRegisterFilter('history');setRegisterPage(1)
+      setReference(''); setGuest(''); setRoom(''); setNotes(''); setDeparture(''); setArrival(reportingToday()); setVerifiedDates(''); setAvailable([]);setBookingOpen(false);setPreferredRoom('');setFocusedReservation(val(created.id));setRegisterSearch('');setRegisterFilter('history');setRegisterPage(1)
       await load()
     } catch (e) { setError(errorMessage(e)); setVerifiedDates('');setAvailable([]);setRoom('') }
     finally { setSaving(false) }
@@ -171,9 +174,14 @@ function ScopedReception() {
   const guestsById=new Map(guests.map(row=>[val(row.id),row]))
   const selectView=(next:ReservationView)=>{setRegisterFilter(next);setFocusedReservation('');setRegisterPage(1)}
   const startBooking=(quick:boolean,roomId='')=>{
-    setBookingOpen(true);setWalkIn(quick);setPreferredRoom(roomId);setReference(prev=>prev||generateRef('HTL-RSV'))
-    if(quick){changeDate('arrival',reportingToday());setDeparture('');setVerifiedDates('');setAvailable([]);setRoom('')}
-    requestAnimationFrame(()=>document.getElementById('axis-fo-booking')?.scrollIntoView({block:'start'}))
+    setBookingOpen(true);setGuestFormOpen(false);setWalkIn(quick);setPreferredRoom(roomId);setReference(prev=>prev||generateRef('HTL-RSV'))
+    availabilityRequest.current++;setAvailabilityBusy(false);setVerifiedDates('');setAvailable([]);setRoom('');if(quick){changeDate('arrival',reportingToday());setDeparture('')}
+    setError('');setSuccess('')
+  }
+  const closeBooking=()=>{
+    if(saving)return
+    if((guest||room||notes||newGuestName||newGuestPhone||newGuestNationality||departure)&&!window.confirm('Discard this unsaved reservation draft? Any separately registered guest remains registered.'))return
+    availabilityRequest.current++;setAvailabilityBusy(false);setBookingOpen(false);setPreferredRoom('');setReference('');setGuest('');setRoom('');setNotes('');setDeparture('');setArrival(reportingToday());setAvailable([]);setVerifiedDates('');setNewGuestName('');setNewGuestPhone('');setNewGuestNationality('');setError('')
   }
   const focus=app.frontOfficeFocus
   useEffect(()=>{
@@ -181,11 +189,11 @@ function ScopedReception() {
     const scope=[getSessionGeneration(),app.user.id,app.user.branchId,app.currentBranch].join('|')
     if(focus.scope===scope){
       if((focus.kind==='booking'||focus.kind==='walkin')&&canCreate)startBooking(focus.kind==='walkin'&&canCheckIn,focus.id)
-      if(focus.kind==='reservation'&&focus.id){setFocusedReservation(focus.id);setRegisterFilter('history');setRegisterPage(1);setRegisterSearch('')}
+      if(focus.kind==='reservation'&&focus.id)setReviewId(focus.id)
     }
     app.consumeFrontOfficeFocus()
   },[focus])
-  const jumpReservation=(id:string)=>{setFocusedReservation(id);setRegisterFilter('history');setRegisterSearch('');setRegisterPage(1);document.getElementById('axis-fo-reception-register')?.scrollIntoView({block:'start'})}
+  const jumpReservation=(id:string)=>{setReviewId(id);setError('');setSuccess('')}
   const openBilling=(id:string)=>app.navTo('accommodation-billing','Accommodation Billing',{kind:'folio',id})
   const folioFor=(row:Row)=>folios.find(f=>val(f.reservation)===val(row.id))
   const matching=reservationsForView(reservations,registerFilter,date).filter(row=>(!focusedReservation||val(row.id)===focusedReservation)&&reservationMatches(row,'all',registerSearch,val(roomsById.get(val(row.room))?.number),guestLabel(guestsById.get(val(row.customer)))))
@@ -193,15 +201,16 @@ function ScopedReception() {
   const currentPage=Math.min(registerPage,pages)
   const registerRows=matching.slice((currentPage-1)*25,currentPage*25)
   const ready=loaded&&!loadFailed
+  const reviewRecord=reservations.find(r=>val(r.id)===reviewId)
   return <div className="hs-workspace axis-reception">
     <OperationalHeader area="Property management · Reception" title="Reservations Desk" description="Today’s guest movements and property room status." icon="hotel" actions={<div className="hs-inline-actions">{canCreate&&<><button className="hs-button hs-button-primary" onClick={()=>startBooking(false)}>+ New Reservation</button>{canCheckIn&&<button className="hs-button" onClick={()=>startBooking(true)}>Quick Walk-In</button>}</>}<button className="hs-button" disabled={busy||saving} onClick={()=>void load()}>Refresh</button></div>}/>
-    <Notice message={error}/><Notice message={success} kind="success"/>
+    {!bookingOpen&&!reviewId&&<><Notice message={error}/><Notice message={success} kind="success"/></>}
     <OperationMetrics rooms={rooms} reservations={reservations} date={date} roomReady={ready&&!busy} reservationReady={ready&&!busy} onView={v=>{selectView(v);document.getElementById('axis-fo-reception-register')?.scrollIntoView({block:'start'})}} onRooms={()=>{setReadyFocus(n=>n+1);document.querySelector('.axis-room-board')?.scrollIntoView({block:'start'})}}/>
     <RoomStatusBoard readyFocus={readyFocus} rooms={rooms} types={types} reservations={reservations} guests={guests} ready={ready} refreshing={busy} failed={loadFailed} actions={r=><div className="axis-fo-drawer-actions">{canCreate&&roomState(r)==='ready'&&<button className="hs-button hs-button-primary" onClick={()=>startBooking(canCheckIn,val(r.id))}>{canCheckIn?'Walk-in for this room':'Reserve this room'}</button>}{reservations.find(x=>val(x.room)===val(r.id)&&['reserved','checked_in'].includes(x.status))&&<button className="hs-button" onClick={()=>jumpReservation(val(reservations.find(x=>val(x.room)===val(r.id)&&['reserved','checked_in'].includes(x.status))?.id))}>Review reservation</button>}</div>}/>
-    <div className={bookingOpen?"hs-columns":"axis-fo-register-full"}>
-      {bookingOpen&&<section className="hs-panel axis-fo-booking" id="axis-fo-booking">
-        <div className="hs-panel-head"><h2>{walkIn?'Quick walk-in':'New reservation'}</h2><button className="hs-button" disabled={saving} onClick={()=>setBookingOpen(false)}>Close booking</button></div>{preferredRoom&&<p className="hs-panel-body">Preferred room {val(roomsById.get(preferredRoom)?.number)||'selected'}. Verify dates first; no room is guaranteed.</p>}
-        <div className="hs-panel-head"><h2>Check room availability</h2><span>Property-scoped</span></div>
+    {bookingOpen&&<FrontOfficeDialog title={walkIn?'Quick walk-in':'New reservation'} subtitle="Confirm dates, guest and room before saving." wide busy={saving} onClose={closeBooking}
+      footer={<><button className="hs-button" disabled={saving} onClick={closeBooking}>Cancel booking</button><button className="hs-button hs-button-primary" form="axis-fo-reservation-form" disabled={!canCreate || !propertyId || !availabilityReady || !room || !guest.trim() || !reference.trim() || saving || busy || loadFailed || !loaded} type="submit">{saving?'Saving…':'Save reservation'}</button></>}>
+        <Notice message={error}/><Notice message={success} kind="success"/>{preferredRoom&&<p className="axis-fo-preferred-room">Preferred room {val(roomsById.get(preferredRoom)?.number)||'selected'}. Verify dates first; no room is guaranteed.</p>}
+        <div className="axis-fo-popup-booking-grid"><div><section className="hs-panel"><div className="hs-panel-head"><h2>Check room availability</h2><span>Property-scoped</span></div>
         <div className="hs-panel-body">
           <div className="hs-fields">
             <label>Arrival date<input type="date" value={arrival} disabled={saving} onChange={e => changeDate('arrival',e.target.value)}/></label>
@@ -211,31 +220,42 @@ function ScopedReception() {
           {availabilityReady && <div className="hs-available"><strong>{available.length} available room{available.length === 1 ? '' : 's'}</strong>
             {available.length ? <div className="hs-room-chips">{available.map(r => <button type="button" className="hs-button" key={val(r.id)} aria-pressed={room===val(r.id)} disabled={!canCreate||saving} onClick={()=>setRoom(val(r.id))}>Room {val(r.number)}</button>)}</div> : <p>No eligible rooms found for these dates.</p>}</div>}
         </div>
-        <div className="hs-panel-head hs-panel-divider"><h2>Register guest</h2></div>
-        <form className="hs-panel-body hs-booking-form" onSubmit={e => void registerGuest(e)}>
+        </section><section className="hs-panel"><div className="hs-panel-head"><h2>New guest?</h2><button type="button" className="hs-button" aria-expanded={guestFormOpen} disabled={saving} onClick={()=>setGuestFormOpen(v=>!v)}>{guestFormOpen?'Hide guest form':'+ Register guest'}</button></div>
+        {guestFormOpen&&<form className="hs-panel-body hs-booking-form" onSubmit={e => void registerGuest(e)}>
           <label>Guest name<input required maxLength={200} disabled={!canCreate || saving} value={newGuestName} onChange={e => setNewGuestName(e.target.value)} placeholder="Full guest name"/></label>
           <label>Contact number<input maxLength={30} disabled={!canCreate || saving} value={newGuestPhone} onChange={e => setNewGuestPhone(e.target.value)} placeholder="Optional telephone"/></label>
           <label>Nationality<input maxLength={100} disabled={!canCreate || saving} value={newGuestNationality} onChange={e=>setNewGuestNationality(e.target.value)} placeholder="As declared by guest (optional)"/></label>
-          <button className="hs-button" type="submit" disabled={!canCreate || saving || !newGuestName.trim()}>Register guest</button>
-        </form>
-        <div className="hs-panel-head hs-panel-divider"><h2>Reservation details</h2></div>
-        <form className="hs-panel-body hs-booking-form" onSubmit={e => void submit(e)}>
+          <button className="hs-button" type="submit" disabled={!canCreate || saving || busy || loadFailed || !loaded || !newGuestName.trim()}>Register guest</button>
+        </form>}
+        </section></div><section className="hs-panel"><div className="hs-panel-head"><h2>Reservation details</h2></div>
+        <form id="axis-fo-reservation-form" className="hs-panel-body hs-booking-form" onSubmit={e => void submit(e)}>
           <label>Booking reference<input value={reference} required disabled={!canCreate || saving} onChange={e => setReference(e.target.value)} placeholder="RES-2026-001" maxLength={60}/></label>
           <label>Property guest<select value={guest} required disabled={!canCreate || saving} onChange={e => setGuest(e.target.value)}><option value="">Select registered guest</option>{guests.map(g => <option value={val(g.id)} key={val(g.id)}>{val(g.name)}{g.phone ? ` · ${val(g.phone)}` : ""}</option>)}</select></label>
           <label>Available room<select value={room} required disabled={!canCreate || !availabilityReady || saving} onChange={e => setRoom(e.target.value)}><option value="">Select a verified available room</option>{available.map(r => <option key={val(r.id)} value={val(r.id)}>Room {val(r.number)}</option>)}</select></label>
           <label>Booking notes<textarea rows={2} value={notes} disabled={!canCreate || saving} onChange={e => setNotes(e.target.value)} placeholder="Optional reservation notes"/></label>
           <Notice message="Check guest identity and dates. Saving a reservation does not check in the guest or create a folio." kind="info"/>
-          <button className="hs-button hs-button-primary" disabled={!canCreate || !propertyId || !availabilityReady || !room || !guest.trim() || !reference.trim() || saving || busy || loadFailed || !loaded} type="submit">{saving ? 'Saving…' : 'Save reservation'}</button>
           {!canCreate && <Notice message="Your role has read-only access to this register." kind="info"/>}
         </form>
-      </section>}
+      </section></div></FrontOfficeDialog>}
+    {reviewId&&<FrontOfficeDialog title="Reservation details" subtitle={reviewRecord?val(reviewRecord.reference):undefined} busy={saving} onClose={()=>{setReviewId('');setError('');setSuccess('')}}>
+       <Notice message={error}/><Notice message={success} kind="success"/>
+       {!reviewRecord?<div className="hs-empty">{busy?'Loading reservation…':'Reservation unavailable for this property.'}</div>:<>
+       <div className="hs-fields"><div><small>Guest</small><p>{guestLabel(guestsById.get(val(reviewRecord.customer)))}</p></div><div><small>Room / type</small><p>{val(roomsById.get(val(reviewRecord.room))?.number)||'Unassigned'} · {roomTypeLabel(roomsById.get(val(reviewRecord.room)),types)}</p></div><div><small>Arrival</small><p>{val(reviewRecord.arrival_date)}</p></div><div><small>Departure</small><p>{val(reviewRecord.departure_date)}</p></div><div><small>Status</small><p>{val(reviewRecord.status).replaceAll('_',' ')}</p></div><div><small>Posted balance / folio</small><p>{folioBalance(folioFor(reviewRecord),busy?[]:balances).label}</p></div></div>
+       <div className="hs-inline-actions">
+       {canCheckIn&&reviewRecord.status==='reserved'&&<><button className="hs-button hs-button-primary" disabled={saving||busy||!ready||val(reviewRecord.arrival_date)>date||val(reviewRecord.departure_date)<=date||!guestsById.has(val(reviewRecord.customer))||roomState(roomsById.get(val(reviewRecord.room))||{})!=='ready'} onClick={()=>{if(window.confirm('Confirm guest identity and room readiness before check-in?'))void changeBookingStatus(val(reviewRecord.id),'check-in')}}>Check in</button><button className="hs-button" disabled={saving||busy||!ready} onClick={()=>{if(window.confirm('Cancel this reservation and release its room allocation?'))void changeBookingStatus(val(reviewRecord.id),'cancel')}}>Cancel reservation</button></>}
+       {reviewRecord.status==='checked_in'&&!folioFor(reviewRecord)&&app.user.permissions.includes('hospitality.add_guestfolio')&&<button className="hs-button" disabled={saving||busy||!ready} onClick={()=>void openFolio(val(reviewRecord.id))}>Open folio</button>}
+       {reviewRecord.status==='checked_in'&&canBilling&&folioFor(reviewRecord)&&<button className="hs-button hs-button-primary" disabled={saving||busy||!ready} onClick={()=>openBilling(val(folioFor(reviewRecord)?.id))}>{val(reviewRecord.departure_date)<=date?'Review checkout':'View folio'}</button>}
+       {reviewRecord.status==='checked_out'&&canBilling&&<button className="hs-button" onClick={()=>openBilling('')}>Completed statements</button>}
+       </div></>}
+    </FrontOfficeDialog>}
+    <div className="axis-fo-register-full">
       <section className="hs-panel axis-reservation-register axis-fo-table" id="axis-fo-reception-register">
         <div className="hs-panel-head"><h2>Reservation register</h2><span>{ready?matching.length+' records':'Unavailable'}</span></div>
         <ReservationTabs rows={reservations} date={date} view={registerFilter} onChange={selectView} ready={ready&&!busy}/>
         {focusedReservation&&<div className="hs-panel-body"><button className="hs-button" onClick={()=>{setFocusedReservation('');setRegisterFilter('arrivals')}}>Clear selected reservation</button></div>}
         <div className="hs-panel-body axis-reception-filters"><label>Find reservation<input type="search" value={registerSearch} onChange={e=>{setRegisterSearch(e.target.value);setRegisterPage(1)}} placeholder="Reference, guest or room"/></label></div>
         <div className="hs-table-wrap" tabIndex={0} role="region" aria-label="Reservation register table"><table className="hs-table"><thead><tr><th>Reservation / guest</th><th>Room / type</th><th>Arrival</th><th>Departure</th><th>Nights</th><th>Status</th><th>Posted balance / folio</th><th>Action</th></tr></thead>
-          <tbody>{registerRows.map(r => <tr key={val(r.id)}><td><strong>{val(r.reference)}</strong><small className="axis-reservation-guest">{guestLabel(guestsById.get(val(r.customer)))}</small></td><td><strong>{roomsById.get(val(r.room))?.number || 'Unassigned'}</strong><small className="axis-reservation-guest">{roomTypeLabel(roomsById.get(val(r.room)),types)}</small></td><td>{val(r.arrival_date)}</td><td>{val(r.departure_date)}</td><td>{stayNights(r)??'—'}</td><td><span className="hs-pill">{val(r.status).replaceAll('_',' ')}</span></td><td><span className="axis-fo-balance" data-tone={folioBalance(folioFor(r),busy?[]:balances).tone}>{folioBalance(folioFor(r),busy?[]:balances).label}</span><br/>{folios.some(f => val(f.reservation) === val(r.id)) ? <span className="hs-pill">{val(folios.find(f=>val(f.reservation)===val(r.id))?.status)||'Folio exists'}</span> : r.status === 'checked_in' && app.user.permissions.includes('hospitality.add_guestfolio') ? <button type="button" className="hs-button" disabled={saving||busy||!ready} onClick={() => void openFolio(val(r.id))}>Open folio</button> : '—'}</td><td>{canCheckIn && r.status === 'reserved' && <div className="hs-inline-actions"><ConfirmTransaction className="hs-button" title="Confirm check-in" description="Confirm guest identity and room readiness before checking in this reservation." confirmLabel="Check in guest" disabled={saving||busy||!ready||val(r.arrival_date)>date||val(r.departure_date)<=date||!guestsById.has(val(r.customer))||roomState(roomsById.get(val(r.room))||{})!=='ready'} onConfirm={() => changeBookingStatus(val(r.id), 'check-in')}>Check in</ConfirmTransaction><ConfirmTransaction className="hs-button" title="Cancel reservation?" description="This will release the room allocation for this reservation." confirmLabel="Cancel reservation" disabled={saving||busy||!ready} onConfirm={() => changeBookingStatus(val(r.id), 'cancel')}>Cancel</ConfirmTransaction></div>}{r.status==='checked_in'&&canBilling&&folioFor(r)&&<button className="hs-button" disabled={busy||saving||!ready} onClick={()=>openBilling(val(folioFor(r)?.id))}>{val(r.departure_date)<=date?'Review checkout':'View folio'}</button>}{r.status==='checked_out'&&canBilling&&<button className="hs-button" onClick={()=>openBilling('')}>Completed statements</button>}</td></tr>)}</tbody>
+          <tbody>{registerRows.map(r => <tr key={val(r.id)}><td><button type="button" className="hs-link" onClick={()=>jumpReservation(val(r.id))}>{val(r.reference)}</button><small className="axis-reservation-guest">{guestLabel(guestsById.get(val(r.customer)))}</small></td><td><strong>{roomsById.get(val(r.room))?.number || 'Unassigned'}</strong><small className="axis-reservation-guest">{roomTypeLabel(roomsById.get(val(r.room)),types)}</small></td><td>{val(r.arrival_date)}</td><td>{val(r.departure_date)}</td><td>{stayNights(r)??'—'}</td><td><span className="hs-pill">{val(r.status).replaceAll('_',' ')}</span></td><td><span className="axis-fo-balance" data-tone={folioBalance(folioFor(r),busy?[]:balances).tone}>{folioBalance(folioFor(r),busy?[]:balances).label}</span><br/>{folios.some(f => val(f.reservation) === val(r.id)) ? <span className="hs-pill">{val(folios.find(f=>val(f.reservation)===val(r.id))?.status)||'Folio exists'}</span> : r.status === 'checked_in' && app.user.permissions.includes('hospitality.add_guestfolio') ? <button type="button" className="hs-button" disabled={saving||busy||!ready} onClick={() => void openFolio(val(r.id))}>Open folio</button> : '—'}</td><td>{canCheckIn && r.status === 'reserved' && <div className="hs-inline-actions"><ConfirmTransaction className="hs-button" title="Confirm check-in" description="Confirm guest identity and room readiness before checking in this reservation." confirmLabel="Check in guest" disabled={saving||busy||!ready||val(r.arrival_date)>date||val(r.departure_date)<=date||!guestsById.has(val(r.customer))||roomState(roomsById.get(val(r.room))||{})!=='ready'} onConfirm={() => changeBookingStatus(val(r.id), 'check-in')}>Check in</ConfirmTransaction><ConfirmTransaction className="hs-button" title="Cancel reservation?" description="This will release the room allocation for this reservation." confirmLabel="Cancel reservation" disabled={saving||busy||!ready} onConfirm={() => changeBookingStatus(val(r.id), 'cancel')}>Cancel</ConfirmTransaction></div>}{r.status==='checked_in'&&canBilling&&folioFor(r)&&<button className="hs-button" disabled={busy||saving||!ready} onClick={()=>openBilling(val(folioFor(r)?.id))}>{val(r.departure_date)<=date?'Review checkout':'View folio'}</button>}{r.status==='checked_out'&&canBilling&&<button className="hs-button" onClick={()=>openBilling('')}>Completed statements</button>}</td></tr>)}</tbody>
         </table>{busy&&!loaded?<div className="hs-empty" role="status">Loading reservations…</div>:loadFailed?<div className="hs-empty" role="status">Reservation records unavailable. Refresh to try again.</div>:ready&&!matching.length?<div className="hs-empty">No reservations match this view. Choose another status or search.</div>:null}</div>
         <div className="axis-audit-pager"><span>Page {currentPage} of {pages}</span><div className="hs-inline-actions"><button type="button" className="hs-button" disabled={currentPage<=1} onClick={()=>setRegisterPage(currentPage-1)}>Previous</button><button type="button" className="hs-button" disabled={currentPage>=pages} onClick={()=>setRegisterPage(currentPage+1)}>Next</button></div></div>
         {canAccessRoute(app.user,'accommodation-billing')&&<div className="hs-panel-body"><button type="button" className="hs-button" onClick={()=>app.navTo('accommodation-billing','Accommodation Billing')}>Accommodation billing & checkout</button></div>}
