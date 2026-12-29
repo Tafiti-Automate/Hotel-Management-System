@@ -2,6 +2,7 @@ import {confirmAction} from '../lib/systemDialogs'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import FrontOfficeDialog from '../components/FrontOfficeDialog'
 import { Icon } from '../components/Icon'
+import { RowAction } from '../components/RowAction'
 import { createBackendRecord, errorMessage, readBackendRecords, updateBackendRecord } from '../lib/api'
 import type { Row } from '../lib/data'
 import { useApp } from '../state/AppContext'
@@ -233,12 +234,12 @@ export default function RoomManagementWorkspace() {
               {editTypeId && <button type="button" className="hs-button" disabled={saving} onClick={async ()=>{if((await confirmAction('Close this form without saving?'))){resetType();setActiveForm(null);setError('')}}}>Cancel edit</button>}
             </div>
           </form></FrontOfficeDialog>}
-          <div className="hs-table-wrap"><table className="hs-table rm-table">
-            <thead><tr><th>Code</th><th>Room type</th><th>Capacity</th><th>Status</th><th>Action</th></tr></thead>
+          <div className="hs-table-wrap"><table className="hs-table rm-table rm-type-table">
+            <thead><tr><th>Code</th><th>Room type</th><th aria-label="Guest capacity"><span className="rm-desktop-heading">Capacity</span><span className="rm-mobile-heading" aria-hidden="true">Pax</span></th><th>Status</th><th aria-label="Actions"><span className="rm-desktop-heading">Action</span><span className="rm-mobile-heading" aria-hidden="true"><Icon name="more_horiz" size={16}/></span></th></tr></thead>
             <tbody>{roomTypes.map(item => <tr key={str(item.id)}>
               <td>{str(item.code)}</td><td><strong>{str(item.name)}</strong></td><td>{str(item.capacity)}</td>
               <td>{item.is_active === false ? 'Inactive' : 'Active'}</td>
-              <td>{canEditType && <button type="button" className="rm-link" onClick={() => editType(item)}>Edit</button>}</td>
+              <td>{canEditType && <RowAction icon="edit" label={`Edit room type ${str(item.name)}`} onClick={() => editType(item)}/>}</td>
             </tr>)}
             {!roomTypes.length && <tr><td colSpan={5} className="rm-empty">No room types registered. Add one above before creating rooms.</td></tr>}
             </tbody>
@@ -275,13 +276,13 @@ export default function RoomManagementWorkspace() {
           <div className="rm-search"><label>Search rooms
             <input type="search" placeholder="Room number, floor or type" value={query} onChange={event => setQuery(event.target.value)}/>
           </label></div>
-          <div className="hs-table-wrap"><table className="hs-table rm-table">
-            <thead><tr><th>Room</th><th>Type</th><th>Floor</th><th>Occupancy</th><th>Housekeeping</th><th>Action</th></tr></thead>
+          <div className="hs-table-wrap"><table className="hs-table rm-table rm-room-table">
+            <thead><tr><th>Room</th><th>Type</th><th>Floor</th><th aria-label="Occupancy"><span className="rm-desktop-heading">Occupancy</span><span className="rm-mobile-heading" aria-hidden="true">Stay</span></th><th aria-label="Housekeeping"><span className="rm-desktop-heading">Housekeeping</span><span className="rm-mobile-heading" aria-hidden="true">Clean</span></th><th aria-label="Actions"><span className="rm-desktop-heading">Action</span><span className="rm-mobile-heading" aria-hidden="true"><Icon name="more_horiz" size={16}/></span></th></tr></thead>
             <tbody>{displayedRooms.map(item => <tr key={str(item.id)}>
-              <td><strong>{str(item.number)}</strong>{item.is_active === false && <small>Inactive</small>}</td>
+              <td><strong>{str(item.number)}</strong><small className="rm-room-floor-mobile">Floor {str(item.floor)||'—'}</small>{item.is_active === false && <small>Inactive</small>}</td>
               <td>{typeNameById(item.room_type)}</td><td>{str(item.floor) || '—'}</td>
               <td>{statusName(item.status)}</td><td>{statusName(item.housekeeping_status)}</td>
-              <td>{canEditRoom && <button type="button" className="rm-link" onClick={() => editRoom(item)}>Edit</button>}</td>
+              <td>{canEditRoom && <RowAction icon="edit" label={`Edit room ${str(item.number)}`} onClick={() => editRoom(item)}/>}</td>
             </tr>)}
             {!displayedRooms.length && <tr><td colSpan={6} className="rm-empty">
               {propertyRooms.length ? 'No rooms match this search.' : 'No rooms registered. Create a room type, then add room numbers above.'}

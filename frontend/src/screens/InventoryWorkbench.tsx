@@ -4,6 +4,7 @@ import { operationalStatus, signalStyle } from '../lib/operationalSignals'
 import SearchableSelect from '../components/SearchableSelect'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Icon } from '../components/Icon'
+import { RowAction } from '../components/RowAction'
 import { HelpLabel } from '../components/HelpLabel'
 import { createBackendRecord, deleteBackendPath, errorMessage, readBackendRecords, runBackendAction, updateBackendRecord } from '../lib/api'
 import type { Row } from '../lib/data'
@@ -814,11 +815,11 @@ function RequesterDraftEditor({ app, data, form, setForm, busy, execute, draftRe
             <span style={{ color: 'var(--text-muted)' }}>{uom}</span>
             <span style={{ minWidth: 0, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{id(line.remarks) || '—'}</span>
             <span style={{ display: 'flex', gap: 6 }}>
-              <button type="button" onClick={() => editLine(line)} title="Edit item" style={lineAction}><Icon name="edit" size={15} /></button>
-              <button type="button" onClick={async () => {
+              <RowAction icon="edit" label={`Edit ${itemName(app, line.item)}`} onClick={() => editLine(line)}/>
+              <RowAction icon="delete" tone="danger" label={`Remove ${itemName(app, line.item)}`} onClick={async () => {
                 if (!(await confirmAction(`Remove ${itemName(app, line.item)} from this requisition?`))) return
                 void execute(() => deleteBackendPath('store-requisition-items', id(line.id)), 'Item removed', { request: form.request, requestLine: '', item: '', unit: '', quantity: '', note: '' })
-              }} title="Remove item" style={{ ...lineAction, color: 'var(--bad)' }}><Icon name="delete" size={15} /></button>
+              }}/>
             </span>
           </div>
         })}
@@ -912,7 +913,7 @@ function RequestSummary({ request, lines, data, app, showAvailability = false, s
         {showAvailability && <span style={{ color: available >= num(line.base_quantity_requested || line.quantity_requested) ? 'var(--good)' : 'var(--warn)', fontWeight: 750 }}>{available}</span>}
         <span>{id(line.quantity_approved || 0)}</span><span>{id(line.quantity_issued || 0)}</span>
         <span><span style={{ display: 'inline-flex', padding: '3px 7px', borderRadius: 999, color: state.tone, background: state.bg, fontSize: 9.5, fontWeight: 800 }}>{state.label}</span></span>
-        {editable && <span style={{ display: 'flex', gap: 5 }}><button type="button" onClick={() => onEditLine?.(line)} title="Edit item" style={lineAction}><Icon name="edit" size={15} /></button><button type="button" onClick={() => onRemoveLine?.(line)} title="Remove item" style={{ ...lineAction, color: 'var(--bad)' }}><Icon name="delete" size={15} /></button></span>}
+        {editable && <span style={{ display: 'flex', gap: 5 }}><RowAction icon="edit" label="Edit item" onClick={() => onEditLine?.(line)}/><RowAction icon="delete" tone="danger" label="Remove item" onClick={() => onRemoveLine?.(line)}/></span>}
       </div>
     })}
     {showOperationalContext && shortageLines.length > 0 && <div style={{ padding: '11px 13px', borderTop: '1px solid rgba(220,38,38,.2)', background: 'var(--bad-soft)', color: 'var(--bad)', fontSize: 12, lineHeight: 1.5 }}>
@@ -1405,5 +1406,4 @@ const tabButton: CSSProperties = { height: 38, display: 'flex', alignItems: 'cen
 const labelStyle: CSSProperties = { display: 'block', fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 5 }
 const control: CSSProperties = { width: '100%', height: 38, border: '1px solid var(--border)', borderRadius: 6, background: 'var(--surface)', color: 'var(--text)', padding: '0 10px', font: 'inherit', fontSize: 12 }
 const action: CSSProperties = { width: '100%', minHeight: 38, border: 0, borderRadius: 6, color: '#fff', cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 700, marginTop: 5 }
-const lineAction: CSSProperties = { width: 30, height: 30, display: 'grid', placeItems: 'center', border: '1px solid var(--border)', borderRadius: 6, background: 'var(--surface)', color: 'var(--accent)', cursor: 'pointer' }
 const recordRow: CSSProperties = { display: 'grid', gridTemplateColumns: '1.2fr 1.3fr 1fr 1fr', gap: 10, padding: '12px 17px', borderBottom: '1px solid var(--border)', fontSize: 12 }

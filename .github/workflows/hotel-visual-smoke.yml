@@ -52,6 +52,7 @@ jobs:
           node scripts/front-office-operations-smoke.mjs
           node scripts/front-office-extension-smoke.mjs
           node scripts/premium-interactions-smoke.mjs
+          node scripts/row-actions-smoke.mjs
           node scripts/public-retail-demo-smoke.mjs
           node scripts/retail-visual-smoke.mjs
       - name: Verify I3 white-label edition from the same build

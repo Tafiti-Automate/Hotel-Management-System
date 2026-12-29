@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Icon } from '../components/Icon'
+import { RowAction } from '../components/RowAction'
 import { errorMessage, importItems } from '../lib/api'
 import type { Row } from '../lib/data'
 import { useApp } from '../state/AppContext'
@@ -348,7 +349,7 @@ export default function InventoryCatalogue() {
                 <span style={{ ...bodyCell, justifyContent: 'flex-end', color: 'var(--text)', fontWeight: 750 }}>{num(item.onHand).toLocaleString()}</span>
                 <span style={{ ...bodyCell, justifyContent: 'flex-end' }}>{num(item.reorder).toLocaleString()}</span>
                 <span style={bodyCell}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 8px', borderRadius: 999, color: status.color, background: status.background, fontSize: 10.5, fontWeight: 750 }}><Icon name={status.icon} size={14} color={status.color} />{status.label}</span></span>
-                <span style={bodyCell}>{app.user.isSuperuser || app.user.permissions.includes('inventory.change_item') ? <button type="button" onClick={() => app.openEdit(id(item.id), 'items')} title="Edit item" style={iconButton}><Icon name="edit" size={16} /></button> : null}</span>
+                <span style={bodyCell}>{app.user.isSuperuser || app.user.permissions.includes('inventory.change_item') ? <RowAction icon="edit" label={`Edit item ${id(item.name)}`} onClick={() => app.openEdit(id(item.id), 'items')}/> : null}</span>
               </div>
             })}
             {!displayedItems.length && <div style={{ padding: 54, textAlign: 'center', color: 'var(--text-muted)', fontSize: 12.5 }}><Icon name="inventory_2" size={27} color="var(--text-faint)" /><div style={{ marginTop: 8, color: 'var(--text)', fontWeight: 750 }}>No matching items</div><div style={{ marginTop: 4 }}>{normalizedQuery ? 'Try another SKU, name or group.' : 'Open a category or import items into this group.'}</div></div>}

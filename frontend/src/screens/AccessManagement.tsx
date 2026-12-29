@@ -3,6 +3,7 @@ import { normalizeContactEmail } from '../lib/contactValidation'
 import { OperationalHeader } from '../components/OperationalWorkspace'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../components/Icon'
+import { RowAction } from '../components/RowAction'
 import { Avatar } from '../components/Avatar'
 import RecordDetailDrawer from '../components/RecordDetailDrawer'
 import { useApp } from '../state/AppContext'
@@ -123,7 +124,7 @@ export default function AccessManagement() {
           <span className="access-role"><Icon name="shield" size={15} />{account.role_name}</span>
           <span className="muted">{account.last_login ? new Date(account.last_login).toLocaleDateString() : 'Never'}</span>
           <span className={`access-status ${account.is_active ? 'active' : 'inactive'}`}>{account.is_active ? account.must_change_password ? 'Password setup pending' : 'Active' : account.password_configured===false ? 'Not provisioned' : 'Suspended'}</span>
-          <div className="access-row-actions"><button title="Edit account" onClick={(event) => { event.stopPropagation(); editAccount(account) }}><Icon name="edit" size={17} /></button><button title={account.is_active ? 'Suspend account' : 'Activate account'} onClick={(event) => { event.stopPropagation(); void toggleAccount(account) }}><Icon name={account.is_active ? 'block' : 'check_circle'} size={17} /></button></div>
+          <div className="access-row-actions"><RowAction icon="edit" label={`Edit account ${fullName(account)}`} onClick={()=>editAccount(account)}/><RowAction icon={account.is_active ? 'block' : 'check_circle'} label={`${account.is_active ? 'Suspend' : 'Activate'} account ${fullName(account)}`} tone={account.is_active ? 'danger' : 'neutral'} onClick={()=>void toggleAccount(account)}/></div>
         </div>)}
         {!visibleAccounts.length && <div className="access-empty">No user accounts match your search.</div>}
       </> : <>
