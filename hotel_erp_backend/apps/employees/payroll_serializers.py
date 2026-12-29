@@ -62,6 +62,15 @@ class AttendanceRecordSerializer(CleanModelSerializer):
 
 
 class PayrollProfileSerializer(CleanModelSerializer):
+    def validate_mobile_money_number(self, value):
+        # The optional payroll mobile payout field accepts Uganda mobile lines,
+        # rather than arbitrary text or a landline. Existing stored values are
+        # not rewritten when editing other payroll fields.
+        from core.phone_validation import normalize_momo_phone
+        if not str(value or "").strip():
+            return ""
+        return "+" + normalize_momo_phone(value)
+
     employee_name = serializers.CharField(source="employee.user.get_full_name", read_only=True)
     employee_code = serializers.CharField(source="employee.user.employee_code", read_only=True)
     department_name = serializers.CharField(source="employee.department.name", read_only=True)

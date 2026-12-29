@@ -429,3 +429,38 @@ def test_manager_creates_and_edits_pos_table_in_assigned_outlet(operational_cont
     table = POSTable.objects.get(pk=created.data["id"])
     assert table.seats == 6 and table.outlet_id == c["outlet_a"].pk
     assert POSTable.objects.filter(code="GARDEN-01").count() == 1
+
+
+@pytest.mark.django_db
+def test_guest_contact_validation_and_international_normalization(operational_context):
+    c = operational_context
+    endpoint = "/api/v1/hospitality-guests/register/"
+    before=Customer.objects.count()
+    for data in ({"phone":"abc123"}, {"phone":"+99900000000"}, {"email":"guest@@example.com"}):
+        result=c["front"].post(endpoint, {"name":"Invalid Guest",**data},format="json")
+        assert result.status_code==400, result.data
+    assert Customer.objects.count()==before
+    guest=c["front"].post(endpoint,{"name":"Guest From Abroad","phone":"+44 20 7946 0958","email":"guest@example.com"},format="json")
+    assert guest.status_code==201,guest.data
+    assert Customer.objects.get(pk=guest.data["id"]).phone=="+442079460958"
+    local=c["front"].post(endpoint,{"name":"Local Guest","phone":"0701 234 567"},format="json")
+    assert local.status_code==201,local.data
+    assert Customer.objects.get(pk=local.data["id"]).phone=="+256701234567"
+    blank=c["front"].post(endpoint,{"name":"Guest With No Contact"},format="json")
+    assert blank.status_code==201,blank.data
+
+
+@pytest.mark.django_db
+def test_pos_table_code_generation_preserves_labels_and_handles_collisions(operational_context):
+    c=operational_context
+    manager,employee=c["staff"]("F&B Manager","auto-table-manager",c["a"])
+    OutletAssignment.objects.create(employee=employee,outlet=c["outlet_a"],is_active=True)
+    endpoint="/api/v1/hospitality-pos-tables/"
+    payload={"branch":str(c["a"].pk),"outlet":str(c["outlet_a"].pk),"name":"Garden","seats":2}
+    a=manager.post(endpoint,payload,format="json")
+    b=manager.post(endpoint,dict(payload,code=""),format="json")
+    assert a.status_code==201,a.data
+    assert b.status_code==201,b.data
+    assert a.data["code"]=="GARDEN" and b.data["code"]=="GARDEN-2"
+    edit=manager.patch(endpoint+str(a.data["id"])+"/",{"name":"Terrace"},format="json")
+    assert edit.status_code==200 and edit.data["code"]=="GARDEN"

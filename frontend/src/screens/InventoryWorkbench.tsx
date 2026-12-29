@@ -1,3 +1,4 @@
+import {confirmAction} from '../lib/systemDialogs'
 import { OperationalHeader } from '../components/OperationalWorkspace'
 import { operationalStatus, signalStyle } from '../lib/operationalSignals'
 import SearchableSelect from '../components/SearchableSelect'
@@ -814,8 +815,8 @@ function RequesterDraftEditor({ app, data, form, setForm, busy, execute, draftRe
             <span style={{ minWidth: 0, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{id(line.remarks) || '—'}</span>
             <span style={{ display: 'flex', gap: 6 }}>
               <button type="button" onClick={() => editLine(line)} title="Edit item" style={lineAction}><Icon name="edit" size={15} /></button>
-              <button type="button" onClick={() => {
-                if (!window.confirm(`Remove ${itemName(app, line.item)} from this requisition?`)) return
+              <button type="button" onClick={async () => {
+                if (!(await confirmAction(`Remove ${itemName(app, line.item)} from this requisition?`))) return
                 void execute(() => deleteBackendPath('store-requisition-items', id(line.id)), 'Item removed', { request: form.request, requestLine: '', item: '', unit: '', quantity: '', note: '' })
               }} title="Remove item" style={{ ...lineAction, color: 'var(--bad)' }}><Icon name="delete" size={15} /></button>
             </span>
@@ -845,8 +846,8 @@ function RequesterDraftEditor({ app, data, form, setForm, busy, execute, draftRe
       </div>
 
       <footer className="requester-editor-actions">
-        <button type="button" disabled={busy} onClick={() => {
-          if (!window.confirm(`Delete ${id(draftRequest.requisition_no)}?`)) return
+        <button type="button" disabled={busy} onClick={async () => {
+          if (!(await confirmAction(`Delete ${id(draftRequest.requisition_no)}?`))) return
           void execute(() => deleteBackendPath('store-requisitions', requestBackendId(draftRequest)), 'Draft deleted', {})
         }} style={{ ...secondary, color: 'var(--bad)', borderColor: 'rgba(220,38,38,.3)' }}><Icon name="delete" size={16} color="var(--bad)" />Delete draft</button>
         <div className={canSubmit ? 'requester-submit-note ready' : 'requester-submit-note'}><Icon name={canSubmit ? 'check_circle' : 'info'} size={16} />{submissionMessage}</div>

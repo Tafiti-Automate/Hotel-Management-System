@@ -1,3 +1,4 @@
+import {notifyAction, confirmAction} from '../lib/systemDialogs'
 import FrontOfficeDialog from '../components/FrontOfficeDialog'
 import {useEffect,useState,type FormEvent,type ReactNode} from 'react'
 import {createBackendRecord,readBackendPayload,errorMessage,getSessionGeneration} from '../lib/api'
@@ -19,8 +20,8 @@ const money=(v:string|null)=>v==null?'—':Number(v).toLocaleString('en-UG',{min
 const knownZero=(v:unknown)=>typeof v==='string'&&v.trim()!==''&&Number(v)===0
 function previousDay(day:string){const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10)}
 function yesterday(){return previousDay(reportingToday())}
-function printDeparture(d:Departure){
- const win=window.open('','_blank','width=900,height=720');if(!win){window.alert('Allow pop-ups to print the statement.');return}
+async function printDeparture(d:Departure){
+ const win=window.open('','_blank','width=900,height=720');if(!win){(await notifyAction('Allow pop-ups to print the statement.'));return}
  const doc=win.document
  doc.title='Guest statement'
  const style=doc.createElement('style');style.textContent='body{font:14px Arial;color:#17324d;padding:28px}table{width:100%;border-collapse:collapse;margin:16px 0}td,th{padding:8px;border-bottom:1px solid #ccc;text-align:left}td:last-child{text-align:right}';doc.head.append(style)
@@ -131,7 +132,7 @@ export default function AccommodationBilling(){
  <h3>Apply guest deposit</h3>{folio.deposits.some(d=>Number(d.available)>0)?<Form action="settle" label="Prepare deposit allocation journal" busy={busy} save={save}><input type="hidden" name="folio" value={folio.id}/><input type="hidden" name="target" value={payable.id}/><input type="hidden" name="target_kind" value={payable.kind}/><label>Posted deposit<select name="deposit" required defaultValue=""><option value="">Select deposit</option>{folio.deposits.filter(d=>Number(d.available)>0).map(d=><option key={d.id} value={d.id}>{d.reference} · UGX {money(d.available)}</option>)}</select></label><Field name="amount" label="Amount UGX" type="number" min="0.01" max={payable.outstanding}/><label>Evidence<textarea name="evidence" minLength={12} maxLength={250} required/></label></Form>:<p>No available posted deposits.</p>}</>}</>}
  <h3>Settlement register</h3><div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Reference</th><th>Method</th><th>Amount UGX</th><th>Journal status</th></tr></thead><tbody>{folio.settlements.map(s=><tr key={s.id}><td>{s.reference}</td><td>{s.kind}</td><td>{money(s.amount)}</td><td>{s.status}</td></tr>)}</tbody></table></div>
  <h3>Departure clearance</h3>{folio.checkout_blockers.length?<ul>{folio.checkout_blockers.map(b=><li key={b}>{b}</li>)}</ul>:<p>All financial and room checks are clear for scheduled departure.</p>}
- {frontOffice&&!folio.checkout_blockers.length&&<Form action="checkout" label="Confirm checkout & release room" busy={busy} save={async p=>window.confirm('Close this fully settled guest folio and release the room as dirty?')?save(p):false}><input type="hidden" name="folio" value={folio.id}/><label>Checkout confirmation note<textarea name="note" minLength={8} maxLength={250} required/></label></Form>}
+ {frontOffice&&!folio.checkout_blockers.length&&<Form action="checkout" label="Confirm checkout & release room" busy={busy} save={async p=>(await confirmAction('Close this fully settled guest folio and release the room as dirty?'))?save(p):false}><input type="hidden" name="folio" value={folio.id}/><label>Checkout confirmation note<textarea name="note" minLength={8} maxLength={250} required/></label></Form>}
  </Panel></FrontOfficeDialog>}
  {tab==='departures'&&<Panel title="Completed departures"><p>Final internal guest statements. These are not fiscal tax invoices.</p><div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Guest / Reservation</th><th>Room</th><th>Checked out</th><th>Balance UGX</th><th>Statement</th></tr></thead><tbody>{data.departures.map(d=><tr key={d.id}><td>{d.statement.name}</td><td>{d.room}</td><td>{new Date(d.closed_at).toLocaleString('en-UG')}</td><td>{money(d.statement.posted_balance)}</td><td><button className="hs-button" onClick={()=>printDeparture(d)}>Print statement</button></td></tr>)}</tbody></table>{!data.departures.length&&<p>No completed departures.</p>}</div></Panel>}
  <p className="hs-notice hs-notice-info">Scheduled checkout and verified bank receipts are supported. Early departures, overstays, guest refunds, fiscal invoices, electronic payment initiation and full night audit remain restricted.</p>

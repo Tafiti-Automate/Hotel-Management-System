@@ -100,6 +100,15 @@ def register_property_guest(user, name, phone="", email="", nationality=""):
     employee = assigned_employee(user)
     if not name.strip():
         raise ValidationError({"name": "Guest name is required."})
+    from core.phone_validation import normalize_contact_phone, normalize_contact_email
+    try:
+        phone = normalize_contact_phone(phone)
+    except ValidationError as exc:
+        raise ValidationError({"phone": exc.detail})
+    try:
+        email = normalize_contact_email(email)
+    except ValidationError as exc:
+        raise ValidationError({"email": exc.detail})
     with transaction.atomic():
         # A new Customer is private to the registering property until explicitly
         # linked elsewhere; no cross-property customer directory is exposed.
@@ -178,7 +187,7 @@ def add_pos_line(user, check, recipe, quantity, client_reference, order_note="",
         return line
 
 
-def register_pos_member(user, *, name, phone, email, membership_number, notes=""):
+def register_pos_member(user, *, name, phone="", email="", membership_number, notes=""):
     """Register a POS member without exposing the global customer directory."""
     from apps.customers.models import Customer
     from apps.hospitality.models import POSMembership
@@ -190,6 +199,15 @@ def register_pos_member(user, *, name, phone, email, membership_number, notes=""
         raise ValidationError({"name": "Member name is required."})
     if not membership_number:
         raise ValidationError({"membership_number": "Membership number is required."})
+    from core.phone_validation import normalize_contact_phone, normalize_contact_email
+    try:
+        phone = normalize_contact_phone(phone)
+    except ValidationError as exc:
+        raise ValidationError({"phone": exc.detail})
+    try:
+        email = normalize_contact_email(email)
+    except ValidationError as exc:
+        raise ValidationError({"email": exc.detail})
     with transaction.atomic():
         if POSMembership.objects.filter(membership_number=membership_number).exists():
             raise ValidationError({"membership_number": "This membership number is already in use."})

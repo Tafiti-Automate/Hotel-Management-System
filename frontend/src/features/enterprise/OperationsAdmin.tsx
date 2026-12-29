@@ -1,3 +1,4 @@
+import {promptAction} from '../../lib/systemDialogs'
 import { returnMovement, positiveMovementQuantity } from '../shared/stockMovementPresentation'
 import { useEffect, useState } from 'react'
 import { Icon } from '../../components/Icon'
@@ -261,7 +262,7 @@ export function EnterpriseStocktakeSheet() {
   const correctCount=async()=>{
     if(!count||busy||unsynced)return
     const posted=str(count.status)==='applied'
-    const reason=window.prompt(posted?'Reason for a new correction count (at least 8 characters)':'Reason for reopening the count (at least 8 characters)')
+    const reason=(await promptAction(posted?'Reason for a new correction count (at least 8 characters)':'Reason for reopening the count (at least 8 characters)'))
     if(!reason||reason.trim().length<8)return
     await execute(async()=>{
       const result=await runBackendAction('stock-counts',id,posted?'create-correction':'reopen',{reason:reason.trim()})

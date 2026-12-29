@@ -1,0 +1,29 @@
+/* Native top layer keeps nested forms inert and renders in existing AXIS tokens. */
+@media screen{
+ .application-root .axis-system-dialog{position:fixed;inset:0;margin:auto;width:min(476px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--border,#d1dcd7);border-radius:15px;box-sizing:border-box;overflow:auto;background:var(--surface,#fff);color:var(--text,#20322d);box-shadow:0 24px 70px rgba(17,37,31,.36);font:inherit;animation:asd-in .16s ease-out}
+ .axis-system-dialog::backdrop{background:rgba(15,31,27,.56);backdrop-filter:blur(2px)}
+ .axis-system-dialog .asd-head{display:flex;align-items:center;gap:12px;padding:20px 22px 0}
+ .axis-system-dialog .asd-icon{display:grid;place-items:center;width:46px;height:46px;flex:none;border-radius:12px;background:var(--surface-2,#edf3ef);color:var(--accent,#36514b)}
+ .axis-system-dialog.tone-danger .asd-icon{background:#fbe8e6;color:#b23a3b}
+ .axis-system-dialog.tone-warning .asd-icon{background:#faebcc;color:#895906}
+ .axis-system-dialog .asd-brand{font-size:11px;font-weight:750;letter-spacing:.07em;text-transform:uppercase;color:var(--text-muted,#52645d);flex:1;overflow-wrap:anywhere}
+ .axis-system-dialog button{cursor:pointer;font:inherit;font-size:13px;font-weight:650;min-height:44px;border-radius:8px;padding:10px 15px;border:1px solid var(--border,#d1dcd7);background:var(--surface,#fff);color:var(--text,#20322d);transition:background-color .15s,border-color .15s}
+ .axis-system-dialog button.asd-close{width:38px;height:38px;min-height:38px;display:grid;place-items:center;padding:6px}
+ .axis-system-dialog .asd-body{padding:18px 22px 20px}
+ .axis-system-dialog h2{font-size:22px;letter-spacing:-.025em;line-height:1.25;margin:0 0 9px;color:var(--text,#20322d);overflow-wrap:anywhere;text-transform:none}
+ .axis-system-dialog p{font-size:14px;color:var(--text-muted,#52645d);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;margin:0}
+ .axis-system-dialog .asd-field{display:grid;gap:7px;margin-top:16px;font-size:13px;font-weight:650;color:var(--text)}
+ .axis-system-dialog .asd-field :is(input,textarea){width:100%;box-sizing:border-box;color:var(--text);background:var(--surface);border:1px solid var(--border);font:inherit;padding:10px 12px;border-radius:8px;min-height:44px}
+ .axis-system-dialog .asd-field textarea{resize:vertical;min-height:84px}
+ .axis-system-dialog .asd-field small{font-size:11px;font-weight:400;color:var(--text-muted)}
+ .axis-system-dialog .asd-actions{position:sticky;bottom:0;background:var(--surface,#fff);display:flex;gap:9px;justify-content:flex-end;flex-wrap:wrap;border-top:1px solid var(--border,#d1dcd7);padding:14px 22px}
+ .axis-system-dialog .asd-confirm{background:#36514b;color:white;border-color:#36514b}
+ .axis-system-dialog.tone-danger .asd-confirm{background:#a63135;border-color:#a63135}
+ .axis-system-dialog button:disabled{opacity:.5;cursor:not-allowed}
+ .axis-system-dialog .asd-cancel:hover,.axis-system-dialog .asd-close:hover{background:var(--surface-2)}
+ .axis-system-dialog .asd-confirm:hover:not(:disabled){filter:brightness(.91)}
+ .axis-system-dialog :focus-visible{outline:2px solid var(--accent,#36514b);outline-offset:2px}
+ @keyframes asd-in{from{opacity:0;transform:translateY(5px) scale(.985)}to{opacity:1;transform:none}}
+ @media(prefers-reduced-motion:reduce){.application-root .axis-system-dialog{animation:none}.axis-system-dialog button{transition:none}}
+ @media(max-width:420px){.axis-system-dialog .asd-head{padding:16px 16px 0}.axis-system-dialog .asd-body{padding:15px 16px}.axis-system-dialog .asd-actions{padding:12px 16px}.axis-system-dialog .asd-actions button{flex:1 1 auto}.axis-system-dialog h2{font-size:20px}}
+}

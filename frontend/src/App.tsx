@@ -12,6 +12,7 @@ import FormDrawer from './components/FormDrawer'
 import ConfirmDialog from './components/ConfirmDialog'
 import Toast from './components/Toast'
 import WorkflowAlert from './components/WorkflowAlert'
+import SystemDialogHost from './components/SystemDialogHost'
 import type { CSSProperties } from 'react'
 
 export default function App() {
@@ -67,6 +68,7 @@ export default function App() {
       <ConfirmDialog />
       <Toast />
       <WorkflowAlert />
+      <SystemDialogHost />
     </div>
   )
 }

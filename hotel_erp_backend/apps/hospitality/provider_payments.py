@@ -33,12 +33,8 @@ def enabled(check):
         return settlement_enabled(check.outlet_id,'mobile_money') and bool(approved_accounts(check.branch_id,'pos_mobile_money',check.outlet_id))
     except ValidationError:return False
 def phone(value):
-    if not isinstance(value,str):raise ValidationError('Enter a Ugandan mobile number.')
-    p=value.strip().replace(' ','').replace('-','')
-    if p.startswith('+'):p=p[1:]
-    if re.fullmatch(r'07\d{8}',p):p='256'+p[1:]
-    if not re.fullmatch(r'2567\d{8}',p):raise ValidationError('Enter a valid Ugandan mobile number.')
-    return p
+    from core.phone_validation import normalize_momo_phone
+    return normalize_momo_phone(value)
 def digest(p):return salted_hmac('tafiti-pos-momo-payer',p,algorithm='sha256').hexdigest()
 def payload(a):
     return dict(provider=a.provider,provider_status=a.status,provider_request=str(a.pk),provider_reference=a.financial_reference or '',payer_hint=a.payer_hint)

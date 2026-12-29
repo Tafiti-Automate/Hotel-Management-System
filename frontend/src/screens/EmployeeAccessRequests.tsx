@@ -1,3 +1,4 @@
+import {confirmAction} from '../lib/systemDialogs'
 import { useEffect,useState } from 'react'
 import { readBackendPayload,createBackendRecord,errorMessage } from '../lib/api'
 import type { Row } from '../lib/data'
@@ -33,7 +34,7 @@ export default function EmployeeAccessRequests(){
  const submit=()=>run(async()=>{await createBackendRecord(root,{employee,requested_role:role,reason});setEmployee('');setReason('');setCandidates([]);setNotice('Access request submitted. No login access granted.');await refresh()})
  const review=(decision:string)=>run(async()=>{if(!selected)return;await createBackendRecord(root+'/'+str(selected.id)+'/review',{decision,note});close();setNotice('Request '+decision+'.');await refresh()})
  const prepare=()=>run(async()=>{if(!selected)return;const result=await readBackendPayload(root+'/'+str(selected.id)+'/fulfill');setOptions(result);const valid=new Set((result.outlets||[]).map(o=>str(o.id)));const assigned=(result.assigned||[]).filter(o=>valid.has(str(o.id)));setOutlets(result.policy?.[0]?.assignable?assigned.map(o=>str(o.id)):[]);setPrimary(result.policy?.[0]?.assignable?str(assigned.find(o=>o.primary)?.id):'')})
- const fulfill=()=>run(async()=>{if(!selected||!options)return;if(!window.confirm('Activate the approved employee role and issue a temporary password?'))return;await createBackendRecord(root+'/'+str(selected.id)+'/fulfill',{password,outlet_ids:outlets,primary_outlet_id:primary||null});close();setNotice('Account provisioned. Employee must complete first-login password setup.');await refresh()})
+ const fulfill=()=>run(async()=>{if(!selected||!options)return;if(!(await confirmAction('Activate the approved employee role and issue a temporary password?')))return;await createBackendRecord(root+'/'+str(selected.id)+'/fulfill',{password,outlet_ids:outlets,primary_outlet_id:primary||null});close();setNotice('Account provisioned. Employee must complete first-login password setup.');await refresh()})
  const assignable=Boolean(options?.policy?.[0]?.assignable)
  const required=Boolean(options?.policy?.[0]?.required)
  return <section className="enterprise-workspace access-page">

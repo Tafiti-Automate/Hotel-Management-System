@@ -188,3 +188,21 @@ def test_room_numbers_and_type_codes_are_unique_within_property(room_users):
     }, format="json")
     assert type_dup.status_code == 400, type_dup.data
     assert Room.objects.filter(branch=ctx["branch"], number="101").count() == 1
+
+
+@pytest.mark.django_db
+def test_room_type_codes_are_generated_on_save_scoped_and_stable(room_users):
+    ctx = room_users
+    endpoint = "/api/v1/hospitality-room-types/"
+    payload = {"branch": str(ctx["branch"].pk), "name": "Luxury Double", "capacity": 2}
+    first = ctx["manager_client"].post(endpoint, payload, format="json")
+    assert first.status_code == 201, first.data
+    assert first.data["code"] == "LUXURY-DOUBLE"
+    second = ctx["manager_client"].post(endpoint, dict(payload, code=""), format="json")
+    assert second.status_code == 201, second.data
+    assert second.data["code"] == "LUXURY-DOUBLE-2"
+    edit = ctx["manager_client"].patch(endpoint+str(first.data["id"])+"/", {"name":"Renamed"}, format="json")
+    assert edit.status_code == 200 and edit.data["code"] == first.data["code"]
+    other = ctx["other_client"].post(endpoint, dict(payload, branch=str(ctx["other"].pk)), format="json")
+    assert other.status_code == 201 and other.data["code"] == first.data["code"]
+    assert ctx["front_client"].post(endpoint, payload, format="json").status_code == 403

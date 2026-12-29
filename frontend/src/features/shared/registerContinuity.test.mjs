@@ -26,7 +26,7 @@ test('navigation and dirty form protections remain connected',()=>{
  assert.match(form,/beforeunload/)
  assert.match(form,/onChangeCapture/)
  assert.match(form,/addEventListener\('hotel:before-navigation',guard\)/)
- assert.match(ctx,/CustomEvent\('hotel:before-navigation',\{cancelable:true,detail:\{resume\}\}\)/)
+ assert.match(ctx,/CustomEvent\('hotel:before-navigation',\{cancelable:true,detail:\{resume,requestId\}\}\)/)
  assert.match(ctx,/runGuardedNavigation\(canNavigate,action,captureSessionGuard\(\)\)/)
  assert.match(ctx,/runGuardedNavigation\(canNavigate,resume,valid\)/)
  assert.match(ctx,/navTo: \(route, label, focus\) => \{[\s\S]*?guardNavigation\(/)
@@ -56,4 +56,13 @@ test('cancel and a changed session cannot resume a deferred navigation',()=>{
  assert.equal(actions,0)
  current=false;permitted=true;resume()
  assert.equal(actions,0);assert.equal(dispatches,1)
+})
+
+test('deferred navigation maintains a unique request identity through every replay',()=>{
+ const ids=[];let resume,done=false
+ runGuardedNavigation((again,id)=>{ids.push(id);resume=again;return ids.length===2},()=>{done=true},()=>true)
+ resume()
+ assert.equal(done,true);assert.equal(ids.length,2);assert.equal(ids[0],ids[1])
+ runGuardedNavigation((again,id)=>{ids.push(id);return true},()=>{},()=>true)
+ assert.notEqual(ids[2],ids[0])
 })

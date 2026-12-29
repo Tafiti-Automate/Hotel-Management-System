@@ -96,3 +96,8 @@
 @media (prefers-reduced-motion: reduce) {
   .workflow-path-step,.mc-workflow-prerequisite { scroll-behavior: auto; transition: none; }
 }
+
+@media screen {
+ .application-root dialog.axis-native-feedback{position:fixed;inset:0;margin:auto;max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow:auto;box-sizing:border-box}
+ dialog.axis-native-feedback::backdrop{background:rgba(9,24,25,.56);backdrop-filter:blur(2px)}
+}

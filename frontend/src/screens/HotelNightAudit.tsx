@@ -1,3 +1,4 @@
+import {confirmAction} from '../lib/systemDialogs'
 import {useEffect,useState} from 'react'
 import {createBackendRecord,readBackendPayload,errorMessage} from '../lib/api'
 import {useApp} from '../state/AppContext'
@@ -17,7 +18,7 @@ export default function HotelNightAudit(){
  async function task(fn:()=>Promise<void>){if(busy)return;setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(errorMessage(e))}finally{setBusy(false)}}
  useEffect(()=>{void task(load)},[])
  const submit=()=>void task(async()=>{if(!data)return;await createBackendRecord(root,{action:'submit',business_date:data.report.business_date,fingerprint:data.report.fingerprint,evidence});setEvidence('');await load();setNotice('Submitted for independent General Manager review.')})
- const decide=(action:'close'|'reject')=>void task(async()=>{if(!review||!window.confirm(action==='close'?'Close this completed business date? Internal GL postings to the date will be blocked.':'Reject this audit for correction?'))return;await createBackendRecord(root,{action,id:review.id,note});setSelected('');setNote('');await load();setNotice(action==='close'?'Business date closed. The next sequential audit is available.':'Audit rejected. Finance may prepare it again.')})
+ const decide=(action:'close'|'reject')=>void task(async()=>{if(!review||!(await confirmAction(action==='close'?'Close this completed business date? Internal GL postings to the date will be blocked.':'Reject this audit for correction?')))return;await createBackendRecord(root,{action,id:review.id,note});setSelected('');setNote('');await load();setNotice(action==='close'?'Business date closed. The next sequential audit is available.':'Audit rejected. Finance may prepare it again.')})
  return <section className="enterprise-workspace tafiti-report-center">
  <header className="tafiti-report-center-header"><div className="tafiti-report-center-heading"><div><h1>Hotel Night Audit</h1><p>Completed-date reconciliation, independent management review and audit history.</p></div></div><button className="hs-button" disabled={busy} onClick={()=>void task(load)}>Refresh</button></header>
  {error&&<p className="fr-error" role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}

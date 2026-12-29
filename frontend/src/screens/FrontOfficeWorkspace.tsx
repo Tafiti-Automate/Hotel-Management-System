@@ -1,3 +1,4 @@
+import {confirmAction} from '../lib/systemDialogs'
 import { OperationalHeader } from '../components/OperationalWorkspace'
 import {OperationMetrics,ReservationTabs} from '../components/FrontOfficeOperations'
 import {canAccessRoute,roleKey} from '../lib/access'
@@ -185,7 +186,7 @@ function ScopedFrontOffice({ section }: { section: string }) {
   const saveRoomCondition = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!canChangeRooms || !confirmed('rooms') || loading || !records.rooms.some(r=>val(r.id)===selectedRoom) || !condition || reason.trim().length < 8 || saving) return
-    if (!window.confirm('Confirm this audited room condition change?')) return
+    if (!(await confirmAction('Confirm this audited room condition change?'))) return
     setSaving(true); setActionError(''); setActionSuccess('')
     try {
       await runBackendAction('hospitality-rooms', selectedRoom, 'change-condition', {condition, reason: reason.trim()})
@@ -198,7 +199,7 @@ function ScopedFrontOffice({ section }: { section: string }) {
   const saveRoomMove = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!canMoveReservations || !confirmed('rooms') || !confirmed('reservations') || loading || !pendingMove || !targetRoom || !destinationOptions.some(r=>val(r.id)===targetRoom) || moveReason.trim().length < 8 || saving) return
-    if (!window.confirm('Move this guest to the selected room? An occupied source room will become dirty.')) return
+    if (!(await confirmAction('Move this guest to the selected room? An occupied source room will become dirty.'))) return
     setSaving(true); setActionError(''); setActionSuccess('')
     try {
       await runBackendAction('hospitality-reservations', selectedReservation, 'move-room',
@@ -283,7 +284,7 @@ function ScopedFrontOffice({ section }: { section: string }) {
       </div>
       {!roomRegister&&!guestRegister&&!folioRegister&&<div className="axis-audit-pager"><span>Page {currentPage} of {totalPages}</span><div className="hs-inline-actions"><button className="hs-button" disabled={currentPage<=1} onClick={()=>setPage(currentPage-1)}>Previous</button><button className="hs-button" disabled={currentPage>=totalPages} onClick={()=>setPage(currentPage+1)}>Next</button></div></div>}
     </section>
-      {!!selectedRoom && canChangeRooms && <FrontOfficeDialog title={'Change condition · Room '+display(roomById.get(selectedRoom)?.number)} busy={saving} onClose={()=>{if(!reason.trim()||window.confirm('Discard the unsaved condition change?')){setSelectedRoom('');setReason('');setCondition('');setActionError('')}}}>
+      {!!selectedRoom && canChangeRooms && <FrontOfficeDialog title={'Change condition · Room '+display(roomById.get(selectedRoom)?.number)} busy={saving} onClose={async ()=>{if(!reason.trim()||(await confirmAction('Discard the unsaved condition change?'))){setSelectedRoom('');setReason('');setCondition('');setActionError('')}}}>
       {actionError&&<div className="hs-notice hs-notice-error" role="alert">{actionError}</div>}<form className="hs-panel-body hs-booking-form" onSubmit={e => void saveRoomCondition(e)}>
         <label>New condition<select required value={condition} disabled={saving} onChange={e => setCondition(e.target.value)}>
           <option value="">Choose condition</option><option value="dirty">Dirty</option><option value="clean">Clean</option>
@@ -297,7 +298,7 @@ function ScopedFrontOffice({ section }: { section: string }) {
         </div>
       </form></FrontOfficeDialog>}
 
-      {(!!selectedReservation||!!preferredAssignmentRoom)&&canMoveReservations&&<FrontOfficeDialog title={preferredAssignmentRoom?'Assign pending arrival · Room '+display(roomById.get(preferredAssignmentRoom)?.number):'Move reservation · '+display(pendingMove?.reference)} busy={saving} onClose={()=>{if(!moveReason.trim()||window.confirm('Discard this unsaved assignment or move?')){setSelectedReservation('');setPreferredAssignmentRoom('');setTargetRoom('');setMoveReason('');setActionError('')}}}>
+      {(!!selectedReservation||!!preferredAssignmentRoom)&&canMoveReservations&&<FrontOfficeDialog title={preferredAssignmentRoom?'Assign pending arrival · Room '+display(roomById.get(preferredAssignmentRoom)?.number):'Move reservation · '+display(pendingMove?.reference)} busy={saving} onClose={async ()=>{if(!moveReason.trim()||(await confirmAction('Discard this unsaved assignment or move?'))){setSelectedReservation('');setPreferredAssignmentRoom('');setTargetRoom('');setMoveReason('');setActionError('')}}}>
       {actionError&&<div className="hs-notice hs-notice-error" role="alert">{actionError}</div>}
       {preferredAssignmentRoom&&<div className="hs-panel-body"><strong>Assign ready room {display(roomById.get(preferredAssignmentRoom)?.number)}</strong><p>Select a pending arrival below. The system rechecks room availability, capacity and conflicts before saving.</p><label>Pending arrival<select disabled={saving} value={selectedReservation} onChange={e=>{setSelectedReservation(e.target.value);setTargetRoom(preferredAssignmentRoom);setMoveReason('')}}><option value="">Select reservation</option>{reservations.filter(r=>isReserved(r)&&day(r.arrival_date)<=businessDate&&day(r.departure_date)>businessDate&&val(r.room)!==preferredAssignmentRoom).map(r=><option key={val(r.id)} value={val(r.id)}>{display(r.reference)} · {guestName(r)}</option>)}</select></label></div>}
 

@@ -1,3 +1,5 @@
+import {confirmAction} from '../lib/systemDialogs'
+import { normalizeContactEmail } from '../lib/contactValidation'
 import { OperationalHeader } from '../components/OperationalWorkspace'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../components/Icon'
@@ -70,6 +72,7 @@ export default function AccessManagement() {
       if(!outletsEdited){delete payload.outlet_ids;delete payload.primary_outlet_id}
       try { payload.phone = normalizeUgandaPhone(payload.phone) }
       catch { throw new Error(UGANDA_PHONE_HINT) }
+      payload.email = normalizeContactEmail(payload.email)
       if (!payload.password) delete payload.password
       await saveAccount(accountDraft.id || null, payload)
       setAccountDraft(null); await load(); app.showToast(accountDraft.id ? 'User account updated' : 'User account created')
@@ -79,7 +82,7 @@ export default function AccessManagement() {
   const toggleAccount = async (account: AccountRecord) => {
     if(provisionBusy||saving)return
     if(!account.is_active&&account.linked_employee){void editAccount(account);return}
-    if(!window.confirm(account.is_active?'Suspend this login and revoke its token?':'Enable this account with its assigned role?'))return
+    if(!(await confirmAction(account.is_active?'Suspend this login and revoke its token?':'Enable this account with its assigned role?')))return
     try {
       await saveAccount(account.id, { is_active: !account.is_active })
       await load(); app.showToast(account.is_active ? 'Account suspended' : 'Account activated')
@@ -145,7 +148,7 @@ export default function AccessManagement() {
         <Field label="Username" required><input value={accountDraft.username || ''} onChange={(e) => setAccountDraft({ ...accountDraft, username: e.target.value })} /></Field>
         {accountDraft.id && <Field label="Account reference"><input disabled value={accountDraft.employee_code || ''} /></Field>}
         <Field label="Email address"><input type="email" value={accountDraft.email || ''} onChange={(e) => setAccountDraft({ ...accountDraft, email: e.target.value })} /></Field>
-        <Field label="Phone number"><input value={accountDraft.phone || ''} onChange={(e) => setAccountDraft({ ...accountDraft, phone: e.target.value })} /></Field>
+        <Field label="Phone number"><input type="tel" autoComplete="tel" value={accountDraft.phone || ''} onChange={(e) => setAccountDraft({ ...accountDraft, phone: e.target.value })} /></Field>
         <Field label="Role"><select value={accountDraft.role || ''} onChange={(e) => {const name=roles.find(role=>role.id===e.target.value)?.name||'';if(provisioning){setOutletsEdited(true);setAccountDraft({...accountDraft,role:e.target.value,outlet_ids:provisioning.assignable_roles.includes(name)?accountDraft.outlet_ids:[],primary_outlet_id:provisioning.assignable_roles.includes(name)?accountDraft.primary_outlet_id:null})}else setAccountDraft({...accountDraft,role:e.target.value})}}><option value="">Select role</option>{roles.filter((role) => accountDraft.id || ['administrator', 'system administrator', 'platform administrator', 'technical support', 'implementation consultant'].includes(role.name.toLowerCase())).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</select></Field>
         <Field label={accountDraft.id ? 'Temporary reset password (optional)' : 'Temporary password'}><input type="password" value={accountDraft.password || ''} onChange={(e) => setAccountDraft({ ...accountDraft, password: e.target.value })} /></Field>
       </div>

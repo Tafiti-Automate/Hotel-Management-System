@@ -1,3 +1,4 @@
+import {systemDialogOpen} from '../lib/systemDialogs'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   cfg,
@@ -293,7 +294,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const routeRef=useRef(state.route);routeRef.current=state.route
   const needsShared=requiresSharedSnapshot(state.route)
   const lastWorkspacePath=useRef('')
-  const canNavigate=useCallback((resume?:()=>void)=>window.dispatchEvent(new CustomEvent('hotel:before-navigation',{cancelable:true,detail:{resume}})),[])
+  const canNavigate=useCallback((resume?:()=>void,requestId?:object)=>!systemDialogOpen()&&window.dispatchEvent(new CustomEvent('hotel:before-navigation',{cancelable:true,detail:{resume,requestId}})),[])
   const guardNavigation=useCallback((action:()=>void)=>{
     runGuardedNavigation(canNavigate,action,captureSessionGuard())
   },[canNavigate])

@@ -1,3 +1,4 @@
+import {confirmAction} from '../lib/systemDialogs'
 import {useEffect,useMemo,useState} from 'react'
 import {createBackendRecord,downloadBackendFile,errorMessage,readBackendPayload,uploadChartWorkbook} from '../lib/api'
 import {roleKey} from '../lib/access'
@@ -49,9 +50,9 @@ export default function ChartCentre(){
  useEffect(()=>{void task(load)},[])
  const edit=(number:number,patch:Partial<ReviewRow>)=>{setConfirmed(false);setRows(old=>old.map(r=>r.row===number?{...r,...patch}:r))}
  const open=(b:Batch)=>void task(async()=>applyDetail(await readBackendPayload<Detail>(root+'/imports/'+b.id)))
- const back=()=>{if(detail?.status==='draft'&&!locked&&rows.some(r=>{const a=source.get(r.row);return a&&(changed(r,a)||r.include!==a.include||r.reason!==a.reason)})&&!window.confirm('Discard unsaved review edits?'))return;setDetail(null);setRows([]);setSearch('');setTab('imports');setError('')}
+ const back=async ()=>{if(detail?.status==='draft'&&!locked&&rows.some(r=>{const a=source.get(r.row);return a&&(changed(r,a)||r.include!==a.include||r.reason!==a.reason)})&&!(await confirmAction('Discard unsaved review edits?')))return;setDetail(null);setRows([]);setSearch('');setTab('imports');setError('')}
  const submit=()=>void task(async()=>{if(!detail)return;await createBackendRecord(root+'/imports/'+detail.id+'/submit',{rows,confirmed});applyDetail(await readBackendPayload<Detail>(root+'/imports/'+detail.id));await load();setNotice('Submitted for independent General Manager review.')})
- const decide=(action:'approve'|'reject')=>void task(async()=>{if(!detail)return;if(!window.confirm(action==='approve'?'Approve this account-definition import? Existing financial balances will not be changed.':'Reject this import?'))return;await createBackendRecord(root+'/imports/'+detail.id+'/'+action,{note});applyDetail(await readBackendPayload<Detail>(root+'/imports/'+detail.id));await load();setNotice(action==='approve'?'Import approved. Ledger definitions updated; no balances posted.':'Import rejected. No ledger changes.')})
+ const decide=(action:'approve'|'reject')=>void task(async()=>{if(!detail)return;if(!(await confirmAction(action==='approve'?'Approve this account-definition import? Existing financial balances will not be changed.':'Reject this import?')))return;await createBackendRecord(root+'/imports/'+detail.id+'/'+action,{note});applyDetail(await readBackendPayload<Detail>(root+'/imports/'+detail.id));await load();setNotice(action==='approve'?'Import approved. Ledger definitions updated; no balances posted.':'Import rejected. No ledger changes.')})
  return <section className="enterprise-workspace tafiti-report-center">
  <header className="tafiti-report-center-header"><div className="tafiti-report-center-heading"><div><h1>Chart of Accounts</h1><p>Property ledger definitions, account hierarchy and independently approved imports.</p></div></div><button type="button" className="hs-button" disabled={busy} onClick={()=>void task(load)}>Refresh</button></header>
  {error&&<p role="alert" className="fr-error" style={{whiteSpace:'pre-wrap'}}>{error}</p>}{notice&&<p role="status">{notice}</p>}

@@ -22,6 +22,8 @@ from apps.hospitality.services import assigned_employee, require_property, save_
 
 from .models import CorporateProfile, BookingRate, BookingRateSegment, BookingGroup, BookingMember, StayNightRate
 from .pricing import split_tax
+from core.phone_validation import normalize_contact_phone
+from core.master_codes import allocate_master_code
 
 BOOKERS = {"Receptionist", "Reservations Agent", "Front Office Manager"}
 CHECKIN_ROLES = {"Receptionist", "Front Office Manager"}
@@ -31,11 +33,14 @@ ZERO = Decimal("0.00")
 
 
 class CorporateInput(serializers.Serializer):
-    code = serializers.RegexField(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,29}$")
+    code = serializers.RegexField(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,29}$", required=False, allow_blank=True, default="")
     name = serializers.CharField(max_length=160)
     contact_name = serializers.CharField(max_length=100, required=False, allow_blank=True, default="")
     email = serializers.EmailField(required=False, allow_blank=True, default="")
     phone = serializers.CharField(max_length=30, required=False, allow_blank=True, default="")
+
+    def validate_phone(self, value):
+        return normalize_contact_phone(value)
 
 
 class SegmentInput(serializers.Serializer):
@@ -53,7 +58,7 @@ class SegmentInput(serializers.Serializer):
 
 
 class RateInput(serializers.Serializer):
-    code = serializers.RegexField(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,29}$")
+    code = serializers.RegexField(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,29}$", required=False, allow_blank=True, default="")
     name = serializers.CharField(max_length=100)
     room_type = serializers.UUIDField()
     corporate_id = serializers.UUIDField(required=False, allow_null=True, default=None)
@@ -343,7 +348,9 @@ class BookingCentre(APIView):
                 # Every quote and mutation uses the same property lock as native
                 # reservation allocation, room moves, check-in and billing.
                 if action == "corporate":
-                    v["code"] = v["code"].upper()
+                    v["code"] = v["code"].upper() or allocate_master_code(
+                        CorporateProfile.objects.filter(branch=branch), name=v["name"], prefix="CORP", max_length=30,
+                    )
                     row = CorporateProfile.objects.create(branch=branch, created_by=employee, **v)
                     audit(request, employee, "corporate_created", row)
                     return Response(corp_payload(row), status=201)
@@ -357,7 +364,9 @@ class BookingCentre(APIView):
                     room_type = get(RoomType.objects.filter(branch=branch, is_active=True), v["room_type"], "Room type")
                     corporate = corporate_for(branch.pk, v["corporate_id"])
                     plan = BookingRate.objects.create(branch=branch, room_type=room_type, corporate=corporate,
-                        code=v["code"].upper(), name=v["name"], inclusions=v["inclusions"], created_by=employee)
+                        code=v["code"].upper() or allocate_master_code(
+                            BookingRate.objects.filter(branch=branch), name=v["name"], prefix="RATE", max_length=30,
+                        ), name=v["name"], inclusions=v["inclusions"], created_by=employee)
                     for segment in v["segments"]:
                         native = RoomRatePlan.objects.create(room_type=room_type, name=plan.name, created_by=employee, **segment)
                         BookingRateSegment.objects.create(rate=plan, native_plan=native)

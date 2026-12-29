@@ -4,6 +4,7 @@ from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from core.master_codes import allocate_master_code
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -155,6 +156,11 @@ class RoomTypeViewSet(RoomMasterDataMixin, viewsets.ModelViewSet):
         self._require_property(branch)
         from apps.departments.models import Branch
         Branch.objects.select_for_update().get(pk=branch.pk)
+        if not serializer.validated_data.get("code"):
+            serializer.validated_data["code"] = allocate_master_code(
+                RoomType.objects.filter(branch=branch), name=serializer.validated_data["name"],
+                prefix="ROOM", max_length=20,
+            )
         self._validate_and_save(RoomType(created_by=self.request.user), serializer)
 
     @transaction.atomic
@@ -493,6 +499,13 @@ class POSTableViewSet(POSOutletScopedMixin, viewsets.ModelViewSet):
         outlet = serializer.validated_data["outlet"] if "outlet" in serializer.validated_data else instance.outlet
         employee = require_property(self.request.user, branch.pk)
         require_outlet(employee, outlet)
+        from apps.departments.models import Branch
+        Branch.objects.select_for_update().get(pk=branch.pk)
+        if instance._state.adding and not serializer.validated_data.get("code"):
+            serializer.validated_data["code"] = allocate_master_code(
+                POSTable.objects.filter(outlet=outlet), name=serializer.validated_data.get("name", ""),
+                prefix="TBL", max_length=30,
+            )
         for field, value in serializer.validated_data.items():
             setattr(instance, field, value)
         try:

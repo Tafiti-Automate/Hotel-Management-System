@@ -27,6 +27,7 @@ export default function FeedbackDialog({ tone, title, message, details = [], onC
   const titleId = useId()
   const descriptionId = useId()
   const closeRef = useRef<HTMLButtonElement>(null)
+  const panelRef=useRef<HTMLDialogElement>(null)
   const returnFocusRef = useRef<HTMLElement | null>(null)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
@@ -34,8 +35,11 @@ export default function FeedbackDialog({ tone, title, message, details = [], onC
 
   useEffect(() => {
     returnFocusRef.current = document.activeElement as HTMLElement | null
+    const panel=panelRef.current
+    if(panel&&!panel.open)panel.showModal()
     closeRef.current?.focus()
     const onKeyDown = (event: KeyboardEvent) => {
+      if(event.defaultPrevented||document.querySelector('dialog.axis-system-dialog[open]')||!panel?.matches(':modal')||!panel.contains(document.activeElement))return
       if (event.key === 'Escape') {
         event.preventDefault()
         onCloseRef.current()
@@ -49,12 +53,12 @@ export default function FeedbackDialog({ tone, title, message, details = [], onC
     window.addEventListener('keydown', onKeyDown)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
-      returnFocusRef.current?.focus()
+      if(panel?.open)panel.close()
+      returnFocusRef.current?.focus({preventScroll:true})
     }
   }, [])
 
-  return <div className="mc-alert-backdrop">
-    <section className={`mc-alert-dialog mc-alert-${tone}`} role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId}>
+  return <dialog ref={panelRef} className={`mc-alert-dialog mc-alert-${tone} axis-native-feedback`} onCancel={e=>{e.preventDefault();onClose()}} role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId}>
       <span className="mc-alert-icon" aria-hidden="true"><Icon name={view.icon} size={24}/></span>
       <h2 id={titleId}>{title || view.heading}</h2>
       <p id={descriptionId}>{message}</p>
@@ -64,6 +68,5 @@ export default function FeedbackDialog({ tone, title, message, details = [], onC
       <div className="mc-alert-actions">
         <button ref={closeRef} type="button" onClick={onClose}>{view.button}</button>
       </div>
-    </section>
-  </div>
+  </dialog>
 }
