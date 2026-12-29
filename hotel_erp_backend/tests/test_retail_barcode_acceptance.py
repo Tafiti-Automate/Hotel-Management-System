@@ -95,6 +95,8 @@ def test_barcode_to_multipack_cash_sale_return_and_till_reconciliation(operation
         assert scanned_pack["id"] != scanned_piece["id"]
         assert scanned_pack["item_id"] == scanned_piece["item_id"] == str(item.pk)
         assert D(scanned_pack["factor"]) == 6 and D(scanned_piece["factor"]) == 1
+        assert D(scanned_pack["available_packs"]) == 2
+        assert D(scanned_piece["available_packs"]) == 17
         assert cashier.get(catalogue, {"store": store, "barcode": "123456"}).data["count"] == 0
         assert outsider.get(catalogue, {"store": store, "barcode": "0000123456"}).status_code == 404
         internal = cc.post(catalogue+"internal-barcodes/", {"store":store, "offer_ids":[scanned_pack["id"]]},
@@ -105,6 +107,11 @@ def test_barcode_to_multipack_cash_sale_return_and_till_reconciliation(operation
         # Exactly 17 pieces available; three six-packs cannot consume reserved/quarantined units.
         overflow = cashier.post(checkout+"quote/", {"store":store, "lines":[{"offer":scanned_pack["id"],"quantity":"3"}]}, format="json")
         assert overflow.status_code == 400
+        mixed_overflow = cashier.post(checkout+"quote/", {"store":store,"lines":[
+            {"offer":scanned_pack["id"],"quantity":"2"},
+            {"offer":scanned_piece["id"],"quantity":"6"},
+        ]}, format="json")
+        assert mixed_overflow.status_code == 400, mixed_overflow.data
         basket = {"store": store, "lines": [
             {"offer": scanned_pack["id"], "quantity": "1"},  # manufacturer scan
             {"offer": scan(internal.data["results"][0]["code"])["id"], "quantity": "1"},
@@ -135,6 +142,13 @@ def test_barcode_to_multipack_cash_sale_return_and_till_reconciliation(operation
         assert movement.quantity_out == D("14") and movement.unit_cost_snapshot == 60
         balance.refresh_from_db()
         assert (balance.quantity_in_stock, balance.quantity_reserved, balance.quantity_quarantined) == (6,2,1)
+        assert D(scan("0000123456")["available_packs"]) == 0
+        assert D(scan("0000123457")["available_packs"]) == 3
+        for invalid_quantity in ("0.5", "1"):
+            unavailable = cashier.post(checkout+"quote/", {"store": store, "lines": [
+                {"offer": scanned_pack["id"], "quantity": invalid_quantity}
+            ]}, format="json")
+            assert unavailable.status_code == 400, unavailable.data
         approve_post(sale.journal_id)
         recovered = cashier.get(checkout+f"tills/{till.data['id']}/receipts/{request_key}/")
         assert recovered.status_code == 200 and recovered.data["receipt_number"] == sale.receipt_number

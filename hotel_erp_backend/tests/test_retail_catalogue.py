@@ -216,3 +216,47 @@ def test_code128_encoder_with_exact_leading_zeros_and_physical_width():
         label_geometry('A'*100, 50)
     with pytest.raises(ValueError):
         label_geometry('invalid barcode', 80)
+
+
+@pytest.mark.django_db
+def test_whole_packs_and_weighed_stock_keep_distinct_availability(operational_context):
+    c=operational_context
+    cc,_=c["staff"]("Cost Controller","selling-unit-cc",c["a"])
+    cashier,emp=c["staff"]("Cashier","selling-unit-cashier",c["a"])
+    OutletAssignment.objects.create(employee=emp,outlet=c["outlet_a"],is_active=True)
+    piece=UnitOfMeasure.objects.create(name="Selling unit piece",abbreviation="SUPC")
+    pack=UnitOfMeasure.objects.create(name="Six-pack",abbreviation="SU6")
+    kg=UnitOfMeasure.objects.create(name="Selling unit kilogram",abbreviation="SUKG")
+    category=Category.objects.create(name="Selling unit products")
+    def article(name,sku,unit,stock):
+        item=Item.objects.create(category=category,name=name,sku=sku,unit=unit.abbreviation,
+            base_unit=unit,business_type="resale_revenue",reorder_level=0)
+        InventoryBalance.objects.create(item=item,store=c["outlet_a"],
+            quantity_in_stock=Decimal(stock),weighted_average_cost=100)
+        return item
+    pieces=article("Loose products","SU-PIECES",piece,"3")
+    weighed=article("Weighed produce","SU-WEIGHED",kg,"0.375")
+    ItemUnitPrice.objects.create(item=pieces,unit=pack,conversion_factor=6)
+    root="/api/v1/retail-catalogue/"
+    store=str(c["outlet_a"].pk)
+    price=dict(effective_date=str(timezone.localdate()),retail_price="100.00",tax_category="standard",tax_rate="18",evidence="Synthetic price")
+    with override_settings(AXIS_DEPLOYMENT_PROFILE="retail_preview"):
+        for item,unit,weighted,barcode,expected in [
+            (pieces,piece,False,"000611","3"),
+            (pieces,pack,False,"000612","0"),
+            (weighed,kg,True,"000613","0.375"),
+        ]:
+            res=cc.post(root,dict(store=store,item=str(item.pk),unit=str(unit.pk),weighted=weighted,
+                barcodes=[barcode],price=price),format="json")
+            assert res.status_code==201,res.data
+            result=cashier.get(root,{"store":store,"barcode":barcode})
+            assert result.status_code==200,result.data
+            row=result.data["results"][0]
+            assert Decimal(row["available_packs"])==Decimal(expected)
+            assert row["weighted"]==weighted
+            if weighted:
+                quoted=cashier.post("/api/v1/retail-checkout/quote/",{
+                    "store":store,"lines":[{"offer":row["id"],"quantity":"0.375"}]
+                },format="json")
+                assert quoted.status_code==200,quoted.data
+                assert Decimal(quoted.data["lines"][0]["base_quantity"])==Decimal("0.375")

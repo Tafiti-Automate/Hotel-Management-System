@@ -4,6 +4,7 @@ import {useApp} from '../state/AppContext'
 import {Barcode, Search, Package, ShoppingCart, Maximize2, Wallet, ReceiptText, Plus, Minus, Trash2, Pause, RotateCcw, ChevronLeft, ChevronRight, Banknote, CreditCard, Smartphone, Split, ChevronDown, ShieldCheck, AlertCircle, CheckCircle2,LayoutGrid,List} from 'lucide-react'
 import {captureSessionGuard,createBackendRecord,readBackendPayload,errorMessage} from '../lib/api'
 import {amountCents,parsePending,pendingKey,signature,type Pending,type SaleLine,type CashRequest} from '../features/shared/retailCashRecovery'
+import {sellableQuantity,sellingQuantityIssue,nextScannedQuantity} from '../features/shared/retailSellingUnits'
 import {validateScan,printThermal,type PaperWidth,type PrintReceipt} from '../features/shared/retailDevices'
 import {useRetailActionDialog} from '../components/RetailActionDialog'
 import FrontOfficeDialog from '../components/FrontOfficeDialog'
@@ -85,6 +86,10 @@ export default function RetailCheckout(){
  useEffect(()=>{
   const id=++seq.current,valid=captureSessionGuard();setConfirmedLots('');setQuoted(null);setQuoteError('')
   if(!store||!cart.length||pending||storageError){setQuoting(false);return}
+  for(const line of cart){
+   const issue=sellingQuantityIssue(line.quantity,line.product.weighted)
+   if(issue){setQuoteError(line.product.name+': '+issue);setQuoting(false);return}
+  }
   setQuoting(true)
   const timer=setTimeout(()=>{void createBackendRecord(root+'/quote',{store,lines:linesOf(cart)}).then(r=>{if(valid()&&mounted.current&&id===seq.current)setQuoted({store,signature:cartSignature,value:r as Quote})}).catch(e=>{if(valid()&&mounted.current&&id===seq.current)setQuoteError(errorMessage(e))}).finally(()=>{if(valid()&&mounted.current&&id===seq.current)setQuoting(false)})},180)
   return()=>{clearTimeout(timer);seq.current++}
@@ -128,11 +133,14 @@ export default function RetailCheckout(){
   finally{actionLock.current=false;if(valid()&&mounted.current)setBusy(false)}
  }
  const add=(p:Offer,clearInput=true)=>{
-  if(blocked||!p.active||!p.conversion_ok||!p.price||(p.requires_fefo&&!p.fefo_enabled)||Number(p.available_packs)<=0){setError('Product unavailable or requires controlled batch checkout.');return}
+  const reject=(message:string)=>{if(!clearInput)throw new Error(message);setError(message)}
+  if(blocked||!p.active||!p.conversion_ok||!p.price||(p.requires_fefo&&!p.fefo_enabled)||sellableQuantity(p)<=0){reject('Product unavailable or requires controlled batch checkout.');return}
   const item=cartRef.current.find(l=>l.offer===p.id)
-  if((!item&&cartRef.current.length>=200)||(item&&(!Number.isFinite(Number(item.quantity))||Number(item.quantity)+1>999999))){const msg='Basket capacity or quantity exceeded. Reconcile physical items.';if(!clearInput)throw new Error(msg);setError(msg);return}
-  setCart(old=>item?old.map(l=>l.offer===p.id?{...l,quantity:String(Number(l.quantity)+1)}:l):[...old,{offer:p.id,quantity:'1',product:p}])
-  if(clearInput){setScan('');setMatches([])}setNotice(p.name+' added');input.current?.focus()
+  if(!item&&cartRef.current.length>=200){reject('Basket capacity exceeded. Reconcile physical items.');return}
+  let quantity:string
+  try{quantity=nextScannedQuantity(p,item?.quantity)}catch(e){reject(errorMessage(e));return}
+  setCart(old=>item?old.map(l=>l.offer===p.id?{...l,quantity,product:p}:l):[...old,{offer:p.id,quantity,product:p}])
+  if(clearInput){setScan('');setMatches([]);setError('')}setNotice(quantity===''?p.name+' · Enter the measured quantity before payment.':p.name+' added');input.current?.focus()
  }
  const lookup=async(exact:boolean)=>{
   if(blocked||!store||!scan.trim())return
@@ -160,7 +168,8 @@ export default function RetailCheckout(){
      const r=await readBackendPayload<{results:Offer[]}>('retail-catalogue?'+new URLSearchParams({store,barcode:current}))
      if(!valid()||!mounted.current)return
      const p=r.results.length===1?r.results[0]:null
-     if(!p||!p.active||!p.conversion_ok||!p.price||(p.requires_fefo&&!p.fefo_enabled)||Number(p.available_packs)<=0)throw new Error('Unknown or unavailable barcode.')
+     if(!p||!p.active||!p.conversion_ok||!p.price||(p.requires_fefo&&!p.fefo_enabled))throw new Error('Unknown or unavailable barcode.')
+     if(sellableQuantity(p)<=0)throw new Error(p.weighted?'No measured stock available.':'No complete selling unit available.')
      add(p,false)
     }catch(e){if(valid()&&mounted.current){setFailedScans(old=>[...old,current]);setError(current+': '+errorMessage(e))}}
    }
@@ -226,11 +235,20 @@ export default function RetailCheckout(){
   if(blocked||scanLock.current||isOpen()||!failedScans.length)return
   const valid=captureSessionGuard()
   if(!await ask({title:'Confirm barcode reconciliation',message:'Confirm every unresolved barcode was successfully rescanned or the physical item was removed from the basket.',confirmLabel:'Confirm reconciliation',tone:'warning',summary:[{label:'Unresolved barcodes',value:failedScans.join(', ')}]}))return
-  if(valid()&&mounted.current){setFailedScans([]);setNotice('Barcode reconciliation confirmed.')}
+  if(valid()&&mounted.current){setFailedScans([]);setError('');setNotice('Barcode reconciliation confirmed.')}
  }
  const hold=()=>{if(!scanning&&!failedScans.length&&!scan.trim()&&!blocked&&cart.length&&!held){setHeld(cart);setCart([]);setCash('');setNotice('Basket held in this tab; prices and stock will be checked again.')}}
  const recall=()=>{if(!scanning&&!failedScans.length&&!scan.trim()&&!blocked&&!cart.length&&held){setCart(held);setHeld(null);setCash('');setNotice('Held basket recalled; refreshing quote.')}}
- const adjust=(offer:string,step:number)=>setCart(old=>old.map(l=>l.offer===offer?{...l,quantity:String(Number(Math.max(0,Math.min(999999,Number(l.quantity||0)+step)).toFixed(4)))}:l).filter(l=>l.quantity!=='0'))
+ const adjust=(offer:string,step:number)=>{
+  const line=cartRef.current.find(l=>l.offer===offer)
+  if(!line)return
+  if(step>0){
+   try{const quantity=nextScannedQuantity(line.product,line.quantity);setCart(old=>old.map(l=>l.offer===offer?{...l,quantity}:l));setError('')}
+   catch(cause){setError(errorMessage(cause))}
+   return
+  }
+  setCart(old=>old.map(l=>l.offer===offer?{...l,quantity:String(Number(Math.max(0,Number(l.quantity||0)+step).toFixed(4)))}:l).filter(l=>l.quantity!=='0'))
+ }
  const fullScreen=()=>{if(document.fullscreenElement)void document.exitFullscreen().catch(e=>setError(errorMessage(e)));else void document.documentElement.requestFullscreen().catch(e=>setError(errorMessage(e)))}
  const ready=Boolean(enabled&&open&&open.store===store&&canTradeNow()&&!awaiting&&!refreshFailed&&quote&&!quoting&&due!==null&&tender!==null&&tender>=due&&!blocked&&!scanning&&!scan.trim()&&!failedScans.length&&(!quote.lots?.length||confirmedLots===quote.fingerprint))
  useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(isOpen()||tillDialog||historyOpen||e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey){if((isOpen()||tillDialog||historyOpen)&&['F2','F4','F7','F8','F12'].includes(e.key))e.preventDefault();return}if(e.repeat&&['F4','F7','F12'].includes(e.key)){e.preventDefault();return}if(e.key==='F2'){e.preventDefault();input.current?.focus()}if(e.key==='F4'){e.preventDefault();hold()}if(e.key==='F7'){e.preventDefault();recall()}if(e.key==='F8'){e.preventDefault();if(cart.length&&!blocked&&!scanning)cashInput.current?.focus()}if(e.key==='F12'){e.preventDefault();if(ready)submit()}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler)})
@@ -254,13 +272,13 @@ export default function RetailCheckout(){
  <div className="rc-grid"><section className="rp-panel rc-catalogue"><div className="rp-heading"><h2><Package size={19}/> Products <small>{productCount} offers</small></h2><div className="rc-gallery-switch" role="group" aria-label="Product display"><button type="button" aria-label="Product grid" title="Grid view" aria-pressed={galleryMode==='grid'} onClick={()=>setGalleryMode('grid')}><LayoutGrid size={16}/> Grid</button><button type="button" aria-label="Product list" title="List view" aria-pressed={galleryMode==='list'} onClick={()=>setGalleryMode('list')}><List size={16}/> List</button></div></div><form className="rc-scan" onSubmit={e=>{e.preventDefault();void lookup(true)}}><label><span><Barcode size={17}/> Scan barcode <kbd>F2</kbd></span><input ref={input} value={scan} onChange={e=>setScan(e.target.value)} disabled={blocked||!store} autoComplete="off" placeholder="Scan barcode then Enter"/></label><button disabled={blocked||!scan.trim()}>Scan</button><button type="button" disabled={blocked||!scan.trim()||scanning} onClick={()=>void lookup(false)}><Search size={16}/> Search name</button></form>
  {scanning&&<p role="status">Resolving barcode queue · {queued} waiting. Keep scanning; payment remains locked.</p>}
  {failedScans.length>0&&<div className="rc-error" role="alert"><p>Unresolved barcodes: {failedScans.join(', ')}. Reconcile the physical basket before payment.</p><button disabled={scanning||blocked} onClick={()=>void reconcileScans()}>Confirm scan reconciliation</button></div>}
- {matches.length>0&&<div className="rc-matches">{matches.map(p=><button disabled={blocked||!p.conversion_ok||!p.active||!p.price||(p.requires_fefo&&!p.fefo_enabled)} key={p.id} onClick={()=>add(p)}>{p.name} · {p.unit} · UGX {fmt(p.price?.retail_price)}</button>)}</div>}
+ {matches.length>0&&<div className="rc-matches">{matches.map(p=><button disabled={blocked||!p.conversion_ok||!p.active||!p.price||(p.requires_fefo&&!p.fefo_enabled)||sellableQuantity(p)<=0} key={p.id} onClick={()=>add(p)}>{p.name} · {p.unit} · UGX {fmt(p.price?.retail_price)}</button>)}</div>}
 
  <label className="rc-search-label"><span><Search size={17}/> Browse products</span><input type="search" value={productQuery} onChange={e=>{setProductQuery(e.target.value);setProductPage(0)}} placeholder="Search product name, SKU or barcode" disabled={!store}/></label>
  {productsError&&<p className="rc-error" role="alert">{productsError}</p>}
  {!store?<div className="rc-empty"><Package size={32}/><strong>Select an outlet</strong><p>See its configured products and prices.</p></div>:productsLoading?<div className="rc-empty" role="status">Loading products…</div>:!products.length&&!productsError?<div className="rc-empty"><Package size={32}/><strong>No matching products</strong><p>Check the search or product catalogue.</p></div>:<div className={"rc-product-grid"+(galleryMode==='list'?' rc-product-list':'')}>{products.map(p=>{
- const unavailable=!p.active||!p.conversion_ok||!p.price||(p.requires_fefo&&!p.fefo_enabled)||Number(p.available_packs)<=0
- return <button type="button" className="rc-product" key={p.id} disabled={blocked||scanning||Boolean(scan.trim())||unavailable||productScope!==store} onClick={()=>add(p)}><span className="rc-product-top"><span className={'rc-stock '+(unavailable?'unavailable':'')}>{unavailable?'Unavailable':Number(p.available_packs).toLocaleString('en-UG',{maximumFractionDigits:4})+' in stock'}</span></span><RetailProductImage product={p}/><strong>{p.name}</strong><small>{p.sku} · {p.unit}</small><span className="rc-product-price">UGX {fmt(p.price?.retail_price)}<Plus size={18}/></span></button>
+ const unavailable=!p.active||!p.conversion_ok||!p.price||(p.requires_fefo&&!p.fefo_enabled)||sellableQuantity(p)<=0
+ return <button type="button" className="rc-product" key={p.id} disabled={blocked||scanning||Boolean(scan.trim())||unavailable||productScope!==store} onClick={()=>add(p)}><span className="rc-product-top"><span className={'rc-stock '+(unavailable?'unavailable':'')}>{unavailable?'Unavailable':sellableQuantity(p).toLocaleString('en-UG',{maximumFractionDigits:4})+' in stock'}</span></span><RetailProductImage product={p}/><strong>{p.name}</strong><small>{p.sku} · {p.unit}</small><span className="rc-product-price">UGX {fmt(p.price?.retail_price)}<Plus size={18}/></span></button>
  })}</div>}
  {productCount>50&&<div className="rp-heading rc-pagination"><button aria-label="Previous products" disabled={productPage===0||productsLoading} onClick={()=>setProductPage(n=>n-1)}><ChevronLeft size={17}/> Previous</button><small>Page {productPage+1} of {Math.ceil(productCount/50)}</small><button aria-label="Next products" disabled={productsLoading||(productPage+1)*50>=productCount} onClick={()=>setProductPage(n=>n+1)}>Next <ChevronRight size={17}/></button></div>}
  {cart.length>0&&<button className="rp-primary rc-mobile-basket" onClick={()=>{basketRef.current?.focus({preventScroll:true});basketRef.current?.scrollIntoView({block:'start',behavior:'auto'})}}><ShoppingCart size={18}/> View basket ({cart.length})</button>}
@@ -274,7 +292,7 @@ export default function RetailCheckout(){
    <div className="rc-basket-photo"><RetailProductImage product={l.product}/></div>
    <div className="rc-line-name"><strong title={l.product.name}>{l.product.name}</strong><small title={l.product.sku}>{q?'UGX '+fmt(q.unit_price)+' / '+l.product.unit:'Checking price · '+l.product.unit}</small></div>
    <button type="button" className="rc-remove" disabled={blocked||scanning} onClick={()=>setCart(old=>old.filter(v=>v.offer!==l.offer))} aria-label={'Remove '+l.product.name}><Trash2 size={15}/></button>
-   <div className="rc-quantity"><button type="button" disabled={blocked||scanning} aria-label={'Decrease '+l.product.name} onClick={()=>adjust(l.offer,-1)}><Minus size={14}/></button><input aria-label={l.product.name+' quantity'} inputMode="decimal" value={l.quantity} disabled={blocked||scanning} onChange={e=>{const v=e.target.value;if(/^\d{0,6}(\.\d{0,4})?$/.test(v))setCart(old=>old.map(x=>x.offer===l.offer?{...x,quantity:v}:x))}}/><button type="button" disabled={blocked||scanning} aria-label={'Increase '+l.product.name} onClick={()=>adjust(l.offer,1)}><Plus size={14}/></button></div>
+   <div className="rc-quantity"><button type="button" disabled={blocked||scanning} aria-label={'Decrease '+l.product.name} onClick={()=>adjust(l.offer,-1)}><Minus size={14}/></button><input aria-label={l.product.name+' quantity'} inputMode={l.product.weighted?'decimal':'numeric'} value={l.quantity} disabled={blocked||scanning} onChange={e=>{const v=e.target.value;if(/^\d{0,6}(\.\d{0,4})?$/.test(v))setCart(old=>old.map(x=>x.offer===l.offer?{...x,quantity:v}:x))}}/><button type="button" disabled={blocked||scanning} aria-label={'Increase '+l.product.name} onClick={()=>adjust(l.offer,1)}><Plus size={14}/></button></div>
    <div className="rc-line-total"><small>Total</small><strong>{q?'UGX '+fmt(q.gross):'—'}</strong></div>
   </article>
  })}
