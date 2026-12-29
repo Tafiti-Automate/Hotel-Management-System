@@ -169,6 +169,69 @@ def test_pos_draft_order_line_pricing_idempotency_and_outlet_scope(operational_c
 
 
 @pytest.mark.django_db
+def test_priced_reservation_uses_approved_rate_and_checkin_opens_folio(operational_context):
+    from django.utils import timezone
+    from apps.hospitality.models import RoomRatePlan, StayRateAgreement, GuestFolio, AccommodationNight
+    from apps.finance.ledger_models import LedgerJournal
+    c = operational_context
+    fm, finance = c["staff"]("Financial Manager", "price-api-finance", c["a"])
+    today = timezone.localdate()
+    end = today+timedelta(days=2)
+    plan = RoomRatePlan.objects.create(room_type=c["rt_a"], name="Approved double",
+        gross="118000", tax_rate="18", valid_from=today, valid_to=end, created_by=finance)
+    root = "/api/v1/hospitality-reservations/"
+    params = dict(room=str(c["room_a"].pk),arrival=today.isoformat(),departure=end.isoformat())
+    rates = c["front"].get(root+"eligible-rates/", params)
+    assert rates.status_code == 200, rates.data
+    assert rates.data[0]["id"] == str(plan.pk)
+    assert rates.data[0]["total"] == "236000.00"
+    assert c["other"].get(root+"eligible-rates/", params).status_code == 400
+    v=dict(branch=str(c["a"].pk), room=params["room"], customer=str(c["guest"].pk),
+           reference="QA-PRICED-STAY", arrival_date=params["arrival"], departure_date=params["departure"],
+           rate_plan=str(plan.pk), expected_gross="118000", expected_tax_rate="18", rate_evidence="Guest accepted approved room rate")
+    wrong=c["front"].post(root,dict(v,expected_gross="1000"),format="json")
+    assert wrong.status_code==400,wrong.data
+    assert not Reservation.objects.filter(reference=v["reference"]).exists()
+    over=c["front"].post(root,dict(v,adults=5),format="json")
+    assert over.status_code==400,over.data
+    result=c["front"].post(root,v,format="json")
+    assert result.status_code==201,result.data
+    assert result.data["has_agreement"] is True
+    res=Reservation.objects.get(pk=result.data["id"])
+    assert str(StayRateAgreement.objects.get(reservation=res).gross)=="118000.00"
+    assert not GuestFolio.objects.filter(reservation=res).exists()
+    c["room_a"].housekeeping_status="inspected";c["room_a"].save()
+    ci=c["front"].post(root+str(res.pk)+"/check-in/",{},format="json")
+    assert ci.status_code==200,ci.data
+    folio=GuestFolio.objects.get(reservation=res)
+    assert ci.data["folio_id"]==str(folio.pk)
+    assert not AccommodationNight.objects.filter(folio=folio).exists()
+    assert LedgerJournal.objects.filter(branch=c["a"]).count()==0
+    assert c["front"].post(root+str(res.pk)+"/check-in/",{},format="json").status_code==400
+    again=c["front"].post("/api/v1/hospitality-folios/open/",{"reservation":str(res.pk)},format="json")
+    assert again.data["id"]==str(folio.pk)
+
+@pytest.mark.django_db
+def test_future_availability_after_occupied_stay_but_not_overstay(operational_context):
+    from django.utils import timezone
+    c=operational_context
+    today=timezone.localdate()
+    end=today+timedelta(days=2)
+    r=Reservation.objects.create(branch=c["a"],room=c["room_a"],customer=c["guest"],
+        reference="FUTURE-AVAILABILITY",arrival_date=today,departure_date=end,status=Reservation.STATUS_CHECKED_IN)
+    c["room_a"].status=Room.STATUS_OCCUPIED;c["room_a"].save()
+    root="/api/v1/hospitality-reservations/availability/"
+    def available(arrival,departure):
+        response=c["front"].get(root,{"arrival":arrival.isoformat(),"departure":departure.isoformat()})
+        assert response.status_code==200,response.data
+        return {row["id"] for row in response.data}
+    assert str(c["room_a"].pk) not in available(today,end)
+    assert str(c["room_a"].pk) in available(end,end+timedelta(days=1))
+    r.departure_date=today;r.save()
+    assert str(c["room_a"].pk) not in available(end,end+timedelta(days=1))
+
+
+@pytest.mark.django_db
 def test_checked_in_room_is_occupied_and_double_checkin_is_blocked(operational_context):
     from django.utils import timezone
     c = operational_context

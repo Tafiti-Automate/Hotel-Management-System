@@ -387,6 +387,22 @@ html:not([data-theme="dark"]) .hs-selling-workspace .hs-menu-subtotal{background
  @media(max-width:700px){.application-root.screen-app .axis-fo-metric:last-child{grid-column:1/-1}}
 }
 
+/* Reservation price confirmation and role-guided billing workspace. */
+.application-root.screen-app .axis-booking-rate{display:grid;gap:10px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);padding:12px}
+.application-root.screen-app .axis-booking-rate h3{margin:0!important;font-size:14px!important}
+.application-root.screen-app .axis-booking-quote{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;border:1px solid var(--border);background:var(--surface);padding:12px;border-radius:8px}
+.application-root.screen-app .axis-booking-quote strong{font-variant-numeric:tabular-nums;font-size:18px}
+.application-root.screen-app .axis-billing-summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:16px 0}
+.application-root.screen-app .axis-billing-kpi{display:grid;gap:6px;text-align:left;padding:14px;cursor:pointer;color:var(--text);min-width:0}
+.application-root.screen-app .axis-billing-kpi small{color:var(--text-muted)}
+.application-root.screen-app .axis-billing-kpi strong{font-size:24px;font-variant-numeric:tabular-nums}
+.application-root.screen-app .axis-billing-tabs{margin:0 0 16px;flex-wrap:wrap}
+.application-root.screen-app .axis-billing-tabs .hs-button{transition:none}
+.application-root.screen-app .axis-billing-register td small{display:block;margin-top:4px;color:var(--text-muted)}
+.application-root.screen-app .axis-billing-register td:nth-child(2),.application-root.screen-app .axis-billing-register .hs-button{white-space:nowrap}
+@media(max-width:1000px){.application-root.screen-app .axis-billing-summary{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){.application-root.screen-app .axis-billing-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
 /* Front Office action dialogs: native top layer stays above the workspace,
    regardless of its scroll position or stacking context. */
 .application-root.screen-app .axis-fo-popup{

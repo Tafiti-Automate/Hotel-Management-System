@@ -84,7 +84,7 @@ def folio_summary(folio):
     payments=[s for s in settlements if not s.deposit_id]
     ac=total(nights,'gross');pos=total(charges,'gross');applied=total(allocations,'amount')+total(applications,'amount')
     paid=total(payments,'amount')
-    return dict(id=str(folio.pk),arrival=folio.reservation.arrival_date.isoformat(),departure=folio.reservation.departure_date.isoformat(),name=folio.reservation.reference+' · '+folio.reservation.customer.name,
+    return dict(id=str(folio.pk),reservation_id=str(folio.reservation_id),room=folio.reservation.room.number if folio.reservation.room_id else None,arrival=folio.reservation.arrival_date.isoformat(),departure=folio.reservation.departure_date.isoformat(),name=folio.reservation.reference+' · '+folio.reservation.customer.name,
         accommodation=str(ac),pos=str(pos),applied=str(applied),payments=str(paid),posted_balance=str(ac+pos-applied-paid),
         pending_charges=str(total(nights,'gross',False)+total(charges,'gross',False)),
         unapplied_deposits=str(total(deposits,'amount')-applied),
@@ -120,8 +120,8 @@ class AccommodationBilling(APIView):
         reservations=bounded(Reservation.objects.filter(branch_id=branch,status__in=('reserved','checked_in')).select_related('customer','room','rate_agreement').order_by('arrival_date','pk'))
         folios=bounded(GuestFolio.objects.filter(branch_id=branch,reservation__branch_id=branch,status='open').select_related('reservation__customer').order_by('pk'))
         data=dict(room_types=[dict(id=str(r.pk),name=r.name) for r in RoomType.objects.filter(branch_id=branch,is_active=True).order_by('name')],
-            plans=[dict(id=str(r.pk),name=r.name+' · '+r.room_type.name,gross=str(r.gross),tax_rate=str(r.tax_rate),valid_from=r.valid_from.isoformat(),valid_to=r.valid_to.isoformat(),active=r.active) for r in plans],
-            reservations=[dict(id=str(r.pk),name=r.reference+' · '+r.customer.name,arrival=r.arrival_date.isoformat(),departure=r.departure_date.isoformat(),rate=contracted_rate_summary(r)['agreed_rate'],**contracted_rate_summary(r)) for r in reservations],
+            plans=[dict(id=str(r.pk),room_type=str(r.room_type_id),name=r.name+' · '+r.room_type.name,gross=str(r.gross),tax_rate=str(r.tax_rate),valid_from=r.valid_from.isoformat(),valid_to=r.valid_to.isoformat(),active=r.active) for r in plans],
+            reservations=[dict(id=str(r.pk),room_type=str(r.room.room_type_id) if r.room_id else None,room=r.room.number if r.room_id else None,status=r.status,name=r.reference+' · '+r.customer.name,arrival=r.arrival_date.isoformat(),departure=r.departure_date.isoformat(),rate=contracted_rate_summary(r)['agreed_rate'],**contracted_rate_summary(r)) for r in reservations],
             folios=[folio_summary(r) for r in folios])
         from .models import GuestCheckout
         data['departures']=[dict(id=str(c.pk),room=c.room_number,closed_at=c.closed_at.isoformat(),statement=c.snapshot) for c in GuestCheckout.objects.filter(folio__branch_id=branch).order_by('-closed_at')[:100]]

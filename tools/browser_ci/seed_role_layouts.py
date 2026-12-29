@@ -65,3 +65,21 @@ MaintenanceWorkOrder.objects.create(branch=hotel, created_by=staff["engineering"
 LaundryBatch.objects.create(branch=hotel, created_by=staff["laundry"].user,
     status="received", linen_type="Synthetic bed linen", source="Room 201", quantity=12)
 print("Synthetic role visual fixtures created")
+
+# Front Office lifecycle fixture: an approved rate and a legacy checked-in
+# reservation awaiting Finance agreement, strictly confined to disposable QA.
+from datetime import timedelta
+from apps.customers.models import Customer
+from apps.hospitality.models import RoomRatePlan, Reservation, PropertyGuest, GuestFolio
+today = timezone.localdate()
+RoomRatePlan.objects.create(room_type=rt, name="QA Approved room rate", gross="118000.00",
+    tax_rate="18.00", valid_from=today-timedelta(days=5), valid_to=today+timedelta(days=30),
+    created_by=staff["finance"])
+pending_room = Room.objects.create(branch=hotel, room_type=rt, number="QA-PENDING", floor="2",
+    status=Room.STATUS_OCCUPIED, housekeeping_status="inspected")
+pending_guest = Customer.objects.create(name="QA Pending rate guest")
+PropertyGuest.objects.create(branch=hotel, customer=pending_guest, registered_by=staff["frontoffice"])
+pending_stay = Reservation.objects.create(branch=hotel, room=pending_room, customer=pending_guest,
+    reference="QA-PENDING-RATE", arrival_date=today, departure_date=today+timedelta(days=1),
+    status=Reservation.STATUS_CHECKED_IN, checked_in_at=timezone.now(), checked_in_by=staff["frontoffice"])
+GuestFolio.objects.create(branch=hotel, reservation=pending_stay, opened_by=staff["frontoffice"])

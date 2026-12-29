@@ -332,7 +332,7 @@ class CashierSessionViewSet(PropertyScopedMixin, viewsets.ReadOnlyModelViewSet):
 
 
 class ReservationViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
-    queryset = Reservation.objects.select_related("room", "customer", "branch")
+    queryset = Reservation.objects.select_related("room", "customer", "branch", "rate_agreement__plan__booking_segment", "folio")
     serializer_class = ReservationSerializer
     http_method_names = ("get", "post", "put", "patch", "head", "options")
     filterset_fields = ("status", "room", "arrival_date", "departure_date")
@@ -341,10 +341,70 @@ class ReservationViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
         if not PropertyGuest.objects.filter(customer=customer, branch_id=self.property_id()).exists():
             raise ValidationError({'customer': 'Guest must be registered at this property.'})
 
+    @transaction.atomic
     def perform_create(self, serializer):
-        self._validate_guest(serializer.validated_data['customer'])
-        reservation = save_reservation(serializer.validated_data, self.request.user)
+        values = dict(serializer.validated_data)
+        self._validate_guest(values['customer'])
+        plan_id = values.pop("rate_plan", None)
+        evidence = values.pop("rate_evidence", None)
+        gross = values.pop("expected_gross", None)
+        tax = values.pop("expected_tax_rate", None)
+        if plan_id is not None:
+            from apps.departments.models import Branch
+            from apps.hospitality.models import RoomRatePlan, StayRateAgreement
+            from datetime import timedelta
+            actor = self.request.user
+            if actor.is_superuser or not actor.groups.filter(name__in=("Receptionist", "Reservations Agent", "Front Office Manager")).exists():
+                raise PermissionDenied("Authorized reservation staff must confirm the guest's approved rate.")
+            employee = require_property(actor, values["branch"].pk)
+            Branch.objects.select_for_update().get(pk=employee.branch_id)
+            plan = RoomRatePlan.objects.select_for_update().filter(
+                pk=plan_id, active=True, booking_segment__isnull=True,
+                room_type__branch_id=employee.branch_id,
+                room_type_id=getattr(values.get("room"), "room_type_id", None),
+                valid_from__lte=values["arrival_date"], valid_to__gte=values["departure_date"]-timedelta(days=1),
+            ).first()
+            if plan is None or plan.gross != gross or plan.tax_rate != tax:
+                raise ValidationError("The approved rate changed or no longer covers this room and stay. Refresh rates before saving.")
+            from django.utils import timezone
+            if values["arrival_date"] < timezone.localdate():
+                raise ValidationError("Choose today or a future arrival for a new priced reservation.")
+            if not room_availability(employee.branch_id, values["arrival_date"], values["departure_date"], actor).filter(pk=values["room"].pk).exists():
+                raise ValidationError("This room is not available for the selected stay. Refresh availability.")
+            if values.get("adults", 1)+values.get("children", 0)>values["room"].room_type.capacity:
+                raise ValidationError("Guest count exceeds the booked room capacity.")
+            reservation = save_reservation(values, actor)
+            StayRateAgreement.objects.create(reservation=reservation, plan=plan, plan_name=plan.name,
+                gross=plan.gross, tax_rate=plan.tax_rate, evidence=evidence, agreed_by=employee)
+        else:
+            reservation = save_reservation(values, self.request.user)
         serializer.instance = reservation
+
+    @action(detail=False, methods=("get",), url_path="eligible-rates")
+    def eligible_rates(self, request):
+        from apps.hospitality.models import RoomRatePlan
+        from datetime import timedelta
+        branch_id = self.property_id()
+        require_property(request.user, branch_id)
+        try:
+            arrival = date.fromisoformat(request.query_params["arrival"])
+            departure = date.fromisoformat(request.query_params["departure"])
+            from uuid import UUID
+            room_id = UUID(request.query_params["room"])
+        except (KeyError, ValueError, TypeError):
+            raise ValidationError("Select a room and valid arrival and departure dates.")
+        if departure <= arrival:
+            raise ValidationError("Departure must be after arrival.")
+        room = Room.objects.filter(pk=room_id, branch_id=branch_id, is_active=True).first()
+        if room is None:
+            raise ValidationError("Select an active room at your property.")
+        plans = RoomRatePlan.objects.filter(room_type_id=room.room_type_id, active=True,
+            booking_segment__isnull=True, valid_from__lte=arrival, valid_to__gte=departure-timedelta(days=1)).order_by("name", "pk")
+        response = Response([dict(id=str(plan.pk), name=plan.name, gross=str(plan.gross),
+            tax_rate=str(plan.tax_rate), nights=(departure-arrival).days,
+            total=str(plan.gross*(departure-arrival).days)) for plan in plans])
+        response["Cache-Control"] = "no-store"
+        return response
 
     def perform_update(self, serializer):
         # Property and status changes are deliberately forbidden.
@@ -369,9 +429,14 @@ class ReservationViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
         serializer.instance = reservation
 
     @action(detail=True, methods=("post",), url_path="check-in")
+    @transaction.atomic
     def check_in(self, request, pk=None):
         reservation = transition_reservation(request.user, self.get_object(), "check-in")
-        return Response(self.get_serializer(reservation).data)
+        # Reception may open a folio in the same validated check-in transaction.
+        # No rates, charges, receipts or postings are created automatically.
+        if request.user.has_perm("hospitality.add_guestfolio"):
+            open_guest_folio(request.user, reservation)
+        return Response(self.get_serializer(Reservation.objects.select_related("rate_agreement__plan__booking_segment", "folio").get(pk=reservation.pk)).data)
 
     @action(detail=True, methods=("post",), url_path="move-room")
     def move_room(self, request, pk=None):
