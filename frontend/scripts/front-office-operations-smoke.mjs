@@ -27,10 +27,15 @@ try{
    try{
     await context.addInitScript(identity=>{localStorage.setItem('hms_user',JSON.stringify(identity));localStorage.setItem('hms_token','q'.repeat(40));localStorage.setItem('hms_last_activity',String(Date.now()))},identity)
     const page=await context.newPage(),errors=[],writes=[]
+    let billingOutage=false
     page.on('dialog',dialog=>dialog.accept())
     page.on('pageerror',e=>errors.push(String(e)))
     await page.route('**/api/**',async route=>{
      const path=new URL(route.request().url()).pathname.replace(/\/$/,'')
+     if(billingOutage&&path.endsWith('/hospitality-accommodation-billing')){
+      await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({detail:'Synthetic billing outage'})})
+      return
+     }
      if(route.request().method()==='POST'&&path.endsWith('/hospitality-reservations')){
       writes.push({path,body:route.request().postDataJSON()})
       await route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({id:'qa-new-reservation'})})
@@ -61,7 +66,15 @@ try{
     if(!agent){
      await page.getByText('UGX 15,000.00',{exact:true}).waitFor()
      // Financial clearance is reviewed through the actual billing workspace.
+     const injectOutage=role==='Front Office Manager'&&width===1580
+     if(injectOutage)billingOutage=true
      await page.getByRole('button',{name:'Review checkout',exact:true}).click()
+     if(injectOutage){
+      await page.getByRole('heading',{name:'Billing records unavailable'}).waitFor()
+      assert.equal(await page.getByText('No open folios match.',{exact:true}).count(),0)
+      billingOutage=false
+      await page.getByRole('button',{name:'Retry billing records',exact:true}).click()
+     }
      await page.getByRole('dialog').getByText('Unpaid balance',{exact:true}).waitFor()
      assert.ok(await page.locator('dialog[open]').evaluate(d=>d.matches(':modal')))
      await page.getByRole('dialog').getByRole('button',{name:'Close dialog'}).click()
@@ -121,7 +134,21 @@ try{
     if(role==='Front Office Manager'){
      const menu=page.getByRole('button',{name:'Open navigation',exact:true})
      if(await menu.isVisible())await menu.click()
-     await page.locator('.neo-sidebar .neo-nav-item[data-route="front-desk-rooms"]').click()
+     // Simulate a lazy workspace download stalling during a deployment. The
+     // shell must offer a recovery action without automatically reloading.
+     const roomNavigation=page.locator('.neo-sidebar .neo-nav-item[data-route="front-desk-rooms"]')
+     if(width===1580){
+      let unblock
+      const blocked=new Promise(resolve=>{unblock=resolve})
+      const chunk=/\/_next\/static\/chunks\/[^/]+\.js(?:\?|$)/
+      const hold=async route=>{await blocked;await route.continue()}
+      await page.route(chunk,hold)
+      try{
+       await roomNavigation.click()
+       await page.getByRole('heading',{name:'Workspace is taking longer than expected'}).waitFor({timeout:20000})
+       assert.ok(await page.getByRole('button',{name:'Reload application',exact:true}).isVisible())
+      }finally{unblock();await page.unroute(chunk,hold)}
+     }else await roomNavigation.click()
      await page.locator('.neo-workspace[data-route="front-desk-rooms"]').waitFor()
      const newRoom=page.getByRole('button',{name:'+ New room',exact:true})
      await newRoom.waitFor({timeout:10000}).catch(async e=>{console.log(await page.locator('body').innerText());throw e})
