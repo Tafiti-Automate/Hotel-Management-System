@@ -1,3 +1,4 @@
+import {reportingToday} from '../features/shared/profitabilityPeriod'
 import {browserProductBrand} from '../lib/productBrand'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useApp } from '../state/AppContext'
@@ -74,6 +75,7 @@ export default function Header() {
       ? String(app.data.locations[0].name)
       : app.user.departmentName || 'Property scope'
   )
+  const frontOffice=app.route.startsWith('front-office-')||app.route.startsWith('front-desk-')||app.route==='accommodation-billing'
   const periodLabel = period?.status === 'open' || period?.status === 'closed'
     ? period.name + ' · ' + (period.status === 'open' ? 'Open' : 'Closed')
     : period?.status === 'unconfigured' ? 'Period not configured'
@@ -231,7 +233,7 @@ export default function Header() {
       <div className="neo-header-actions">
         <span className={`neo-sync-state is-${!browserOnline?'offline':health}`} role="status" title={`Workspace connection: ${health}`}><i />{!browserOnline?'Offline':health==='live'?(app.apiSnapshotMode==='full'?'Live':'Connected'):health==='loading'?'Syncing':health==='offline'?(app.apiCoreSyncedAt?'Data unavailable':'Offline'):'Connecting'}</span>
         <span className="neo-cost-center-chip" title="Active department / cost center"><Icon name="account_tree" size={14} />{contextName}</span>
-        <span className={'neo-fiscal-chip' + (period?.status === 'closed' ? ' is-closed' : '')} title="Current fiscal period"><Icon name="calendar_month" size={14} />{periodLabel}</span>
+        <span className={'neo-fiscal-chip' + (period?.status === 'closed' ? ' is-closed' : '')} title={frontOffice?'Fiscal period: '+periodLabel:'Current fiscal period'}><Icon name="calendar_month" size={14} />{frontOffice?'Property date: '+reportingToday()+(period?.status==='closed'?' · Period closed':period?.status==='unconfigured'?' · No fiscal period':''):periodLabel}</span>
 
         <div className="neo-popover-anchor">
           <button ref={notificationTriggerRef} type="button" className="neo-header-icon" aria-controls="hotel-notification-panel" onClick={() => {

@@ -18,3 +18,39 @@ export function reservationMatches(row:Row,filter:string,search:string,room:stri
  const match=filter==='all'||(filter==='active'?['reserved','checked_in'].includes(status):status===filter)
  return match&&[row.reference,status,room,guest].some(value=>text(value).toLowerCase().includes(search.trim().toLowerCase()))
 }
+
+export type ReservationView='arrivals'|'inhouse'|'departures'|'upcoming'|'history'
+export const reservationViews: readonly [ReservationView,string][]=[['arrivals','Arrivals today'],['inhouse','In-house'],['departures','Departures due'],['upcoming','Upcoming'],['history','All history']]
+export function reservationsForView(rows:Row[],view:ReservationView,date:string){
+ return rows.filter(row=>{
+  const arrival=text(row.arrival_date).slice(0,10),departure=text(row.departure_date).slice(0,10)
+  if(view==='arrivals')return (arrival===date&&['reserved','checked_in'].includes(row.status))||(row.status==='reserved'&&Boolean(arrival)&&arrival<date&&departure>date)
+  if(view==='inhouse')return row.status==='checked_in'
+  if(view==='departures')return row.status==='checked_in'&&Boolean(departure)&&departure<=date
+  if(view==='upcoming')return row.status==='reserved'&&arrival>date
+  return true
+ })
+}
+export function guestLabel(guest:Row|undefined){return text(guest?.name)||'Guest record unavailable'}
+export function roomTypeLabel(room:Row|undefined,types:Row[]){return text(types.find(t=>text(t.id)===text(room?.room_type))?.name)||'Room type unavailable'}
+export function stayNights(row:Row){
+ const a=Date.parse(text(row.arrival_date).slice(0,10)+'T00:00:00Z'),b=Date.parse(text(row.departure_date).slice(0,10)+'T00:00:00Z')
+ return Number.isFinite(a)&&Number.isFinite(b)&&b>a?Math.round((b-a)/86400000):null
+}
+export function roomCounts(rooms:Row[]){
+ const sellable=rooms.filter(r=>['ready','vacant','occupied'].includes(roomState(r)))
+ return {ready:rooms.filter(r=>roomState(r)==='ready').length,dirty:rooms.filter(r=>roomState(r)==='vacant').length,occupied:rooms.filter(r=>roomState(r)==='occupied').length,sellable:sellable.length}
+}
+export type FolioBalance={id:string;posted_balance:unknown;checkout_blockers?:unknown[]}
+export function billingSummaries(payload:{folios?:FolioBalance[];departures?:{statement?:FolioBalance}[]}):FolioBalance[]{
+ const open=Array.isArray(payload?.folios)?payload.folios:[]
+ const closed=Array.isArray(payload?.departures)?payload.departures.flatMap(row=>row.statement?.id?[row.statement]:[]):[]
+ return [...open,...closed]
+}
+export function folioBalance(folio:Row|undefined,summaries:FolioBalance[]){
+ const summary=folio&&summaries.find(r=>text(r.id)===text(folio.id))
+ const value=summary?.posted_balance
+ if(value==null||text(value)===''||!Number.isFinite(Number(value)))return {label:'Not verified',tone:'unknown'}
+ return {label:'UGX '+Number(value).toLocaleString('en-UG',{minimumFractionDigits:2,maximumFractionDigits:2}),tone:Number(value)>0?'due':Number(value)<0?'credit':Array.isArray(summary?.checkout_blockers)&&summary.checkout_blockers.length===0?'clear':'review'}
+}
+export type FrontOfficeFocus={kind:'booking'|'walkin'|'reservation'|'folio'|'condition'|'assignment'|'assign-room';id?:string}

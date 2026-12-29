@@ -12,7 +12,10 @@ const rooms = Array.from({length:15}, (_, i) => ({
   status: i===0 ? 'occupied' : 'vacant', housekeeping_status: i===1 ? 'dirty' : 'inspected', is_active: true
 }))
 const guest = { id:'qa-guest', name:'Synthetic QA Guest', branch:branch.id }
-const reservation = { id:'qa-reservation', branch:branch.id, reference:'QA-RES-001', customer:guest.id, room:rooms[2].id, status:'reserved', arrival_date:'2026-12-28', departure_date:'2026-12-30' }
+const dateParts=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Kampala',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date())
+const localDate=['year','month','day'].map(k=>dateParts.find(p=>p.type===k).value).join('-')
+const tomorrow=new Date(Date.parse(localDate+'T12:00:00Z')+86400000).toISOString().slice(0,10)
+const reservation = { id:'qa-reservation', branch:branch.id, reference:'QA-RES-001', customer:guest.id, room:rooms[2].id, status:'reserved', arrival_date:localDate, departure_date:tomorrow }
 const item = { id:'qa-article', name:'Paper napkins 100 pack', sku:'QA-NAPKINS', is_active:true }
 const order = { id:'qa-lpo', branch:branch.id, lpo_number:'QA-LPO-001', supplier:'qa-supplier', expected_date:'2026-12-28', status:'issued' }
 const orderLine = { id:'qa-line', purchase_order:order.id, item:item.id, item_name:item.name, item_sku:item.sku, approved_quantity:'12', outstanding_quantity:'12', has_outstanding:true }
@@ -115,8 +118,17 @@ try {
     assert.equal(await toolbar.evaluate(el=>getComputedStyle(el).display),'grid')
     const boxes=await toolbar.locator('label').evaluateAll(els=>els.map(el=>{const r=el.getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right,width:r.width}}))
     assert.ok(boxes.every(box=>box.width>=120&&box.right<=viewport.width+2),'Reservation filters have usable widths')
-    if(viewport.width===1440)assert.ok(Math.abs(boxes[0].bottom-boxes[1].bottom)<5&&boxes[1].left>boxes[0].right,'Desktop filters aligned in one row')
-    if(viewport.width===390)assert.ok(boxes[1].top>=boxes[0].bottom,'Phone filters stack')
+    assert.equal(boxes.length,1,'Search remains as the single text filter; statuses are workflow tabs')
+    const tabs=register.getByRole('group',{name:'Reservation workflow'})
+    assert.equal(await tabs.getByRole('button').count(),5,'All five workflow views are always reachable')
+    const tabBoxes=await tabs.getByRole('button').evaluateAll(els=>els.map(el=>{const r=el.getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right,width:r.width}}))
+    assert.ok(tabBoxes.every(box=>box.width>=70&&box.right<=viewport.width+2&&box.left>=-2),'Workflow tabs wrap inside the viewport')
+    if(viewport.width===1440)assert.ok(tabBoxes.every(box=>Math.abs(box.top-tabBoxes[0].top)<5),'Desktop workflow tabs fit one row')
+    if(viewport.width===390)assert.ok(tabBoxes.some(box=>box.top>=tabBoxes[0].bottom),'Mobile workflow tabs wrap rather than overflow')
+    await tabs.getByRole('button',{name:/All history/}).click()
+    await register.getByText(reservation.reference,{exact:true}).waitFor()
+    await tabs.getByRole('button',{name:/Arrivals today/}).click()
+    await register.getByText(reservation.reference,{exact:true}).waitFor()
     await fit(page,role+' '+viewport.label)
     await page.screenshot({path:out+'/fresh-'+role.toLowerCase().replaceAll(' ','-')+'-'+viewport.label+'.png',fullPage:true,animations:'disabled'})
     await register.getByLabel('Find reservation').fill('no match')

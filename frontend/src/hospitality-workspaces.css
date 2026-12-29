@@ -362,3 +362,27 @@ html:not([data-theme="dark"]) .hs-selling-workspace .hs-menu-subtotal{background
  .hs-kitchen-workspace .hs-kitchen-column header{flex-wrap:wrap;gap:8px}
  .hs-kitchen-workspace .hs-kot-card :is(button,.hs-button){min-height:44px;white-space:normal}
 }
+
+/* Front Office: compact operational metrics and deliberate workspace controls. */
+.application-root.screen-app .axis-fo-metrics{grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.application-root.screen-app .axis-fo-metric{text-align:left;min-width:0;cursor:pointer;display:flex;flex-direction:column;gap:5px;transition:background .15s,border-color .15s}
+.application-root.screen-app .axis-fo-metric small{color:var(--text-muted);font-size:11.5px;line-height:1.35}
+.application-root.screen-app .axis-fo-metric:hover:not(:disabled){border-color:var(--accent);background:var(--surface-2)}
+.application-root.screen-app .axis-fo-metric[data-alert=true]{border-color:var(--danger,var(--bad));color:var(--danger,var(--bad))}
+.application-root.screen-app .axis-fo-tabs{display:flex;gap:7px;flex-wrap:wrap;padding:12px 15px;border-bottom:1px solid var(--border)}
+.application-root.screen-app .axis-fo-tabs button{gap:8px;display:inline-flex;align-items:center}
+.application-root.screen-app .axis-fo-tabs button span{font-size:11px;padding:2px 6px;border-radius:8px;background:var(--surface-2);color:var(--text)}
+.application-root.screen-app .axis-fo-room-status{border-radius:5px;padding:3px 5px;background:var(--surface-2);align-self:flex-start}
+.application-root.screen-app .axis-fo-table .axis-fo-balance[data-tone=due]{color:var(--warn);font-weight:750}
+.application-root.screen-app .axis-fo-table .axis-fo-balance[data-tone=clear]{color:var(--good);font-weight:750}
+.application-root.screen-app .axis-fo-drawer-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.application-root.screen-app .axis-fo-booking{scroll-margin-top:90px}
+@media(max-width:1200px){.application-root.screen-app .axis-fo-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:700px){.application-root.screen-app .axis-fo-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(prefers-reduced-motion:reduce){.application-root.screen-app .axis-fo-metric{transition:none}}
+@media screen {
+ .application-root.screen-app .axis-room-board .axis-room-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,136px),1fr))}
+ .application-root.screen-app .axis-fo-register-full,.application-root.screen-app #axis-fo-register,.application-root.screen-app #axis-fo-reception-register{scroll-margin-top:84px}
+ @media(max-width:1200px) and (min-width:701px){.application-root.screen-app .axis-fo-metrics{grid-template-columns:repeat(6,minmax(0,1fr))}.application-root.screen-app .axis-fo-metric{grid-column:span 2}.application-root.screen-app .axis-fo-metric:nth-child(n+4){grid-column:span 3}}
+ @media(max-width:700px){.application-root.screen-app .axis-fo-metric:last-child{grid-column:1/-1}}
+}
