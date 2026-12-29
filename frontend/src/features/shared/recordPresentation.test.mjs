@@ -1,0 +1,37 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {describeRecord,formatDetail,visibleDetailKey} from './recordPresentation.ts'
+test('record view preserves exact references and distinguishes no audit from returned audit',()=>{
+ const record={id:'technical-id',reference:'PO_001',status:'submitted',created_at:'2026-12-29T06:01:00Z',lines:[{name:'Rice'}],password_hash:'hidden',token:'hidden',photo_url:'hidden'}
+ const view=describeRecord(record,['reference','status','nonexistent'])
+ assert.equal(view.reference,'PO_001')
+ assert.equal(formatDetail(record.reference),'PO_001')
+ assert.equal(view.hasAudit,false)
+ assert.deepEqual(view.timeline,[])
+ assert.deepEqual(view.related,['lines'])
+ assert.equal(view.recordedDates.length,1)
+ assert.equal(view.recordedDates[0].title,'Created')
+ assert.ok(!view.simple.includes('password_hash'))
+ assert.ok(!view.simple.includes('token'))
+ assert.ok(!view.simple.includes('nonexistent'))
+ assert.ok(visibleDetailKey('supplier_reference'))
+ assert.ok(!visibleDetailKey('accessToken'))
+ assert.ok(!visibleDetailKey('private_key'))
+})
+test('audit presentation contains only supplied events and preserved verification evidence',()=>{
+ const view=describeRecord({id:'x',audit_timeline:[{action:'submitted',actor:'QA Buyer',created_at:'2026-12-29T06:01:00Z',entry_hash:'hash-1',sequence:3}],updated_at:'invalid'})
+ assert.equal(view.hasAudit,true)
+ assert.equal(view.timeline.length,1)
+ assert.equal(view.timeline[0].actor,'QA Buyer')
+ assert.equal(view.timeline[0].evidence,'hash-1')
+ assert.equal(view.timeline[0].sequence,3)
+ assert.deepEqual(view.recordedDates,[])
+ assert.deepEqual(view.related,[])
+ assert.equal(describeRecord({audit_timeline:[]}).hasAudit,true)
+ assert.equal(formatDetail(0),'0')
+ assert.equal(formatDetail(false),'No')
+ assert.equal(formatDetail('007'),'007')
+ assert.equal(formatDetail('180000.00','total_amount'),'180,000.00')
+ assert.equal(formatDetail('000011','reference'),'000011')
+ assert.equal(describeRecord({id:'technical',reference:'R1'}).simple.at(-1),'id')
+})

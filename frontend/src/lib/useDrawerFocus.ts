@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react'
 
-const FOCUSABLE='button:not(:disabled),a[href],input:not(:disabled):not([type="hidden"]),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"]),[contenteditable="true"]'
+const FOCUSABLE='summary,button:not(:disabled),a[href],input:not(:disabled):not([type="hidden"]),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"]),[contenteditable="true"]'
 function visible(el:HTMLElement){return el.isConnected&&el.getClientRects().length>0&&!el.closest('[inert],[aria-hidden="true"],[hidden]')&&getComputedStyle(el).visibility!=='hidden'}
 function topModal(){
   const dialogs=Array.from(document.querySelectorAll<HTMLElement>('[aria-modal="true"]')).filter(visible)

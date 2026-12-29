@@ -27,10 +27,10 @@ const redactSensitive = (record: ApiRow, role: string): ApiRow => {
   for (const [key, value] of Object.entries(record)) {
     if (/supplier.*(price|rate)|price|unit.cost|average.cost|wac|total.cost|stock.asset|quantity.in.stock|physical.soh|stock.on.hand|quantity.available|available.quantity/i.test(key)) {
       result[key] = 'Restricted'
-    } else if (/^(items|lines|details)$/i.test(key) && Array.isArray(value)) {
-      result[key] = value.map((row) => typeof row === 'object' && row !== null
-        ? redactSensitive(row as ApiRow, role) : row)
-    } else result[key] = value
+    } else if (Array.isArray(value)) {
+      result[key] = value.map(row => typeof row === 'object' && row !== null && !Array.isArray(row) ? redactSensitive(row as ApiRow,role):row)
+    } else if (value && typeof value==='object') result[key]=redactSensitive(value as ApiRow,role)
+    else result[key] = value
   }
   return result
 }
@@ -55,30 +55,34 @@ export function DocumentDrawerProvider({ children }: { children: ReactNode }) {
   const [record, setRecord] = useState<ApiRow | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const open = useCallback((req: DrawerRequest) => {setLoading(true);setTarget({scope,request:req});setError('');setRecord(null)},[scope])
+  const [activityUnavailable,setActivityUnavailable]=useState(false)
+  const [activityLoading,setActivityLoading]=useState(false)
+  const open = useCallback((req: DrawerRequest) => {setLoading(true);setTarget({scope,request:req});setError('');setRecord(null);setActivityUnavailable(false);setActivityLoading(false)},[scope])
   useEffect(() => {
     if (!request) return
     let active = true
     setLoading(true)
     void (async () => {
       try {
-        const attachTimeline = async (document: ApiRow, kind?: DrawerRequest['kind']) => {
+        const showRecord = async (document: ApiRow, kind?: DrawerRequest['kind']) => {
           const id = str(document.id)
-          if (!id || !kind || kind === 'article' || !/^[0-9a-f-]{36}$/i.test(id)) {
-            return redactSensitive(document, user.role)
-          }
+          if (!active) return
+          // Render already authorised business fields independently of audit availability.
+          setRecord(redactSensitive(document,user.role))
+          setLoading(false)
+          if (!id || !kind || kind === 'article' || !/^[0-9a-f-]{36}$/i.test(id)) return
+          setActivityLoading(true)
           try {
             const events = await fetchDocumentAuditTimeline(kind, id)
-            return redactSensitive({ ...document, audit_timeline: events }, user.role)
+            if(active)setRecord(redactSensitive({...document,audit_timeline:events},user.role))
           } catch {
-            // The user's business record remains readable even where their
-            // role is not entitled to its audit timeline.
-            return redactSensitive({ ...document, audit_timeline: [] }, user.role)
+            if(active)setActivityUnavailable(true)
+          } finally {
+            if(active)setActivityLoading(false)
           }
         }
         if (request.record) {
-          const ready = await attachTimeline(request.record, request.kind)
-          if (active) setRecord(ready)
+          await showRecord(request.record,request.kind)
           return
         }
         if (request.kind === 'requisition') {
@@ -89,8 +93,7 @@ export function DocumentDrawerProvider({ children }: { children: ReactNode }) {
           const found = [...internal, ...external].find(row =>
             [row.id, row.requisition_no, row.requisition_number].some(value => str(value) === request.reference))
           if (!found) throw new Error('This requisition is not visible to your role.')
-          const ready = await attachTimeline(found, 'requisition')
-          if (active) setRecord(ready)
+          await showRecord(found,'requisition')
           return
         }
         const results = await searchGlobalCommands(request.reference)
@@ -98,8 +101,7 @@ export function DocumentDrawerProvider({ children }: { children: ReactNode }) {
           && (!request.kind || value.kind === request.kind))
         if (!hit) throw new Error('No permitted matching document was returned by the server.')
         const doc = await fetchCommandDocument(hit)
-        const ready = await attachTimeline(doc, hit.kind)
-        if (active) setRecord(ready)
+        await showRecord(doc,hit.kind)
       } catch (cause) {
         if (active) setError(errorMessage(cause))
       } finally { if (active) setLoading(false) }
@@ -109,7 +111,7 @@ export function DocumentDrawerProvider({ children }: { children: ReactNode }) {
   const value = useMemo(() => ({ open }), [open])
   return <DrawerContext.Provider value={value}>
     {children}
-    {request && <RecordDetailDrawer title={request.reference} record={record||{}} subtitle="Read-only transaction and audit details" onClose={close} loading={loading} error={error} onRetry={()=>open(request)}/>}
+    {request && <RecordDetailDrawer title={request.reference} record={record||{}} subtitle="Read-only transaction and audit details" onClose={close} loading={loading} error={error} activityUnavailable={activityUnavailable} activityLoading={activityLoading} onRetry={()=>open(request)}/>}
   </DrawerContext.Provider>
 }
 
