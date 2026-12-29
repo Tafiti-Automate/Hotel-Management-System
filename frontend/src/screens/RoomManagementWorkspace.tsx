@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import FrontOfficeDialog from '../components/FrontOfficeDialog'
 import { Icon } from '../components/Icon'
 import { createBackendRecord, errorMessage, readBackendRecords, updateBackendRecord } from '../lib/api'
 import type { Row } from '../lib/data'
@@ -41,6 +42,7 @@ export default function RoomManagementWorkspace() {
   const [typeName, setTypeName] = useState('')
   const [typeCapacity, setTypeCapacity] = useState('2')
   const [typeActive, setTypeActive] = useState(true)
+  const [activeForm,setActiveForm]=useState<'type'|'room'|null>(null)
   const [editRoomId, setEditRoomId] = useState('')
   const [roomNumber, setRoomNumber] = useState('')
   const [roomFloor, setRoomFloor] = useState('')
@@ -90,18 +92,19 @@ export default function RoomManagementWorkspace() {
     setBranch(id); resetType(); resetRoom(); setQuery(''); setError(''); setSuccess('')
   }
   const editType = (item: Row) => {
-    setEditTypeId(str(item.id)); setTypeCode(str(item.code)); setTypeName(str(item.name))
+    setActiveForm('type');setEditTypeId(str(item.id)); setTypeCode(str(item.code)); setTypeName(str(item.name))
     setTypeCapacity(str(item.capacity)); setTypeActive(item.is_active !== false)
     setError(''); setSuccess('')
   }
   const editRoom = (item: Row) => {
-    setEditRoomId(str(item.id)); setRoomNumber(str(item.number)); setRoomFloor(str(item.floor))
+    setActiveForm('room');setEditRoomId(str(item.id)); setRoomNumber(str(item.number)); setRoomFloor(str(item.floor))
     setRoomTypeId(str(item.room_type)); setRoomActive(item.is_active !== false)
     setError(''); setSuccess('')
   }
 
   const saveType = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if(saving||loading)return
     if (!branch || !typeCode.trim() || !typeName.trim() || !Number.isInteger(Number(typeCapacity)) ||
         Number(typeCapacity) < 1 || Number(typeCapacity) > 255) {
       setError('Choose a property, a room-type code, name and capacity between 1 and 255.')
@@ -121,13 +124,14 @@ export default function RoomManagementWorkspace() {
       if (editTypeId) await updateBackendRecord('hospitality-room-types', editTypeId, values)
       else await createBackendRecord('hospitality-room-types', values)
       setSuccess(editTypeId ? 'Room type updated.' : 'Room type created. You can now register rooms of this type.')
-      resetType()
+      resetType();setActiveForm(null)
       await load()
     } catch (cause) { setError(errorMessage(cause)) }
     finally { setSaving(false) }
   }
   const saveRoom = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if(saving||loading)return
     if (!branch || !roomNumber.trim() || !roomTypeId) {
       setError('Choose a property, a valid room type and a room number.')
       return
@@ -154,7 +158,7 @@ export default function RoomManagementWorkspace() {
       if (editRoomId) await updateBackendRecord('hospitality-rooms', editRoomId, values)
       else await createBackendRecord('hospitality-rooms', values)
       setSuccess(editRoomId ? 'Room details updated.' : 'Room registered. It is now available to the reservations system, subject to its operational status.')
-      resetRoom()
+      resetRoom();setActiveForm(null)
       await load()
     } catch (cause) { setError(errorMessage(cause)) }
     finally { setSaving(false) }
@@ -195,7 +199,7 @@ export default function RoomManagementWorkspace() {
     </section>
 
     {loading && <div className="hs-notice hs-notice-info" role="status">Loading rooms and room types…</div>}
-    {error && <div className="hs-notice hs-notice-error" role="alert">{error}</div>}
+    {error && !activeForm && <div className="hs-notice hs-notice-error" role="alert">{error}</div>}
     {success && <div className="hs-notice hs-notice-success" role="status">{success}</div>}
     {!loading && !!branch && <>
       <div className="hs-stats">
@@ -205,7 +209,9 @@ export default function RoomManagementWorkspace() {
       </div>
       <div className="rm-split">
         <section className="hs-panel">
-          <div className="hs-panel-head"><h2>Room types</h2><span>Step 1 · Register room categories</span></div>
+          <div className="hs-panel-head"><h2>Room types</h2><span>Register room categories</span>{canCreateType&&<button type="button" className="hs-button hs-button-primary" disabled={saving} onClick={()=>{resetType();setError('');setActiveForm('type')}}>+ New room type</button>}</div>
+          {activeForm==='type'&&<FrontOfficeDialog title={editTypeId?'Edit room type':'New room type'} busy={saving} onClose={()=>{if(window.confirm('Close this form without saving?')){resetType();setActiveForm(null);setError('')}}}>
+          {error&&<div className="hs-notice hs-notice-error" role="alert">{error}</div>}
           <form className="hs-panel-body rm-form" onSubmit={event => void saveType(event)}>
             <div className="rm-field-row">
               <label>Room type code<input required maxLength={20} value={typeCode} disabled={saving || !(editTypeId ? canEditType : canCreateType)}
@@ -223,9 +229,9 @@ export default function RoomManagementWorkspace() {
               <button type="submit" className="hs-button hs-button-primary" disabled={saving || !(editTypeId ? canEditType : canCreateType)}>
                 <Icon name={editTypeId ? 'save' : 'add'} size={15}/>{saving ? 'Saving…' : editTypeId ? 'Save room type' : 'Create room type'}
               </button>
-              {editTypeId && <button type="button" className="hs-button" onClick={resetType}>Cancel edit</button>}
+              {editTypeId && <button type="button" className="hs-button" disabled={saving} onClick={()=>{if(window.confirm('Close this form without saving?')){resetType();setActiveForm(null);setError('')}}}>Cancel edit</button>}
             </div>
-          </form>
+          </form></FrontOfficeDialog>}
           <div className="hs-table-wrap"><table className="hs-table rm-table">
             <thead><tr><th>Code</th><th>Room type</th><th>Capacity</th><th>Status</th><th>Action</th></tr></thead>
             <tbody>{roomTypes.map(item => <tr key={str(item.id)}>
@@ -238,7 +244,9 @@ export default function RoomManagementWorkspace() {
           </table></div>
         </section>
         <section className="hs-panel">
-          <div className="hs-panel-head"><h2>Rooms</h2><span>Step 2 · Register room numbers</span></div>
+          <div className="hs-panel-head"><h2>Rooms</h2><span>Register room numbers</span>{canCreateRoom&&<button type="button" className="hs-button hs-button-primary" disabled={saving||!roomTypes.length} onClick={()=>{resetRoom();setError('');setActiveForm('room')}}>+ New room</button>}</div>
+          {activeForm==='room'&&<FrontOfficeDialog title={editRoomId?'Edit room':'New room'} busy={saving} onClose={()=>{if(window.confirm('Close this form without saving?')){resetRoom();setActiveForm(null);setError('')}}}>
+          {error&&<div className="hs-notice hs-notice-error" role="alert">{error}</div>}
           <form className="hs-panel-body rm-form" onSubmit={event => void saveRoom(event)}>
             <div className="rm-field-row">
               <label>Room number<input required maxLength={20} value={roomNumber}
@@ -260,9 +268,9 @@ export default function RoomManagementWorkspace() {
               <button type="submit" className="hs-button hs-button-primary" disabled={saving || !roomTypes.length || !(editRoomId ? canEditRoom : canCreateRoom)}>
                 <Icon name={editRoomId ? 'save' : 'add'} size={15}/>{saving ? 'Saving…' : editRoomId ? 'Save room' : 'Create room'}
               </button>
-              {editRoomId && <button type="button" className="hs-button" onClick={resetRoom}>Cancel edit</button>}
+              {editRoomId && <button type="button" className="hs-button" disabled={saving} onClick={()=>{if(window.confirm('Close this form without saving?')){resetRoom();setActiveForm(null);setError('')}}}>Cancel edit</button>}
             </div>
-          </form>
+          </form></FrontOfficeDialog>}
           <div className="rm-search"><label>Search rooms
             <input type="search" placeholder="Room number, floor or type" value={query} onChange={event => setQuery(event.target.value)}/>
           </label></div>
