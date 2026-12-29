@@ -49,7 +49,7 @@ const limitations: Record<string, string> = {
   'front-office-departures': 'Use Accommodation Billing to review the folio, settle all charges and complete a scheduled checkout.',
   'front-office-housekeeping': 'Room condition changes require an audit reason. The system will not change guest occupancy through this screen.',
   'front-office-assignments': 'Room moves are checked under a property lock, then recorded in the immutable audit trail. New bookings still begin at Reservations Desk.',
-  'front-office-folios': 'Folio creation is available after check-in. Use Accommodation Billing for contracted rates, nightly charge preparation and posted balances. Use the same workspace for verified bank receipts, deposit allocation and scheduled checkout.',
+  'front-office-folios': 'Check-in opens the guest folio when the role is authorized. Use Accommodation Billing for contracted rates, nightly charge preparation and posted balances. Use the same workspace for verified bank receipts, deposit allocation and scheduled checkout.',
   'front-office-cashier': 'Cashier custody and financial reconciliation are not interchangeable. This screen does not calculate a tender variance or post receipts.',
   'front-office-night-audit': 'This is a live exception register. Use Hotel Night Audit for completed-date reconciliation and independent approval.',
   'front-office-config': 'Room types and room master data are managed under Room Management. Other configuration requires authorized backend settings.',
@@ -178,7 +178,7 @@ function ScopedFrontOffice({ section }: { section: string }) {
   const checkIn=async(r:Row)=>{
    if(saving||loading||!checkInEligible(r))return
    setSaving(true);setActionError('');setActionSuccess('')
-   try{await runBackendAction('hospitality-reservations',val(r.id),'check-in');await load();setActionSuccess('Guest checked in. Open the guest folio separately when required.')}
+   try{await runBackendAction('hospitality-reservations',val(r.id),'check-in');await load();setActionSuccess('Guest checked in; guest folio opened where authorized. No charges or payments posted.')}
    catch(e){setActionError(errorMessage(e))}
    finally{setSaving(false)}
   }
@@ -273,7 +273,7 @@ function ScopedFrontOffice({ section }: { section: string }) {
           <td><strong>{roomLabel(r)}</strong><small className="axis-reservation-guest" style={{display:'block'}}>{roomTypeLabel(roomById.get(val(r.room)),records.types)}</small></td><td>{display(r.arrival_date)}</td><td>{display(r.departure_date)}</td><td>{stayNights(r)??'—'}</td><td><span className="hs-pill">{display(r.status)}</span></td><td><span className="axis-fo-balance" data-tone={folioBalance(folioFor(r),loading?[]:balances).tone}>{folioBalance(folioFor(r),loading?[]:balances).label}</span></td>
           <td>{section === 'front-office-assignments' && isActiveBooking(r) && canMoveReservations ?
             <button type="button" className="hs-button" disabled={saving} onClick={() => {setSelectedReservation(val(r.id));setTargetRoom(preferredAssignmentRoom||'');setMoveReason('');setActionError('')}}>Move room</button>
-            : isReserved(r)&&checkInEligible(r)?<ConfirmTransaction title="Confirm check-in" description="Verify guest identity and room readiness. The reservation will be checked in only if all server checks pass." confirmLabel="Check in guest" className="hs-button hs-button-primary" disabled={saving||loading} onConfirm={()=>checkIn(r)}>Check in</ConfirmTransaction>:isReserved(r) ? <button type="button" className="hs-button" disabled={loading} onClick={() => review(r)}>Review check-in</button> : isCheckedIn(r)&&canBilling&&folioFor(r)?<button className="hs-button" disabled={loading} onClick={()=>folio(r)}>{day(r.departure_date)<=businessDate?'Review checkout':'View folio'}</button>:<button className="hs-button" onClick={()=>review(r)}>View reservation</button>}</td>
+            : isReserved(r)&&checkInEligible(r)?<ConfirmTransaction title="Confirm check-in" description={r.has_agreement?"Verify guest identity and room readiness. Check-in opens the guest folio without posting charges.":"Rate agreement is missing. Finance must confirm it before accommodation charges or checkout. Verify guest identity and room readiness before continuing."} confirmLabel="Check in guest" className="hs-button hs-button-primary" disabled={saving||loading} onConfirm={()=>checkIn(r)}>Check in</ConfirmTransaction>:isReserved(r) ? <button type="button" className="hs-button" disabled={loading} onClick={() => review(r)}>Review check-in</button> : isCheckedIn(r)&&canBilling&&folioFor(r)?<button className="hs-button" disabled={loading} onClick={()=>folio(r)}>{day(r.departure_date)<=businessDate?'Review checkout':'View folio'}</button>:<button className="hs-button" onClick={()=>review(r)}>View reservation</button>}</td>
         </tr>)}</tbody>
       </>}
       </table>

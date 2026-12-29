@@ -41,7 +41,7 @@ try{
       await route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({id:'g2'})})
       return
      }
-     const data=path.endsWith('/auth/me')?identity:path.endsWith('/api/session')?{authenticated:true}:path.endsWith('/branches')?[{id:'qa-property',name:'Test Property'}]:path.endsWith('/hospitality-rooms')?rooms:path.endsWith('/hospitality-room-types')?[{id:'type-1',branch:'qa-property',name:'Deluxe Double',is_active:true}]:path.endsWith('/availability')?rooms.slice(2):path.endsWith('/hospitality-reservations')?reservations:path.endsWith('/hospitality-guests')?guests:path.endsWith('/hospitality-folios')?[folio]:path.endsWith('/hospitality-accommodation-billing')?{folios:[summary],reservations:[],departures:[],plans:[],room_types:[]}:path.endsWith('/hospitality-front-office-reports')?{guests:[],rates:[],nationalities:[],totals:{stays:0,rooms:0,pax:0,nationality_missing:0}}:[]
+     const data=path.endsWith('/eligible-rates')?[{id:'rate-1',name:'Approved room only',gross:'118000.00',tax_rate:'18.00',nights:1,total:'118000.00'}]:path.endsWith('/auth/me')?identity:path.endsWith('/api/session')?{authenticated:true}:path.endsWith('/branches')?[{id:'qa-property',name:'Test Property'}]:path.endsWith('/hospitality-rooms')?rooms:path.endsWith('/hospitality-room-types')?[{id:'type-1',branch:'qa-property',name:'Deluxe Double',is_active:true}]:path.endsWith('/availability')?rooms.slice(2):path.endsWith('/hospitality-reservations')?reservations:path.endsWith('/hospitality-guests')?guests:path.endsWith('/hospitality-folios')?[folio]:path.endsWith('/hospitality-accommodation-billing')?{folios:[summary],reservations:[],departures:[],plans:[],room_types:[]}:path.endsWith('/hospitality-front-office-reports')?{guests:[],rates:[],nationalities:[],totals:{stays:0,rooms:0,pax:0,nationality_missing:0}}:[]
      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)})
     })
     await page.goto(base)
@@ -107,12 +107,17 @@ try{
     await popup.getByRole('button',{name:'Register guest',exact:true}).click()
     await popup.getByText('Guest registered to your property.',{exact:false}).waitFor()
     assert.equal(await popup.getByLabel('Property guest').inputValue(),'g2')
+    await popup.getByLabel('Approved room rate').selectOption('rate-1')
+    await popup.getByLabel('Guest agreement evidence').fill('Guest confirmed the advertised room rate')
     await popup.getByRole('button',{name:'Save reservation',exact:true}).click()
     await popup.waitFor({state:'hidden'})
     assert.equal(writes.length,2)
     assert.equal(writes[0].body.name,'Synthetic new guest')
     assert.equal(writes[1].body.room,'r3')
     assert.equal(writes[1].body.customer,'g2')
+    assert.equal(writes[1].body.rate_plan,'rate-1')
+    assert.equal(writes[1].body.expected_gross,'118000.00')
+    if(!agent)await page.getByRole('dialog',{name:'Reservation details'}).getByRole('button',{name:'Close dialog'}).click()
     if(role==='Front Office Manager'){
      const menu=page.getByRole('button',{name:'Open navigation',exact:true})
      if(await menu.isVisible())await menu.click()

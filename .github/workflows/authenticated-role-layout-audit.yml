@@ -72,6 +72,7 @@ jobs:
           curl -fsS http://127.0.0.1:8000/api/v1/ready/ > /dev/null
           curl -fsS http://localhost:3000/login > /dev/null
           node scripts/authenticated-role-layout-audit.mjs
+          timeout --kill-after=10s 180s node scripts/authenticated-front-office-flow-smoke.mjs
       - name: Upload read-only visual evidence
         if: always()
         uses: actions/upload-artifact@v4

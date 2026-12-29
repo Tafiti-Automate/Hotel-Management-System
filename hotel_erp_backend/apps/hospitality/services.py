@@ -78,10 +78,18 @@ def room_availability(branch_id, arrival, departure, user):
         arrival_date__lt=departure,
         departure_date__gt=arrival,
     ).values_list("room_id", flat=True)
+    # A currently occupied room can be reserved for dates after the existing
+    # stay ends. Do not advertise inconsistent occupancy or unresolved overstays.
+    from django.db.models import Exists, OuterRef, Q
+    from django.utils import timezone
+    checked = Reservation.objects.filter(room_id=OuterRef("pk"), branch_id=branch_id,
+        status=Reservation.STATUS_CHECKED_IN)
+    overdue = checked.filter(departure_date__lte=timezone.localdate())
     return Room.objects.filter(
-        branch_id=branch_id,
-        is_active=True,
-        status=Room.STATUS_VACANT,
+        branch_id=branch_id, is_active=True, room_type__is_active=True,
+    ).annotate(has_checked_in=Exists(checked), has_overdue=Exists(overdue)).filter(
+        Q(status=Room.STATUS_VACANT, has_checked_in=False)
+        | Q(status=Room.STATUS_OCCUPIED, has_checked_in=True, has_overdue=False)
     ).exclude(pk__in=occupied).select_related("room_type")
 
 

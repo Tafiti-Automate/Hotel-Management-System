@@ -32,16 +32,47 @@ class RoomSerializer(serializers.ModelSerializer):
 
 
 class ReservationSerializer(serializers.ModelSerializer):
+    rate_plan = serializers.UUIDField(write_only=True, required=False)
+    rate_evidence = serializers.CharField(write_only=True, required=False, min_length=12, max_length=250)
+    expected_gross = serializers.DecimalField(write_only=True, required=False, max_digits=15, decimal_places=2)
+    expected_tax_rate = serializers.DecimalField(write_only=True, required=False, max_digits=5, decimal_places=2)
+    has_agreement = serializers.SerializerMethodField()
+    agreed_rate = serializers.SerializerMethodField()
+    folio_id = serializers.SerializerMethodField()
+
+    def get_has_agreement(self, instance):
+        return hasattr(instance, "rate_agreement")
+
+    def get_agreed_rate(self, instance):
+        agreement = getattr(instance, "rate_agreement", None)
+        if agreement is None:
+            return None
+        # Managed seasonal contracts may have varying nightly amounts.
+        # The detailed billing endpoint supplies the complete schedule.
+        return None if hasattr(agreement.plan, "booking_segment") else str(agreement.gross)
+
+    def get_folio_id(self, instance):
+        request = self.context.get("request")
+        if request and not request.user.has_perm("hospitality.view_guestfolio"):
+            return None
+        folio = getattr(instance, "folio", None)
+        return str(folio.pk) if folio else None
+
     class Meta:
         model = Reservation
         fields = (
             "id", "reference", "branch", "customer", "room",
             "arrival_date", "departure_date", "adults", "children", "status", "checked_in_at", "notes",
-            "created_at",
+            "created_at", "rate_plan", "rate_evidence", "expected_gross", "expected_tax_rate",
+            "has_agreement", "agreed_rate", "folio_id",
         )
         read_only_fields = ("id", "status", "checked_in_at", "created_at")
 
     def validate(self, attrs):
+        rate_fields = {"rate_plan", "rate_evidence", "expected_gross", "expected_tax_rate"}
+        if rate_fields.intersection(attrs):
+            if self.instance is not None or not rate_fields.issubset(attrs):
+                raise serializers.ValidationError("Select a complete approved rate and agreement evidence when creating a reservation.")
         branch = attrs.get("branch", getattr(self.instance, "branch", None))
         room = attrs.get("room", getattr(self.instance, "room", None))
         if room and branch and room.branch_id != branch.pk:
