@@ -233,18 +233,8 @@ const hrNavigation: NavGroup[] = [
   ] },
 ]
 
-export default function Sidebar() {
-  const brand=useProductBrand()
-  const app = useApp()
-  const [desktopCollapsed, setCollapsed] = useState(false)
-  const [narrow, setNarrow] = useState(false)
-  const collapsed = desktopCollapsed && !narrow
-  const [mobileOpen, setMobileOpen] = useState(false)
+export function getPermittedNavigation(app:Pick<ReturnType<typeof useApp>,'user'|'activeModule'>):NavGroup[]{
   const role = roleKey(app.user)
-  const [menuQuery,setMenuQuery]=useState('')
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set(['front office manager','financial manager','general manager'].includes(role)?['POS operations','Hotel operations','Front Office controls','Hotel billing']:[]))
-  const administrator = app.user.isSuperuser || role === 'system administrator'
-  const retailTheme = retailWorkspaceTheme(app.user, app.route)
   // Front Office Manager always receives the dedicated operational sidebar.
   // The HR module switch must never replace the PMS navigation for this role.
   const rawGroups = role === 'front office manager'
@@ -267,7 +257,22 @@ export default function Sidebar() {
   const profileGroups = app.activeModule !== 'hr' && retailGroups.some(group=>group.items.some(item=>canAccessRoute(app.user,item.route)))
     ? [...retailGroups,...hotelGroups] : hotelGroups
   const homeRoute=app.activeModule==='hr'&&canAccessRoute(app.user,'hr-dashboard')?'hr-dashboard':operationsLandingFor(app.user).route
-  const permittedGroups=prepareRoleNavigation(profileGroups,homeRoute,route=>canAccessRoute(app.user,route))
+  return prepareRoleNavigation(profileGroups,homeRoute,route=>canAccessRoute(app.user,route))
+}
+
+export default function Sidebar() {
+  const brand=useProductBrand()
+  const app = useApp()
+  const [desktopCollapsed, setCollapsed] = useState(false)
+  const [narrow, setNarrow] = useState(false)
+  const collapsed = desktopCollapsed && !narrow
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const role = roleKey(app.user)
+  const [menuQuery,setMenuQuery]=useState('')
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set(['front office manager','financial manager','general manager'].includes(role)?['POS operations','Hotel operations','Front Office controls','Hotel billing']:[]))
+  const administrator = app.user.isSuperuser || role === 'system administrator'
+  const retailTheme = retailWorkspaceTheme(app.user, app.route)
+  const permittedGroups=getPermittedNavigation(app)
   const query=menuQuery.trim()
   const groups=searchRoleNavigation(permittedGroups,query)
   const menuCount=permittedGroups.reduce((count,group)=>count+group.items.length,0)

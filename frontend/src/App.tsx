@@ -56,6 +56,7 @@ export default function App() {
     <div
       className={`application-root screen-${app.screen} mode-${app.mode} brand-${product.id}${retailTheme ? ' axis-retail-shell' : ''}`}
       data-ui-version="hotel-inventory-control-v1"
+      data-density={app.density.toLowerCase()}
       style={rootStyle}
     >
       {app.screen === 'login' && <Login />}

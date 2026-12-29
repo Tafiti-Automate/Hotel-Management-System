@@ -178,8 +178,8 @@ export function EnterpriseArticleMaster() {
     {id:'name',label:'Article description',value:r=>str(r.name)},
     {id:'group',label:'Item super group',value:r=>str(r.category_name||r.category)},
     {id:'base',label:'Base / Store unit',value:r=>str(r.base_unit_name||r.base_unit||r.unit)},
-    {id:'expiry',label:'Expiry tracking',value:r=>r.expiry_tracking?'Yes':'No'},
-    {id:'batch',label:'Batch / Lot',value:r=>r.batch_tracking?'Yes':'No'},
+    {id:'expiry',label:'Expiry tracking',value:r=>r.expiry_tracking?'Yes':'No',optional:true},
+    {id:'batch',label:'Batch / Lot',value:r=>r.batch_tracking?'Yes':'No',optional:true},
     {id:'status',label:'Status',value:r=>r.is_active?'Active':'Inactive',render:r=><StatusPill status={r.is_active?'active':'inactive'}/>},
   ]
   return <WorkspacePage section="System / Catalogue" title="Article master & unit conversions"
@@ -192,7 +192,7 @@ export function EnterpriseArticleMaster() {
         <header className="mc-panel-title">{article?str(article.name):'Article conversion inspector'}</header>
         {!article?<div className="mc-empty-state">Choose an Article to inspect configured units and inventory mapping.</div>:<>
           <div className="mc-detail-meta"><div className="mc-info-row"><span>Code</span><strong>{str(article.sku)}</strong></div>
-            <div className="mc-info-row"><span>Base store unit</span><strong>{str(article.base_unit_name||article.unit)}</strong></div></div>
+            <div className="mc-info-row"><span>Base store unit</span><strong>{str(article.base_unit_name||article.unit)}</strong></div><div className="mc-info-row"><span>Expiry tracking</span><strong>{article.expiry_tracking?'Yes':'No'}</strong></div><div className="mc-info-row"><span>Batch tracking</span><strong>{article.batch_tracking?'Yes':'No'}</strong></div></div>
           <div className="mc-conversion-path"><span>Order Unit</span><Icon name="east" size={13}/><span>Delivery Unit</span><Icon name="east" size={13}/><span>Base / Store Unit</span><Icon name="east" size={13}/><span>Recipe Unit</span></div>
           <table className="mc-simple-table"><thead><tr><th>Unit / role</th><th className="mc-num">Conversion factor</th></tr></thead>
           <tbody>{units.map(row=><tr key={str(row.id)}><td>{str(row.unit_name||row.role||row.unit)}</td><td className="mc-num">{amount(row.conversion_factor)}</td></tr>)}</tbody></table>

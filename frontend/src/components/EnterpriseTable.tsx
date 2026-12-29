@@ -1,5 +1,5 @@
 import { operationalStatus, signalStyle } from '../lib/operationalSignals'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { virtualRange, VIRTUAL_ROW_HEIGHT } from '../features/shared/virtualRange'
 import {
   flexRender, getCoreRowModel, getFilteredRowModel, getPaginationRowModel,
@@ -7,6 +7,9 @@ import {
   type ColumnDef, type PaginationState, type RowSelectionState, type SortingState,
 } from '@tanstack/react-table'
 import { Icon } from './Icon'
+import AxisSwitch from './AxisSwitch'
+import {useApp} from '../state/AppContext'
+import {defaultRegisterView,normalizeRegisterView,registerViewKey,type RegisterView} from '../features/shared/registerView'
 import './shared-form-table-ux.css'
 import { selectedRecords, pageRange } from '../features/shared/tableUX'
 
@@ -18,6 +21,8 @@ export type EnterpriseColumn<T extends { id?: string }> = {
   numeric?: boolean
   sortable?: boolean
   width?: string
+  /** Only explicitly nonessential fields may be hidden in a saved view. */
+  optional?: boolean
 }
 
 export default function EnterpriseTable<T extends { id?: string }>({
@@ -38,6 +43,29 @@ export default function EnterpriseTable<T extends { id?: string }>({
   actions?: ReactNode
   allowVirtual?: boolean
 }) {
+  const app=useApp()
+  const viewId=useId()
+  const preferenceKey=registerViewKey([String(app.user.id),String(app.user.role),String(app.user.branchId||''),String(app.currentBranch||''),app.activeModule,app.route],label)
+  const optionalSignature=JSON.stringify(columns.filter((column,index)=>column.optional&&index!==0).map(column=>column.id))
+  const optionalColumns=useMemo<string[]>(()=>JSON.parse(optionalSignature),[optionalSignature])
+  const [savedView,setSavedView]=useState<{key:string;view:RegisterView}>({key:'',view:defaultRegisterView})
+  const [viewOpen,setViewOpen]=useState(false)
+  // Changes of account/property/role never borrow the preceding view.
+  useEffect(()=>{
+    if(onSelectionChange){setViewOpen(false);return}
+    let value:unknown
+    try{value=JSON.parse(localStorage.getItem(preferenceKey)||'null')}catch{/* storage disabled */}
+    setSavedView({key:preferenceKey,view:normalizeRegisterView(value,optionalColumns)})
+    setViewOpen(false)
+  },[preferenceKey,optionalColumns,Boolean(onSelectionChange)])
+  const view=onSelectionChange||savedView.key!==preferenceKey?defaultRegisterView:normalizeRegisterView(savedView.view,optionalColumns)
+  const setView=(changes:Partial<RegisterView>)=>{
+    if(onSelectionChange)return
+    const next=normalizeRegisterView({...view,...changes},optionalColumns)
+    setSavedView({key:preferenceKey,view:next})
+    try{localStorage.setItem(preferenceKey,JSON.stringify(next))}catch{/* preference still works locally */}
+  }
+  const columnVisibility=Object.fromEntries(view.hidden.map(id=>[id,false]))
   const [sorting, setSorting] = useState<SortingState>([])
   const [search, setSearch] = useState('')
   const [searchDraft, setSearchDraft] = useState('')
@@ -86,11 +114,15 @@ export default function EnterpriseTable<T extends { id?: string }>({
           : String(getValue() ?? '—'),
       enableSorting: column.sortable !== false,
     })),
-  ], [columns, onSelectionChange])
+    ...(onOpen&&!onSelectionChange?[{
+      id:'_open',header:'Action',enableSorting:false,enableGlobalFilter:false,
+      cell:({row})=><button type="button" className="mc-action axis-table-open" onClick={()=>onOpen(row.original)} aria-label={'Open '+label+' record '+row.id}>Open <Icon name="chevron_right" size={13}/></button>,
+    } satisfies ColumnDef<T>]:[]),
+  ], [columns, onSelectionChange,onOpen,label])
   const table = useReactTable({
     data: visibleRows, columns: definitions,
     getRowId: (row, index) => String(row.id || index),
-    state: { sorting, globalFilter: search, rowSelection: selection, pagination },
+    state: { sorting, globalFilter: search, rowSelection: selection, pagination, columnVisibility },
     enableRowSelection:row=>Boolean(row.original.id),
     onSortingChange: setSorting,
     onGlobalFilterChange: setSearch,
@@ -135,7 +167,7 @@ export default function EnterpriseTable<T extends { id?: string }>({
   const filteredCount=table.getFilteredRowModel().rows.length
   const clearFilters=()=>{setSearch('');setSearchDraft('');setStatusFilter('');setPagination(current=>({...current,pageIndex:0}))}
   const {first:firstRow,last:lastRow}=pageRange(filteredCount,pagination.pageIndex,pagination.pageSize)
-  return <section className="mc-dense-panel axis-table-ux" aria-label={label}>
+  return <section className="mc-dense-panel axis-table-ux" aria-label={label} data-view-compact={view.compact&&!virtual} data-view-pinned={view.pinFirst&&!onSelectionChange}>
     <div className="mc-dense-toolbar tw:flex tw:items-center tw:justify-between tw:gap-3 tw:flex-wrap">
       <div className="axis-table-search-tools"><div className="mc-search-wrap"><Icon name="search" size={15}/><input
         aria-label={'Search ' + label} value={searchDraft} onChange={(event) => setSearchDraft(event.target.value)}
@@ -145,9 +177,15 @@ export default function EnterpriseTable<T extends { id?: string }>({
         <button type="button" className="mc-action" onClick={()=>{setSearch(searchDraft);setPagination(current=>({...current,pageIndex:0}))}}>Search</button>
         {(search || searchDraft || activeStatus) && <button type="button" className="mc-action" onClick={clearFilters}>Clear filters</button>}
       </div>
-      <div className="mc-toolbar-end">{!onSelectionChange && statusOptions.length > 1 && <label style={{display:'inline-flex',alignItems:'center',gap:6}}>Status <select aria-label={'Filter ' + label + ' by status'} value={activeStatus} onChange={event=>{setStatusFilter(event.target.value);setPagination(current=>({...current,pageIndex:0}))}}><option value="">All statuses</option>{statusOptions.map(status=><option key={status} value={status}>{status}</option>)}</select></label>}{actions}{onSelectionChange&&selectedCount>0&&<span className="axis-selection-badge" role="status">{selectedCount} selected</span>}{onSelectionChange&&selectedCount>0&&<button type="button" className="mc-action" onClick={()=>{selectionRef.current={};setSelection({});onSelectionChange([])}}>Clear selection</button>}{allowVirtual&&!onSelectionChange&&<button type="button" className="mc-action" aria-pressed={virtual} onClick={toggleVirtual}>{virtual?'Standard pages':'Compact scrolling'}</button>}<span className="mc-count" role="status" aria-live="polite">{automaticSearch&&searchDraft!==search&&!composing?'Filtering…':filteredCount.toLocaleString()+' of '+rows.length.toLocaleString()+' records'}</span>
+      <div className="mc-toolbar-end">{!onSelectionChange && statusOptions.length > 1 && <label style={{display:'inline-flex',alignItems:'center',gap:6}}>Status <select aria-label={'Filter ' + label + ' by status'} value={activeStatus} onChange={event=>{setStatusFilter(event.target.value);setPagination(current=>({...current,pageIndex:0}))}}><option value="">All statuses</option>{statusOptions.map(status=><option key={status} value={status}>{status}</option>)}</select></label>}{!onSelectionChange&&<button type="button" className="mc-action axis-table-view-toggle" aria-expanded={viewOpen} aria-controls={viewOpen?viewId:undefined} onClick={()=>setViewOpen(open=>!open)}><Icon name="tune" size={15}/> View{view.hidden.length>0?' · '+view.hidden.length+' hidden':''}</button>}{actions}{onSelectionChange&&selectedCount>0&&<span className="axis-selection-badge" role="status">{selectedCount} selected</span>}{onSelectionChange&&selectedCount>0&&<button type="button" className="mc-action" onClick={()=>{selectionRef.current={};setSelection({});onSelectionChange([])}}>Clear selection</button>}{allowVirtual&&!onSelectionChange&&<button type="button" className="mc-action" aria-pressed={virtual} onClick={toggleVirtual}>{virtual?'Standard pages':'Compact scrolling'}</button>}<span className="mc-count" role="status" aria-live="polite">{automaticSearch&&searchDraft!==search&&!composing?'Filtering…':filteredCount.toLocaleString()+' of '+rows.length.toLocaleString()+' records'}</span>
         {onOpen && <span className="mc-key-hint">↑ ↓ Navigate · Enter Open</span>}</div>
     </div>
+    {viewOpen&&!onSelectionChange&&<div className="axis-table-view" id={viewId} aria-label={label+' display settings'}>
+      <AxisSwitch label="Compact rows" checked={view.compact} disabled={virtual} onChange={compact=>setView({compact})}/>
+      <AxisSwitch label="Pin first column" checked={view.pinFirst} onChange={pinFirst=>setView({pinFirst})}/>
+      {optionalColumns.length>0&&<fieldset className="axis-table-columns"><legend>Additional columns</legend>{columns.filter(c=>optionalColumns.includes(c.id)).map(c=><label key={c.id}><input type="checkbox" checked={!view.hidden.includes(c.id)} onChange={e=>setView({hidden:e.target.checked?view.hidden.filter(id=>id!==c.id):[...view.hidden,c.id]})}/>{c.label}</label>)}</fieldset>}
+      <button type="button" className="mc-action" onClick={()=>setView(defaultRegisterView)}>Reset view</button>
+    </div>}
     <div ref={scrollRef} className={`mc-dense-scroll${virtual?' axis-virtual-scroll':''}`} onScroll={virtual?event=>setScrollTop(event.currentTarget.scrollTop):undefined} tabIndex={0} aria-label={label+' scrollable records'}><table className="mc-dense-table" aria-rowcount={virtual?pageRows.length+1:undefined}>
       <thead>{table.getHeaderGroups().map((group) => <tr key={group.id}>{group.headers.map((header) => <th
         key={header.id} scope="col" className={columns.find(col => col.id === header.column.id)?.numeric ? 'mc-num' : undefined}
@@ -159,7 +197,7 @@ export default function EnterpriseTable<T extends { id?: string }>({
           {header.column.getIsSorted() ? <Icon name={header.column.getIsSorted() === 'asc' ? 'arrow_upward' : 'arrow_downward'} size={12} /> : null}
         </button> : flexRender(header.column.columnDef.header, header.getContext())}
       </th>)}</tr>)}</thead>
-      <tbody>{virtual&&range.top>0&&<tr aria-hidden="true" className="axis-virtual-spacer"><td colSpan={definitions.length} style={{height:range.top}}/></tr>}{renderedRows.map((row,index) => <tr key={row.id} data-axis-row-id={row.id} aria-rowindex={virtual?range.start+index+2:undefined} className={virtual?'axis-virtual-row':row.getIsSelected()?'mc-row-selected':''}
+      <tbody>{virtual&&range.top>0&&<tr aria-hidden="true" className="axis-virtual-spacer"><td colSpan={Math.max(1,table.getVisibleLeafColumns().length)} style={{height:range.top}}/></tr>}{renderedRows.map((row,index) => <tr key={row.id} data-axis-row-id={row.id} data-openable={Boolean(onOpen)} aria-rowindex={virtual?range.start+index+2:undefined} className={virtual?'axis-virtual-row':row.getIsSelected()?'mc-row-selected':''}
         tabIndex={onOpen ? 0 : -1}
         onClick={(event) => { if (onOpen && !(event.target as HTMLElement).closest('button,input,select,a,textarea,label,[role="button"]')) onOpen(row.original) }}
         onKeyDown={(event) => {
@@ -186,8 +224,8 @@ export default function EnterpriseTable<T extends { id?: string }>({
           {virtual?<div className="axis-virtual-cell" title={String(cell.getValue()??'')}>{flexRender(cell.column.columnDef.cell,cell.getContext())}</div>:flexRender(cell.column.columnDef.cell,cell.getContext())}
         </td>)}
       </tr>)}
-      {virtual&&range.bottom>0&&<tr aria-hidden="true" className="axis-virtual-spacer"><td colSpan={definitions.length} style={{height:range.bottom}}/></tr>}
-      {!pageRows.length && <tr><td colSpan={definitions.length}><div className="mc-no-records">
+      {virtual&&range.bottom>0&&<tr aria-hidden="true" className="axis-virtual-spacer"><td colSpan={Math.max(1,table.getVisibleLeafColumns().length)} style={{height:range.bottom}}/></tr>}
+      {!pageRows.length && <tr><td colSpan={Math.max(1,table.getVisibleLeafColumns().length)}><div className="mc-no-records">
         <span className="mc-empty-icon"><Icon name={search ? 'search_off' : 'inbox'} size={22} /></span>
         <strong>{search || activeStatus ? 'No matching records' : emptyTitle}</strong>
         <p>{search || activeStatus ? 'Try another search term or clear the current filters.' : emptyText}</p>

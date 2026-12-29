@@ -93,7 +93,7 @@ export default function FormDrawer() {
   saving.current=app.formSaving
   const allowDiscard=()=>!saving.current&&(!dirty.current||window.confirm('Discard unsaved changes?'))
   const closeDrawer=()=>{if(allowDiscard())app.closeForm()}
-  useDrawerFocus(drawerRef,Boolean(f),closeDrawer,app.formSaving)
+  useDrawerFocus(drawerRef,Boolean(f),closeDrawer,app.formSaving,true)
   useEffect(()=>{
     if(!f)return
     const guard=(event:Event)=>{if(!allowDiscard())event.preventDefault()}
@@ -653,7 +653,7 @@ export default function FormDrawer() {
         </div>
 
         <div className="form-footer" style={{ padding: '14px 22px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 9 }}>
-          <span className="axis-form-save-state" role="status">{app.formSaving?'Saving changes…':hasChanges?'Unsaved changes':'Ready to edit'}</span>
+          <span className="axis-form-save-state" data-saving={app.formSaving} role="status">{app.formSaving?'Saving changes…':hasChanges?'Unsaved changes':'Ready to edit'}</span>
           <button type="button" onClick={closeDrawer} disabled={app.formSaving} className="hover-surface2" style={{ height: 40, padding: '0 15px', border: '1px solid var(--border)', cursor: app.formSaving ? 'wait' : 'pointer', background: 'var(--surface)', color: 'var(--text-muted)', borderRadius: 6, font: 'inherit', fontSize: 12.5, fontWeight: 550 }}>Cancel</button>
           {wizard && step > 0 && <button type="button" disabled={app.formSaving} onClick={() => setStep((value) => value - 1)} className="hover-surface2" style={{ height: 40, padding: '0 15px', border: '1px solid var(--border)', cursor: 'pointer', background: 'var(--surface)', color: 'var(--text)', borderRadius: 6, font: 'inherit', fontSize: 12.5, fontWeight: 550 }}>Back</button>}
           {wizard && step < pageCount - 1

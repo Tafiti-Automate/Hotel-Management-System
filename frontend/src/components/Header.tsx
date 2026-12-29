@@ -6,6 +6,7 @@ import { isRetailWorkspace } from '../lib/industryModules'
 import { workspaceStatus } from '../features/shared/workspaceIsolation'
 import { Icon } from './Icon'
 import { Avatar } from './Avatar'
+import AxisSwitch from './AxisSwitch'
 import CommandPalette from './CommandPalette'
 import WorkspaceSwitcher from './WorkspaceSwitcher'
 import {useBrowserOnline} from '../features/shared/networkExperience'
@@ -145,6 +146,7 @@ export default function Header() {
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        if(document.querySelector('dialog[open],.form-drawer,.record-detail-drawer,.mc-confirm-dialog,.mc-alert-dialog'))return
         event.preventDefault()
         setSearchOpen(true)
       }
@@ -256,7 +258,7 @@ export default function Header() {
                 <button type="button" aria-pressed={unreadOnly} onClick={()=>setUnreadOnly(true)}>Unread ({unread})</button>
                 <select aria-label="Notification category" value={category} onChange={e=>setCategory(e.target.value)}>{['All',...new Set(notifications.map(n=>n.category||'General'))].map(c=><option key={c}>{c}</option>)}</select>
                 <button type="button" aria-pressed={desktop} onClick={()=>void enableDesktop()}>{desktop?'Desktop: On':'Desktop: Off'}</button>
-                <button type="button" aria-pressed={quiet} onClick={toggleQuiet}>{quiet?'Do not disturb: On':'Do not disturb: Off'}</button>
+                <AxisSwitch label="Do not disturb" checked={quiet} onChange={toggleQuiet}/>
               </div>
               {selectedNotice&&<div className="hotel-notification-controls"><strong>{selectedNotice.title}</strong><p>{selectedNotice.message}</p><button type="button" onClick={()=>setSelectedNotice(null)}>Close details</button></div>}
               <div className="neo-notification-list">
@@ -287,7 +289,10 @@ export default function Header() {
             <button className="neo-popover-backdrop" aria-label="Close profile menu" onClick={() => setProfileOpen(false)} />
             <div className="neo-profile-menu">
               <div className="neo-profile-summary"><Avatar src={app.user.photoUrl} name={app.user.name} size={42} radius={12} /><span><strong>{app.user.name}</strong><small>{app.user.designation || app.user.role}</small></span></div>
-              <button type="button" onClick={app.toggleMode}><Icon name={app.mode === 'dark' ? 'light_mode' : 'dark_mode'} size={17} /><span>{app.mode === 'dark' ? 'Light appearance' : 'Dark appearance'}</span></button>
+              <div className="axis-profile-preferences" aria-label="Appearance preferences">
+                <AxisSwitch label="Dark appearance" checked={app.mode==='dark'} onChange={()=>app.toggleMode()} icon={<Icon name="dark_mode" size={17}/>}/>
+                <AxisSwitch label="Compact workspace" description="Fit more rows on desktop" checked={app.density==='Compact'} onChange={value=>app.setDensity(value?'Compact':'Airy')} icon={<Icon name="view_list" size={17}/>}/>
+              </div>
               {canSwitchModules(app.user) && <button type="button" onClick={app.gotoModules}><Icon name="apps" size={17} /><span>Switch workspace</span></button>}
               <button type="button" className="is-danger" onClick={app.logout}><Icon name="logout" size={17} /><span>Sign out</span></button>
             </div>
