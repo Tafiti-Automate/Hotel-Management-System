@@ -1,0 +1,105 @@
+/* Repeated register actions, not primary workflows or confirmation buttons. */
+.application-root.screen-app button.axis-row-action,
+.application-root.screen-app .data-actions button.axis-row-action,
+.application-root.screen-app .access-row-actions button.axis-row-action {
+  display:inline-grid !important;
+  place-items:center;
+  flex:0 0 auto;
+  width:32px !important;
+  height:32px !important;
+  min-width:32px !important;
+  min-height:32px !important;
+  padding:0 !important;
+  border:1px solid transparent !important;
+  border-radius:7px !important;
+  color:var(--text-muted) !important;
+  background:transparent !important;
+  box-shadow:none !important;
+  cursor:pointer;
+}
+.application-root.screen-app button.axis-row-action:hover:not(:disabled) {
+  background:var(--surface-2) !important;
+  border-color:var(--border) !important;
+  color:var(--accent) !important;
+}
+.application-root.screen-app button.axis-row-action[data-tone="danger"] {
+  color:var(--bad) !important;
+}
+.application-root.screen-app button.axis-row-action[data-tone="danger"]:hover:not(:disabled) {
+  background:color-mix(in srgb,var(--bad) 9%,var(--surface)) !important;
+  border-color:color-mix(in srgb,var(--bad) 22%,var(--border)) !important;
+  color:var(--bad) !important;
+}
+.application-root.screen-app button.axis-row-action:focus-visible,
+.application-root.screen-app .axis-row-action-menu button:focus-visible {
+  outline:2px solid var(--accent) !important;
+  outline-offset:2px;
+}
+.application-root.screen-app button.axis-row-action:disabled {opacity:.45;cursor:not-allowed}
+.application-root.screen-app button.axis-row-action svg {display:inline-block !important;flex-shrink:0}
+.application-root.screen-app .axis-row-action-menu {
+  box-sizing:border-box;
+  position:fixed;
+  inset:auto;
+  margin:0;
+  max-width:calc(100vw - 16px);
+  max-height:calc(100dvh - 16px);
+  overflow:auto;
+  padding:5px;
+  background:var(--surface);
+  color:var(--text);
+  border:1px solid var(--border);
+  border-radius:10px;
+  box-shadow:0 9px 30px rgb(0 0 0 / 16%);
+}
+.application-root.screen-app .axis-row-action-menu:popover-open {display:grid;gap:2px}
+.application-root.screen-app .axis-row-action-menu button {
+  display:flex !important;
+  justify-content:flex-start;
+  align-items:center;
+  gap:9px;
+  width:100% !important;
+  height:auto !important;
+  min-height:42px !important;
+  padding:8px 10px !important;
+  text-align:left;
+  font:inherit;
+  font-size:13px;
+  background:transparent;
+  border:0;
+  border-radius:6px;
+  color:var(--text);
+  cursor:pointer;
+}
+.application-root.screen-app .axis-row-action-menu button:hover {background:var(--surface-2)}
+.application-root.screen-app .axis-row-action-menu button[data-tone="danger"] {color:var(--bad)}
+@media (pointer:coarse), (max-width:650px) {
+  .application-root.screen-app button.axis-row-action,
+  .application-root.screen-app .data-actions button.axis-row-action,
+  .application-root.screen-app .access-row-actions button.axis-row-action {
+    width:44px !important; height:44px !important;
+    min-width:44px !important; min-height:44px !important;
+  }
+}
+@media print { .axis-row-action,.axis-row-action-menu {display:none !important} }
+
+
+/* Room identifiers and actions must be visible together on narrow screens. */
+.application-root.screen-app .rm-room-table .rm-room-floor-mobile,
+.application-root.screen-app .rm-table .rm-mobile-heading {display:none}
+@media (max-width:650px) {
+  .application-root.screen-app .rm-table {width:100%;min-width:0 !important;table-layout:fixed}
+  .application-root.screen-app .rm-table :is(th,td) {padding:8px 5px !important;white-space:normal !important;overflow-wrap:anywhere}
+  .application-root.screen-app .rm-table th {font-size:10px !important;white-space:nowrap !important;overflow-wrap:normal !important}
+  .application-root.screen-app .rm-table .rm-desktop-heading {display:none}
+  .application-root.screen-app .rm-table .rm-mobile-heading {display:inline-block}
+  .application-root.screen-app .rm-table :is(th,td):last-child {width:52px;text-align:center}
+  .application-root.screen-app .rm-type-table :is(th,td):first-child {width:48px}
+  .application-root.screen-app .rm-type-table :is(th,td):nth-child(3) {width:54px}
+  .application-root.screen-app .rm-type-table :is(th,td):nth-child(4) {width:57px}
+  .application-root.screen-app .rm-room-table :is(th,td):nth-child(3) {display:none}
+  .application-root.screen-app .rm-room-table :is(th,td):first-child {width:52px}
+  .application-root.screen-app .rm-room-table :is(th,td):nth-child(4) {width:66px}
+  .application-root.screen-app .rm-room-table :is(th,td):nth-child(5) {width:83px}
+  .application-root.screen-app .rm-room-table .rm-room-floor-mobile {display:block;white-space:nowrap;font-size:10px !important}
+}

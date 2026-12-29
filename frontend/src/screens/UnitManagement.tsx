@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Icon } from '../components/Icon'
+import { RowAction } from '../components/RowAction'
 import type { Row } from '../lib/data'
 import { money } from '../lib/theme'
 import { useApp } from '../state/AppContext'
@@ -195,7 +196,7 @@ export default function UnitManagement() {
                 <span style={{ ...bodyCell, color: 'var(--text)', fontWeight: 650 }}>{text(relation.baseEquivalent) || `1 ${text(relation.unit)} = ${number(relation.conversionFactor)} ${text(relation.baseUnit)}`}</span>
                 <span style={{ ...bodyCell, justifyContent: 'flex-end' }}>{number(relation.sellingPrice) > 0 ? money(relation.sellingPrice) : '—'}</span>
                 <span style={bodyCell}><Status value={text(relation.status)} /></span>
-                <span style={bodyCell}>{relation.implicitBase ? (canEditUnit && <button type="button" onClick={() => app.openEdit(text(relation.itemId), 'items')} title="Edit article base unit" style={iconButton}><Icon name="open_in_new" size={15} /></button>) : (canEditConversion && <button type="button" onClick={() => app.openEdit(text(relation.id), 'itemUnits')} title="Edit conversion" style={iconButton}><Icon name="edit" size={15} /></button>)}</span>
+                <span style={bodyCell}>{relation.implicitBase ? (canEditUnit && <RowAction icon="open_in_new" label="Edit article base unit" onClick={() => app.openEdit(text(relation.itemId), 'items')}/>) : (canEditConversion && <RowAction icon="edit" label="Edit conversion" onClick={() => app.openEdit(text(relation.id), 'itemUnits')}/>)}</span>
               </div>)}
               {!filteredRelations.length && <Empty icon="conversion_path" title="No article relationships" note="This unit is defined once but is not yet assigned as an article base unit or conversion unit." />}
             </div>
@@ -216,7 +217,6 @@ function Empty({ icon, title, note }: { icon: string; title: string; note: strin
 const control: CSSProperties = { height: 38, border: '1px solid var(--border)', borderRadius: 7, background: 'var(--surface)', color: 'var(--text)', padding: '0 10px', font: 'inherit', fontSize: 12, outline: 'none' }
 const primary: CSSProperties = { minHeight: 38, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, padding: '0 14px', border: 0, borderRadius: 7, background: 'var(--accent)', color: '#fff', font: 'inherit', fontSize: 12, fontWeight: 700, cursor: 'pointer' }
 const secondary: CSSProperties = { minHeight: 38, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, padding: '0 12px', border: '1px solid var(--border)', borderRadius: 7, background: 'var(--surface)', color: 'var(--text-muted)', font: 'inherit', fontSize: 12, fontWeight: 650, cursor: 'pointer' }
-const iconButton: CSSProperties = { width: 32, height: 32, display: 'grid', placeItems: 'center', border: '1px solid var(--border)', borderRadius: 7, background: 'var(--surface)', color: 'var(--text-muted)', cursor: 'pointer' }
 const panelHeader: CSSProperties = { minHeight: 50, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '10px 13px', borderBottom: '1px solid var(--border)', color: 'var(--text)', fontSize: 11.5, fontWeight: 750 }
 const unitRow: CSSProperties = { width: '100%', minHeight: 54, display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', border: 0, borderRadius: 7, textAlign: 'left', cursor: 'pointer', font: 'inherit' }
 const unitMark: CSSProperties = { width: 42, height: 34, display: 'grid', placeItems: 'center', flex: 'none', borderRadius: 7, fontFamily: 'var(--font-mono)', fontSize: 10, fontWeight: 800 }

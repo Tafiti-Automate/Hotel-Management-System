@@ -7,6 +7,7 @@ import {
   type ColumnDef, type PaginationState, type RowSelectionState, type SortingState,
 } from '@tanstack/react-table'
 import { Icon } from './Icon'
+import { RowAction } from './RowAction'
 import AxisSwitch from './AxisSwitch'
 import {useApp} from '../state/AppContext'
 import {defaultRegisterView,normalizeRegisterView,registerViewKey,type RegisterView} from '../features/shared/registerView'
@@ -116,7 +117,7 @@ export default function EnterpriseTable<T extends { id?: string }>({
     })),
     ...(onOpen&&!onSelectionChange?[{
       id:'_open',header:'Action',enableSorting:false,enableGlobalFilter:false,
-      cell:({row})=><button type="button" className="mc-action axis-table-open" onClick={()=>onOpen(row.original)} aria-label={'Open '+label+' record '+row.id}>Open <Icon name="chevron_right" size={13}/></button>,
+      cell:({row})=><RowAction icon="chevron_right" label={'Open '+label+' record '+row.id} onClick={()=>onOpen(row.original)}/>,
     } satisfies ColumnDef<T>]:[]),
   ], [columns, onSelectionChange,onOpen,label])
   const table = useReactTable({

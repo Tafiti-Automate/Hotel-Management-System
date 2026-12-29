@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Icon } from '../components/Icon'
+import { RowAction } from '../components/RowAction'
 import { useApp } from '../state/AppContext'
 
 const text = (value: unknown) => String(value ?? '')
@@ -382,7 +383,7 @@ function SupplierItemsTab({ supplier, rows, canAdd, canEdit, onAdd, onAll, onEdi
           <span role="cell" className="supplier-mono-cell">{text(row.supplierSku) || text(row.quotationReference) || '—'}</span>
           <span role="cell"><strong className="supplier-table-primary">{money(row.price, text(row.currency) || 'UGX')}</strong>{row.quotationValidUntil && <small className={`supplier-table-secondary${isExpired(row.quotationValidUntil) ? ' is-expired' : ''}`}>{isExpired(row.quotationValidUntil) ? 'Expired ' : 'Valid to '}{text(row.quotationValidUntil)}</small>}</span>
           <span role="cell"><Status value={text(row.status)} /></span>
-          <span role="cell">{canEdit && <button type="button" onClick={() => onEdit(text(row.id))} title="Edit supplier quotation" aria-label={`Edit ${text(row.article)} quotation`} className="supplier-item-edit"><Icon name="edit" size={16} /></button>}</span>
+          <span role="cell">{canEdit && <RowAction icon="edit" label={`Edit ${text(row.article)} quotation`} onClick={() => onEdit(text(row.id))}/>}</span>
         </div>)}
         {!rows.length && <div className="supplier-drawer-empty"><Icon name="request_quote" size={28} color="var(--text-faint)" /><strong>No supplied items yet</strong><span>This supplier does not yet have an article quotation.</span>{canAdd && <button type="button" onClick={onAdd} style={{ ...primaryCompact, marginTop: 10 }}><Icon name="add" size={16} />Add quotation</button>}</div>}
       </div>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Icon } from '../components/Icon'
+import { RowAction } from '../components/RowAction'
 import { currencyMoney } from '../lib/theme'
 import type { Row } from '../lib/data'
 import { useApp } from '../state/AppContext'
@@ -255,7 +256,7 @@ export default function SupplierQuotationManagement() {
                   <span style={bodyCell}><Validity value={validity} /></span>
                   <span style={bodyCell}>{number(row.leadTime)} day{number(row.leadTime) === 1 ? '' : 's'}</span>
                   <span style={bodyCell}><Status value={text(row.status)} /></span>
-                  <span style={bodyCell}>{canEdit && <button type="button" onClick={() => app.openEdit(text(row.id), 'supplierItems')} title="Edit supplier quotation" style={iconButton}><Icon name="edit" size={16} /></button>}</span>
+                  <span style={bodyCell}>{canEdit && <RowAction icon="edit" label={`Edit supplier quotation ${text(row.id)}`} onClick={() => app.openEdit(text(row.id), 'supplierItems')}/>}</span>
                 </div>
               })}
               {!filteredQuotes.length && <div style={{ padding: 54, textAlign: 'center', color: 'var(--text-muted)', fontSize: 12.5 }}><Icon name="request_quote" size={27} color="var(--text-faint)" /><div style={{ marginTop: 8, color: 'var(--text)', fontWeight: 750 }}>No quotations for this article</div><div style={{ marginTop: 4 }}>{status ? 'No quotations match the selected status.' : 'Add supplier quotations to start comparing prices.'}</div>{canAdd && !status && <button type="button" onClick={() => addQuotationForItem(selectedItem)} style={{ ...primaryCompact, marginTop: 12 }}><Icon name="add" size={16} />Add quotation</button>}</div>}

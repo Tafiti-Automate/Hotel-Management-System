@@ -3,6 +3,7 @@ import { getSessionGeneration } from '../lib/api'
 import { readRegisterView, writeRegisterView, workspaceScope } from '../features/shared/registerContinuity'
 import { useApp } from '../state/AppContext'
 import { Icon } from '../components/Icon'
+import { RowAction, RowActionMenu } from '../components/RowAction'
 import '../components/shared-form-table-ux.css'
 import { Avatar } from '../components/Avatar'
 import RecordDetailDrawer from '../components/RecordDetailDrawer'
@@ -284,15 +285,16 @@ function RegisterView({viewKey}:{viewKey:string}) {
               return <div key={column.key} className="data-cell" data-label={column.label} data-primary={index === 0 ? 'true' : undefined} style={cellStyle(column)}>{column.kind === 'status' ? <span style={chipStyleFor(value)}>{value}</span> : value}</div>
             })}
             <div className="data-actions" style={{ padding: '8px', display: 'flex', justifyContent: 'flex-end', gap: 2 }}>
-              <button type="button" aria-label={'Open record '+String(row.name||row.reference||row.id)} title="Open record" onClick={event=>{event.stopPropagation();openRow(row)}} className="hover-surface2" style={iconAction}><Icon name="chevron_right" size={18} color="var(--text-faint)" /></button>
-              {config.editable && <>
-                {canChange &&
-                <button onClick={(event) => { event.stopPropagation(); app.openEdit(row.id) }} title={route === 'locations' ? 'Edit store' : route === 'departments' ? 'Edit department' : 'Edit'} aria-label={route === 'locations' ? 'Edit store' : route === 'departments' ? 'Edit department' : 'Edit record'} className="hover-edit" style={iconAction}><Icon name="edit" size={17} /></button>
-                }
-                {canDelete &&
-                <button onClick={(event) => { event.stopPropagation(); app.requestDelete(row.id) }} title="Deactivate or delete" className="hover-del" style={iconAction}><Icon name="delete" size={17} /></button>
-                }
-              </>}
+              <RowAction icon="chevron_right" label={'Open record '+String(row.name||row.reference||row.id)} onClick={()=>openRow(row)}/>
+              {config.editable && (canChange && canDelete
+                ? <RowActionMenu label={'More actions for '+String(row.name||row.reference||row.id)} actions={[
+                    {label: route === 'locations' ? 'Edit store' : route === 'departments' ? 'Edit department' : 'Edit record', icon: 'edit', onClick:()=>app.openEdit(row.id)},
+                    {label:'Deactivate or delete', icon:'delete', tone:'danger', onClick:()=>app.requestDelete(row.id)},
+                  ]}/>
+                : canChange
+                  ? <RowAction icon="edit" label={(route === 'locations' ? 'Edit store ' : route === 'departments' ? 'Edit department ' : 'Edit record ')+String(row.name||row.reference||row.id)} onClick={()=>app.openEdit(row.id)}/>
+                  : canDelete && <RowAction icon="delete" tone="danger" label={'Deactivate or delete '+String(row.name||row.reference||row.id)} onClick={()=>app.requestDelete(row.id)}/>
+              )}
             </div>
           </div>
         ))}
@@ -348,7 +350,6 @@ const primaryAction: CSSProperties = { height: 38, display: 'flex', alignItems: 
 const secondaryAction: CSSProperties = { height: 38, display: 'flex', alignItems: 'center', gap: 7, border: '1px solid var(--border)', borderRadius: 6, padding: '0 12px', background: 'var(--surface)', color: 'var(--text-muted)', cursor: 'pointer', font: 'inherit', fontSize: 12.5, fontWeight: 500 }
 const commandAction: CSSProperties = { height: 34, display: 'flex', alignItems: 'center', gap: 6, border: 0, borderRadius: 5, padding: '0 9px', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 500 }
 const iconCommand: CSSProperties = { width: 32, height: 32, display: 'grid', placeItems: 'center', border: 0, borderRadius: 5, background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer' }
-const iconAction: CSSProperties = { width: 30, height: 30, display: 'grid', placeItems: 'center', border: 0, borderRadius: 5, background: 'transparent', color: 'var(--text-faint)', cursor: 'pointer' }
 const pager: CSSProperties = { width: 30, height: 30, display: 'grid', placeItems: 'center', border: '1px solid var(--border)', borderRadius: 5, background: 'var(--surface)', color: 'var(--text-muted)', cursor: 'pointer' }
 const drawerSecondary: CSSProperties = { minHeight: 36, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '0 12px', border: '1px solid var(--border)', borderRadius: 6, background: 'var(--surface)', color: 'var(--text-muted)', cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 650 }
 const drawerDanger: CSSProperties = { ...drawerSecondary, borderColor: 'rgba(220,38,38,.25)', color: 'var(--bad)' }

@@ -1,3 +1,4 @@
+import { RowAction } from '../components/RowAction'
 import {confirmAction} from '../lib/systemDialogs'
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Icon } from '../components/Icon'
@@ -193,7 +194,7 @@ export default function StorePurchaseRequests() {
                   <Field label="Line note (optional)">
                     <input value={line.note} onChange={(event) => updateLine(line.key, { note: event.target.value })} placeholder="Specification / note" style={input} />
                   </Field>
-                  <button type="button" onClick={() => removeLine(line.key)} disabled={lines.length === 1} title="Remove line" style={{ ...iconButton, opacity: lines.length === 1 ? .45 : 1 }}><Icon name="delete" size={17} /></button>
+                  <RowAction icon="delete" tone="danger" label="Remove line" disabled={lines.length === 1} onClick={() => removeLine(line.key)}/>
                 </div>
               })}
             </div>
@@ -255,7 +256,6 @@ const sectionHeader: CSSProperties = { minHeight: 58, display: 'flex', alignItem
 const input: CSSProperties = { width: '100%', minHeight: 40, border: '1px solid var(--border)', borderRadius: 7, padding: '0 10px', background: 'var(--surface)', color: 'var(--text)', font: 'inherit', fontSize: 12.5, outline: 'none' }
 const primary: CSSProperties = { minHeight: 40, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, padding: '0 14px', border: '1px solid var(--accent)', borderRadius: 7, background: 'var(--accent)', color: '#fff', cursor: 'pointer', font: 'inherit', fontSize: 12.5, fontWeight: 700 }
 const secondary: CSSProperties = { minHeight: 38, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, padding: '0 12px', border: '1px solid var(--border)', borderRadius: 7, background: 'var(--surface)', color: 'var(--text-muted)', cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 650 }
-const iconButton: CSSProperties = { width: 36, height: 40, display: 'grid', placeItems: 'center', border: '1px solid var(--border)', borderRadius: 7, background: 'var(--surface)', color: 'var(--text-muted)', cursor: 'pointer' }
 const linkButton: CSSProperties = { padding: 0, border: 0, background: 'transparent', color: 'var(--bad)', cursor: 'pointer', font: 'inherit', fontSize: 11.5, fontWeight: 650 }
 const stepBadge: CSSProperties = { padding: '4px 8px', borderRadius: 999, background: 'var(--accent-soft)', color: 'var(--accent)', fontSize: 10.5, fontWeight: 750, letterSpacing: '.03em' }
 const countBadge: CSSProperties = { minWidth: 26, height: 26, display: 'grid', placeItems: 'center', borderRadius: 999, background: 'var(--surface-3)', color: 'var(--text-muted)', fontSize: 11.5, fontWeight: 750 }

@@ -1,6 +1,7 @@
 import {confirmAction} from '../lib/systemDialogs'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Icon } from '../components/Icon'
+import { RowAction } from '../components/RowAction'
 import ProcurementProgress from '../components/ProcurementProgress'
 import {
   createBackendRecord,
@@ -594,7 +595,7 @@ function DraftEditor({
           {lines.map((line) => <div key={id(line.id)} className="hod-line-row">
             <div className="hod-line-copy"><strong>{id(line.item_name) || itemName(data, line.item)}</strong><span>{id(line.category_name) || 'Article'} · {unitName(data, line.unit)}</span>{line.remarks && <small>{id(line.remarks)}</small>}</div>
             <div className="hod-line-quantity"><span>Requested</span><strong>{formatQty(line.quantity_requested)} {unitAbbr(data, line.unit)}</strong></div>
-            <div className="hod-line-actions"><button type="button" onClick={() => editLine(line)} aria-label="Edit item"><Icon name="edit" size={15} /></button><button type="button" onClick={() => deleteLine(line)} aria-label="Remove item"><Icon name="delete" size={15} /></button></div>
+            <div className="hod-line-actions"><RowAction icon="edit" label="Edit item" onClick={() => editLine(line)}/><RowAction icon="delete" tone="danger" label="Remove item" onClick={() => deleteLine(line)}/></div>
           </div>)}
           {!lines.length && <div className="hod-line-empty"><Icon name="playlist_add" size={22} /><span>No Articles have been added yet.</span></div>}
         </div>
