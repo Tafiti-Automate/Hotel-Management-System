@@ -9,7 +9,7 @@ function topModal(){
 function focusables(el:HTMLElement){return Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(n=>visible(n)&&n.tabIndex>=0)}
 
 /** Keep the existing workspace mounted; restore focus without scrolling it. */
-export function useDrawerFocus<T extends HTMLElement>(ref:RefObject<T|null>,open:boolean,onClose:()=>void,busy=false){
+export function useDrawerFocus<T extends HTMLElement>(ref:RefObject<T|null>,open:boolean,onClose:()=>void,busy=false,focusFirstField=false){
   const state=useRef({onClose,busy})
   state.current={onClose,busy}
   useEffect(()=>{
@@ -17,7 +17,8 @@ export function useDrawerFocus<T extends HTMLElement>(ref:RefObject<T|null>,open
     if(!open||!panel)return
     const previous=document.activeElement instanceof HTMLElement?document.activeElement:null
     if(topModal()===panel){
-      const preferred=panel.querySelector<HTMLElement>('[data-drawer-initial-focus]')
+      const firstField=focusFirstField?focusables(panel).find(el=>el.matches('input:not([type=file]):not([type=checkbox]):not([type=radio]):not([readonly]),select,textarea:not([readonly])')):undefined
+      const preferred=panel.querySelector<HTMLElement>('[data-drawer-initial-focus]')||firstField
       ;(preferred&&visible(preferred)?preferred:panel).focus({preventScroll:true})
     }
     const handler=(event:KeyboardEvent)=>{

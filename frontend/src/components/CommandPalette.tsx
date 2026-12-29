@@ -4,46 +4,10 @@ import { cfg, type EntityKey } from '../lib/data'
 import { canAccessRoute } from '../lib/access'
 import { Icon } from './Icon'
 import RecordDetailDrawer from './RecordDetailDrawer'
-import { fetchCommandDocument, searchGlobalCommands, type GlobalCommandHit } from '../lib/api'
-
-const routeItems = [
-  ['dashboard', 'Dashboard', 'space_dashboard'],
-  ['workflow-stores', 'Stores', 'warehouse'],
-  ['workflow-procure', 'Procurement', 'shopping_cart_checkout'],
-  ['workflow-pay', 'Finance', 'payments'],
-  ['approval-inbox', 'Approval inbox', 'approval'],
-  ['new-store-request', 'New store request', 'assignment_add'],
-  ['incoming-pickup', 'Confirm pickup', 'fact_check'],
-  ['grn-posting', 'GRN posting', 'move_to_inbox'],
-  ['purchasing-workbench','PR-to-PO workbench','shopping_cart'],
-  ['purchasing-quotes','Supplier price quotes','request_quote'],
-  ['purchasing-pr-new','New purchase requisition','add_shopping_cart'],
-  ['receiving-po-detail','Blind receiving','local_shipping'],
-  ['receiving-return-new','Return to supplier','assignment_return'],
-  ['finance-invoice-matching','3-way invoice matching','fact_check'],
-  ['finance-budgets','Monthly budgets','table_chart'],
-  ['finance-period-close','Month-end closing','lock'],
-  ['admin-cost-centers','Cost centers','warehouse'],
-  ['admin-authorisation-rules','Authorisation rules','rule'],
-  ['admin-articles','Article master','inventory_2'],
-  ['pos-reconciliation','POS reconciliation','point_of_sale'],
-  ['waste-new','Record waste','delete_sweep'],
-  ['transfer-dispatch', 'Transfer fulfillment', 'local_shipping'],
-  ['recipes-production', 'Recipe costing', 'menu_book'],
-  ['pos-control', 'POS reconciliation', 'point_of_sale'],
-  ['finance-governance', 'Budgets & period close', 'account_balance'],
-  ['storeRequisitions', 'Store requisitions', 'assignment'],
-  ['requisitions', 'Purchase requisitions', 'request_quote'],
-  ['orders', 'Purchase orders', 'receipt_long'],
-  ['grns', 'Goods receipts', 'move_to_inbox'],
-  ['balances', 'Stock balances', 'equalizer'],
-  ['ledgers', 'Stock ledger', 'menu_book'],
-  ['items', 'Article catalogue', 'inventory_2'],
-  ['suppliers', 'Suppliers', 'local_shipping'],
-  ['employees', 'Employees', 'badge'],
-  ['reports', 'Reports', 'bar_chart'],
-  ['audit-log', 'Audit log', 'history'],
-] as const
+import {getPermittedNavigation} from './Sidebar'
+import {searchRoleNavigation} from '../features/shared/roleNavigation'
+import {useDrawerFocus} from '../lib/useDrawerFocus'
+import { captureSessionGuard, fetchCommandDocument, searchGlobalCommands, type GlobalCommandHit } from '../lib/api'
 
 interface SearchRecord {
   entity: EntityKey
@@ -55,35 +19,31 @@ interface SearchRecord {
 export default function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const app = useApp()
   const [query, setQuery] = useState('')
-  const [remote, setRemote] = useState<GlobalCommandHit[]>([])
+  const [remoteResult,setRemoteResult]=useState<{query:string;scope:string;hits:GlobalCommandHit[];failed?:boolean}>({query:'',scope:'',hits:[]})
+  const scope=JSON.stringify([app.user.id,app.user.branchId,app.currentBranch,app.activeModule])
+  const scopeRef=useRef(scope);scopeRef.current=scope
+  const sameLookup=remoteResult.scope===scope&&remoteResult.query===query.trim()
+  const remote=sameLookup?remoteResult.hits:[]
+  const remoteFailed=sameLookup&&remoteResult.failed===true
   const [searching, setSearching] = useState(false)
   const [selected, setSelected] = useState<{
     hit: GlobalCommandHit
     record: Record<string, unknown>
   } | null>(null)
   const input = useRef<HTMLInputElement>(null)
+  const palette = useRef<HTMLElement>(null)
+  useDrawerFocus(palette,open,onClose)
   const resultButtons = useRef<Array<HTMLButtonElement | null>>([])
 
   useEffect(() => {
     if (!open) return
     setQuery('')
-    const frame = window.requestAnimationFrame(() => input.current?.focus())
-    return () => window.cancelAnimationFrame(frame)
   }, [open])
-
-  useEffect(() => {
-    if (!open) return
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', closeOnEscape)
-    return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [open, onClose])
 
   useEffect(() => {
     const normalized = query.trim()
     if (!open || normalized.length < 2) {
-      setRemote([])
+      setRemoteResult({query:'',scope:'',hits:[]})
       setSearching(false)
       return
     }
@@ -91,21 +51,23 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
     setSearching(true)
     const handle = window.setTimeout(() => {
       void searchGlobalCommands(normalized).then((matches) => {
-        if (alive) setRemote(matches)
+        if (alive&&scopeRef.current===scope) setRemoteResult({query:normalized,scope,hits:matches})
       }).catch(() => {
-        if (alive) setRemote([])
+        if (alive) setRemoteResult({query:normalized,scope,hits:[],failed:true})
       }).finally(() => {
         if (alive) setSearching(false)
       })
     }, 250)
     return () => { alive = false; window.clearTimeout(handle) }
-  }, [query, open])
+  }, [query, open,scope])
+
+  useEffect(()=>{setSelected(null)},[scope])
 
   const results = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase()
-    const routes = routeItems
-      .filter(([route, label]) => canAccessRoute(app.user, route) && (!normalizedQuery || label.toLowerCase().includes(normalizedQuery)))
-      .slice(0, 7)
+    const routes = searchRoleNavigation(getPermittedNavigation(app),query)
+      .flatMap(group=>group.items.map(item=>[item.route,item.label,item.icon||'arrow_forward'] as const))
+      .slice(0, normalizedQuery?12:7)
     const records: SearchRecord[] = []
 
     if (normalizedQuery.length >= 2) {
@@ -130,7 +92,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
     }
 
     return { routes, records }
-  }, [query, app.data, app.user])
+  }, [query, app.data, app.user, app.activeModule])
 
   if (!open && !selected) return null
 
@@ -152,25 +114,29 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
       },
     })
     onClose()
+    const currentSession=captureSessionGuard()
+    const isCurrent=()=>currentSession()&&scopeRef.current===scope
     void fetchCommandDocument(hit).then((record) => {
-      setSelected((current) => current?.hit.id === hit.id
+      if(!isCurrent())return
+      setSelected((current) => current?.hit.id === hit.id&&current.hit.kind===hit.kind
         ? { ...current, record }
         : current)
     }).catch((cause) => {
-      setSelected((current) => current?.hit.id === hit.id
+      if(!isCurrent())return
+      setSelected((current) => current?.hit.id === hit.id&&current.hit.kind===hit.kind
         ? { ...current, record: { ...current.record, detail: String(cause) } }
         : current)
     })
   }
 
   const handleInputKey = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'ArrowDown') {
+    if (event.nativeEvent.isComposing) return
+    if (event.key === 'Enter' && resultCount) {
+      event.preventDefault();resultButtons.current[0]?.click()
+    } else if (event.key === 'ArrowDown') {
       event.preventDefault()
       focusResult(0)
     } else if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      focusResult(resultCount - 1)
-    } else if (event.key === 'Tab' && event.shiftKey && resultCount) {
       event.preventDefault()
       focusResult(resultCount - 1)
     }
@@ -183,29 +149,24 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
       event.preventDefault()
       if (index === 0) input.current?.focus()
       else focusResult(index - 1)
-    } else if (event.key === 'Tab' && !event.shiftKey && index === resultCount - 1) {
-      event.preventDefault()
-      input.current?.focus()
-    } else if (event.key === 'Tab' && event.shiftKey && index === 0) {
-      event.preventDefault()
-      input.current?.focus()
     }
   }
 
   return <>
     {open && <div className="command-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
-    <section className="command-palette" role="dialog" aria-modal="true" aria-label="Global search">
+    <section className="command-palette" ref={palette} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Global search">
       <div className="command-input">
         <Icon name="search" size={21} />
         <input
           ref={input}
+          data-drawer-initial-focus
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={handleInputKey}
           placeholder="Search PO, GRN, transfer, article or page…"
           aria-label="Search system"
         />
-        <kbd>Esc</kbd>
+        <button type="button" className="axis-command-close" aria-label="Close global search" onClick={onClose}><Icon name="close" size={18}/><kbd>Esc</kbd></button>
       </div>
 
       <div className="command-body">
@@ -263,8 +224,9 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
             </button>
           })}
         </>}
-        {searching && <div className="command-section-title">Searching live records…</div>}
-        {!searching && !results.routes.length && !results.records.length && !remote.length && <div className="command-empty">
+        {searching && <div role="status" className="command-section-title">Searching live records…</div>}
+        {!searching&&remoteFailed&&<p className="axis-command-warning" role="status">Live document search is unavailable. Authorized pages and loaded records remain searchable. Change the query or reopen search to retry.</p>}
+        {!searching && !remoteFailed && !results.routes.length && !results.records.length && !remote.length && <div className="command-empty">
           <Icon name="search_off" size={25} />
           <b>No results found</b>
           <small>Try a reference, supplier, employee, article or page name.</small>
