@@ -1,5 +1,5 @@
 import {useProductBrand} from '../state/ProductBrandContext'
-import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { getSessionGeneration } from '../lib/api'
 import { workspaceScope,readWorkspaceScroll,writeWorkspaceScroll } from '../features/shared/registerContinuity'
 import { useApp } from '../state/AppContext'
@@ -9,6 +9,8 @@ import Header from '../components/Header'
 import ConnectionNotice from '../components/ConnectionNotice'
 import WorkspaceErrorBoundary from '../components/WorkspaceErrorBoundary'
 import Dashboard from './DashboardV2'
+// A guest billing screen must be available as soon as the authenticated shell is loaded.
+import AccommodationBilling from './AccommodationBilling'
 import { canAccessRoute, operationsLandingFor } from '../lib/access'
 import { retailWorkspaceTheme } from '../lib/industryModules'
 import { DocumentDrawerProvider, EnterpriseDocumentHotspots } from '../features/enterprise/workspaceKit'
@@ -73,7 +75,6 @@ const FrontOfficeWorkspace = lazy(() => import('./FrontOfficeWorkspace'))
 const FrontOfficeExtension = lazy(() => import('./FrontOfficeExtension'))
 const HousekeepingCentre = lazy(() => import('./HousekeepingCentre'))
 const SupportingDepartment = lazy(() => import('./SupportingDepartment'))
-const AccommodationBilling = lazy(() => import('./AccommodationBilling'))
 const HotelNightAudit = lazy(() => import('./HotelNightAudit'))
 const BarPosWorkspace = lazy(() => import('./HospitalityWorkspaces').then(module => ({default: module.BarPosWorkspace})))
 const KitchenDisplayWorkspace = lazy(() => import('./HospitalityWorkspaces').then(module => ({default: module.KitchenDisplayWorkspace})))
@@ -273,7 +274,7 @@ export default function AppShell() {
       <main ref={workspaceRef} id="main-workspace" tabIndex={-1} className={`neo-workspace route-${route}`} data-route={route} data-snapshot-mode={app.apiSnapshotMode}>
         <EnterpriseDocumentHotspots>
           <WorkspaceErrorBoundary key={scrollScope} onHome={() => { const home=app.activeModule==='hr'&&canAccessRoute(app.user,'hr-dashboard')?{route:'hr-dashboard',crumb:'Human resources'}:operationsLandingFor(app.user); if(canAccessRoute(app.user,home.route))app.navTo(home.route,home.crumb) }}>
-            <Suspense fallback={<RouteSkeleton />}>{content}</Suspense>
+            <Suspense fallback={<RouteSkeleton key={scrollScope} />}>{content}</Suspense>
           </WorkspaceErrorBoundary>
         </EnterpriseDocumentHotspots>
       </main>
@@ -294,7 +295,18 @@ function WorkspaceDataGate(){
 }
 
 function RouteSkeleton() {
+  const [delayed,setDelayed]=useState(false)
+  useEffect(()=>{
+    const timer=window.setTimeout(()=>setDelayed(true),8000)
+    return ()=>window.clearTimeout(timer)
+  },[])
+  if(delayed)return <section className="neo-screen-failure" role="status" aria-live="polite">
+    <h2>Workspace is taking longer than expected</h2>
+    <p>It may be a slow connection or an application update. Reload to fetch the latest screen, or choose another workspace. Reloading discards unsaved form entries.</p>
+    <div className="neo-screen-failure-actions"><button type="button" onClick={()=>window.location.reload()}>Reload application</button></div>
+  </section>
   return <div className="neo-route-skeleton" role="status" aria-live="polite" aria-label="Loading workspace">
+    <p className="neo-route-loading-label">Loading workspace…</p>
     <div className="neo-skeleton-line is-title" />
     <div className="neo-skeleton-kpis">{[0, 1, 2, 3].map((item) => <div key={item} />)}</div>
     <div className="neo-skeleton-panel" />
