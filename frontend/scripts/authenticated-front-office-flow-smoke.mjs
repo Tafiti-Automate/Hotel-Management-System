@@ -66,7 +66,7 @@ try{
  await fm.unroute(outage)
  await fm.getByRole('button',{name:'Retry billing records',exact:true}).click()
  // Use actual route registry rather than a hard-coded alternative.
- await fm.getByRole('heading',{name:'Accommodation Billing'}).waitFor()
+ await fm.getByRole('heading',{name:'Accommodation Billing',exact:true,level:1}).waitFor()
  await fm.getByRole('navigation',{name:'Accommodation billing sections'}).getByRole('button',{name:'Rate plans & agreements'}).click()
  const row=fm.getByRole('row').filter({hasText:'QA-PENDING-RATE'})
  await row.getByRole('button',{name:'Confirm rate'}).click()
