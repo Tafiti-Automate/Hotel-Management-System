@@ -148,6 +148,8 @@ def role_person(role, username, code, outlets):
 chef = role_person("Chef", "qa-hotel-chef", "QA-CHEF", [restaurant])
 fb_manager = role_person("F&B Manager", "qa-hotel-fb", "QA-FB", [restaurant])
 waiter = role_person("Waiter", "qa-hotel-waiter", "QA-WAITER", [restaurant, other_restaurant])
+role_person("Cashier", "qa-hotel-fb-cashier", "QA-FB-CASHIER", [restaurant])
+role_person("Bar Supervisor", "qa-hotel-fb-supervisor", "QA-FB-SUPERVISOR", [restaurant])
 for suffix, outlet in (("ASSIGNED",restaurant),("UNASSIGNED",other_restaurant)):
     table = POSTable.objects.create(branch=buyer.branch, outlet=outlet, code="QA-"+suffix, name="QA table "+suffix, seats=4)
     recipe = Recipe.objects.create(name="QA meal "+suffix, outlet=outlet, yield_quantity=1, target_food_cost_percent=30, selling_price=4500)

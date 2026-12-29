@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 if(process.env.AXIS_DISPOSABLE_BROWSER_CI!=='1'||!process.env.AXIS_BROWSER_CI_PASSWORD)throw new Error('Disposable browser CI only')
 const origin='http://localhost:3000',password=process.env.AXIS_BROWSER_CI_PASSWORD
-const browser=await chromium.launch({headless:true,timeout:30000,...(process.env.AXIS_TEST_CHROMIUM?{executablePath:process.env.AXIS_TEST_CHROMIUM,args:['--no-sandbox','--disable-dev-shm-usage']}:{})})
+const launch=()=>chromium.launch({headless:true,timeout:30000,...(process.env.AXIS_TEST_CHROMIUM?{executablePath:process.env.AXIS_TEST_CHROMIUM,args:['--no-sandbox','--disable-dev-shm-usage','--single-process','--no-zygote']}:{})})
+let browser=await launch()
+async function closeContext(context){await context.close();if(process.env.AXIS_TEST_CHROMIUM){await browser.close();browser=await launch()}}
 await mkdir('visual-artifacts',{recursive:true})
 const failures=[]
 async function login(username,viewport={width:1280,height:900}){
@@ -50,7 +52,7 @@ try{
  await cc.getByRole('button',{name:'Menu items',exact:true}).click()
  await card.waitFor()
  await cc.screenshot({path:'visual-artifacts/real-fb-menu-grid.png',fullPage:true})
- await current.context.close();current=undefined
+ await closeContext(current.context);current=undefined
 
  current=await login('qa-hotel-waiter',{width:390,height:844})
  const waiter=current.page
@@ -58,6 +60,11 @@ try{
  const open=waiter.getByRole('button',{name:/QA table ASSIGNED.*Open order/})
  await open.waitFor()
  await waiter.getByRole('button',{name:/Available test table.*Available/}).waitFor()
+ await waiter.getByLabel('Find table').fill('QA-AVAILABLE')
+ await waiter.getByRole('button',{name:/Available test table.*Available/}).waitFor()
+ assert.equal(await open.count(),0,'Table search narrows current outlet floor')
+ await waiter.getByRole('button',{name:'Clear table filters'}).click()
+ await open.waitFor()
  await waiter.screenshot({path:'visual-artifacts/real-fb-floor-mobile.png',fullPage:true})
  const available=waiter.getByRole('button',{name:/Available test table.*Available/})
  let openingPosts=0
@@ -91,11 +98,36 @@ try{
  await open.click()
  await waiter.getByText('QA catalogue grilled chicken',{exact:true}).waitFor()
  await waiter.locator('.hs-selling-product').filter({hasText:'QA catalogue grilled chicken'}).locator('img').waitFor()
+ await waiter.getByRole('button',{name:'List',exact:true}).click()
+ await waiter.locator('.axis-pos-menu-list').waitFor()
+ await waiter.getByRole('button',{name:'Grid',exact:true}).click()
+ await waiter.getByLabel('Custom quantity / kitchen note').check()
+ await waiter.locator('.hs-selling-product').filter({hasText:'QA catalogue grilled chicken'}).click()
+ const custom=waiter.getByRole('dialog',{name:'Customize QA catalogue grilled chicken'})
+ await assertPopup(custom,'Add draft order item')
+ await custom.getByLabel('Quantity',{exact:true}).fill('2')
+ await custom.getByLabel('Kitchen order note (optional)').fill('Synthetic extra spicy')
+ let addedLines=0
+ waiter.on('request',req=>{if(req.method()==='POST'&&/add-line\/?$/.test(new URL(req.url()).pathname))addedLines++})
+ await waiter.screenshot({path:'visual-artifacts/real-fb-order-note-mobile.png',animations:'disabled'})
+ await custom.getByRole('button',{name:'Cancel',exact:true}).click()
+ await custom.waitFor({state:'hidden'})
+ assert.equal(addedLines,0)
+ await waiter.getByLabel('Custom quantity / kitchen note').uncheck()
+ await waiter.getByLabel('Current order progress').waitFor()
+
  const [requested]=await Promise.all([waiter.waitForResponse(r=>/request-table-bill\/?$/.test(new URL(r.url()).pathname)&&r.request().method()==='POST'),waiter.getByRole('button',{name:'Request bill',exact:true}).click()])
  assert.equal(requested.status(),200,await requested.text())
  await waiter.getByRole('button',{name:'Bill requested',exact:true}).waitFor()
  await waiter.getByRole('button',{name:/^TABS/}).click()
  await waiter.getByRole('button',{name:/QA table ASSIGNED.*Bill requested/}).waitFor()
+ const filterNav=waiter.getByRole('navigation',{name:'Check status filters'})
+ await filterNav.getByRole('button',{name:/Bill requested/}).click()
+ await waiter.getByLabel('Find check').fill('QA-CHECK-ASSIGNED')
+ await waiter.getByRole('button',{name:'Open order QA-CHECK-ASSIGNED',exact:true}).waitFor()
+ await waiter.getByLabel('Find check').fill('')
+ await filterNav.getByRole('button',{name:/Open orders/}).click()
+
  assert.ok(await waiter.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Floor plan fits mobile')
  await waiter.screenshot({path:'visual-artifacts/real-fb-table-requested.png',fullPage:true})
  await available.click()
@@ -107,6 +139,20 @@ try{
  await checkDialog.waitFor({state:'hidden'})
  await waiter.getByRole('heading',{name:'Published menu'}).waitFor()
  assert.equal(openingPosts,1)
+ await waiter.getByLabel('Custom quantity / kitchen note').check()
+ await waiter.locator('.hs-selling-product').filter({hasText:'QA catalogue grilled chicken'}).click()
+ await custom.getByLabel('Quantity',{exact:true}).fill('2')
+ await custom.getByLabel('Kitchen order note (optional)').fill('Synthetic extra spicy')
+ const [added]=await Promise.all([waiter.waitForResponse(r=>/add-line\/?$/.test(new URL(r.url()).pathname)&&r.request().method()==='POST'),custom.getByRole('button',{name:'Add draft order item',exact:true}).click()])
+ assert.equal(added.status(),201,await added.text())
+ const payload=added.request().postDataJSON()
+ assert.equal(payload.quantity,'2')
+ assert.equal(payload.order_note,'Synthetic extra spicy')
+ await custom.waitFor({state:'hidden'})
+ await waiter.getByLabel('Current order lines').getByText('Synthetic extra spicy',{exact:false}).waitFor()
+ assert.equal(addedLines,1)
+ await waiter.getByLabel('Custom quantity / kitchen note').uncheck()
+
  await waiter.getByRole('button',{name:/^TABS/}).click()
  await waiter.getByRole('button',{name:/Available test table.*Open order/}).waitFor()
  // Simulate a response lost after a successful server write. The original
@@ -148,7 +194,7 @@ try{
  await roomDialog.getByRole('button',{name:'Resume room order',exact:true}).click()
  await roomDialog.waitFor({state:'hidden'})
  await waiter.getByRole('heading',{name:'Published menu'}).waitFor()
- await current.context.close();current=undefined
+ await closeContext(current.context);current=undefined
 
  current=await login('qa-hotel-fb',{width:1280,height:900})
  const manager=current.page
@@ -186,6 +232,68 @@ try{
  await reservationDialog.waitFor({state:'hidden'})
  await manager.getByText('QA Popup Guest',{exact:true}).waitFor()
 
+ await closeContext(current.context);current=undefined
+ current=await login('qa-hotel-fb-cashier',{width:390,height:844})
+ const cashier=current.page
+ await cashier.locator('.neo-workspace[data-route="bar-pos"]').waitFor()
+ await cashier.getByRole('button',{name:/^OPTIONS/}).click()
+ await cashier.getByRole('button',{name:'Deposits / Cashier Handover'}).click()
+ await cashier.getByRole('button',{name:'Open cashier session',exact:true}).click()
+ const openTill=cashier.getByRole('dialog',{name:'Open cashier session'})
+ await openTill.getByLabel('Opening cash float').fill('10000')
+ const [openedTill]=await Promise.all([cashier.waitForResponse(r=>/hospitality-cashier-sessions\/open\/?$/.test(new URL(r.url()).pathname)&&r.request().method()==='POST'),openTill.getByRole('button',{name:'Open cashier session',exact:true}).click()])
+ assert.equal(openedTill.status(),201,await openedTill.text())
+ await openTill.waitFor({state:'hidden'})
+ await cashier.getByRole('button',{name:/^TABS/}).click()
+ await cashier.getByRole('button',{name:/QA table ASSIGNED.*Bill requested/}).click()
+ await cashier.getByRole('button',{name:'Review bill',exact:true}).click()
+ const tender=cashier.getByRole('group',{name:'Settlement validation'})
+ await tender.waitFor()
+ await tender.getByRole('button',{name:/^Electronic/}).click()
+ await cashier.getByLabel('Transaction reference',{exact:true}).waitFor()
+ await tender.getByRole('button',{name:/^Cash Record/}).click()
+ await cashier.getByLabel('Proposed cash tender',{exact:true}).waitFor()
+ assert.equal(await cashier.getByRole('button',{name:'Confirm cash received',exact:true}).count(),0)
+ await cashier.getByText('Charge to an approved account',{exact:true}).waitFor()
+ await cashier.screenshot({path:'visual-artifacts/real-fb-settlement-mobile.png',animations:'disabled'})
+ await cashier.getByRole('button',{name:/^OPTIONS/}).click()
+ await cashier.getByRole('button',{name:'Deposits / Cashier Handover'}).click()
+ let closePosts=0
+ cashier.on('request',req=>{if(req.method()==='POST'&&/hospitality-cashier-sessions\/.*\/close\/?$/.test(new URL(req.url()).pathname))closePosts++})
+ await cashier.getByRole('button',{name:'Count and close till',exact:true}).click()
+ const countTill=cashier.getByRole('dialog',{name:'Count and close till'})
+ assert.equal(await countTill.getByLabel('Physical cash count').inputValue(),'')
+ assert.ok(await countTill.getByRole('button',{name:'Close till',exact:true}).isDisabled())
+ await countTill.getByRole('button',{name:'Cancel',exact:true}).click()
+ await countTill.waitFor({state:'hidden'})
+ assert.equal(closePosts,0)
+ await cashier.getByRole('button',{name:'Count and close till',exact:true}).click()
+ await countTill.getByLabel('Physical cash count').fill('10000')
+ await cashier.screenshot({path:'visual-artifacts/real-fb-till-popup-mobile.png',animations:'disabled'})
+ cashier.once('dialog',d=>d.accept())
+ const [closedTill]=await Promise.all([cashier.waitForResponse(r=>/hospitality-cashier-sessions\/.*\/close\/?$/.test(new URL(r.url()).pathname)&&r.request().method()==='POST'),countTill.getByRole('button',{name:'Close till',exact:true}).click()])
+ assert.equal(closedTill.status(),200,await closedTill.text())
+ await countTill.waitFor({state:'hidden'})
+ assert.equal(closePosts,1)
+ await cashier.getByText('Till closed. Review the recorded variance.',{exact:true}).waitFor()
+ await closeContext(current.context);current=undefined
+ current=await login('qa-hotel-fb-supervisor')
+ const supervisor=current.page
+ await supervisor.locator('.neo-workspace[data-route="bar-pos"]').waitFor()
+ await supervisor.getByRole('button',{name:/Available test table.*Open order/}).click()
+ await supervisor.getByRole('button',{name:/^OPTIONS/}).click()
+ await supervisor.getByRole('button',{name:'Split / Transfer',exact:true}).click()
+ const split=supervisor.getByRole('dialog',{name:'Supervisor bill operations'})
+ await split.getByLabel('Operation',{exact:true}).waitFor()
+ assert.equal(await split.getByLabel('Operation',{exact:true}).inputValue(),'split')
+ const operationRect=await split.getByLabel('Operation',{exact:true}).boundingBox()
+ assert.ok(operationRect&&operationRect.width>180,'Supervisor operation selector has usable width')
+ assert.ok(await split.getByRole('button',{name:'Apply draft adjustment'}).isDisabled())
+ await supervisor.screenshot({path:'visual-artifacts/real-fb-bill-adjustment.png',animations:'disabled'})
+
+ await split.getByRole('button',{name:'Cancel',exact:true}).click()
+ await split.waitFor({state:'hidden'})
  assert.deepEqual(failures,[])
+
  console.log('Real F&B browser verified menu catalogue, table-first ordering, bill handoff, responsive check and room-service dialogs, and manager table/member/reservation saves.')
 }finally{if(current)await current.context.close();await browser.close()}

@@ -4,7 +4,9 @@ import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 if(process.env.AXIS_DISPOSABLE_BROWSER_CI!=='1'||!process.env.AXIS_BROWSER_CI_PASSWORD)throw new Error('Disposable browser CI only')
 const origin='http://localhost:3000',password=process.env.AXIS_BROWSER_CI_PASSWORD
-const browser=await chromium.launch({headless:true,timeout:30000})
+const launch=()=>chromium.launch({headless:true,timeout:30000,...(process.env.AXIS_TEST_CHROMIUM?{executablePath:process.env.AXIS_TEST_CHROMIUM,args:['--no-sandbox','--disable-dev-shm-usage','--single-process','--no-zygote']}:{})})
+let browser=await launch()
+async function closeContext(context){await context.close();if(process.env.AXIS_TEST_CHROMIUM){await browser.close();browser=await launch()}}
 await mkdir('visual-artifacts',{recursive:true})
 const failures=[]
 async function login(username,viewport={width:1280,height:900}){
@@ -33,6 +35,16 @@ try{
  await ticket.waitFor()
  assert.equal(await chef.getByText('QA-KOT-UNASSIGNED',{exact:true}).count(),0)
  await chef.getByText('Synthetic no onions',{exact:true}).waitFor()
+ await chef.getByLabel('Find kitchen ticket').fill('NO-MATCH')
+ assert.equal(await chef.locator('.hs-kot-card').count(),0)
+ await chef.getByRole('button',{name:'Clear filters',exact:true}).click()
+ await ticket.waitFor()
+ await chef.getByRole('button',{name:/^New /}).click()
+ assert.equal(await chef.locator('.hs-kitchen-column').count(),1)
+ await chef.getByRole('button',{name:/^All stages/}).click()
+ const [polled]=await Promise.all([chef.waitForResponse(r=>/hospitality-kitchen-tickets\/?$/.test(new URL(r.url()).pathname)&&r.request().method()==='GET',{timeout:20000}),chef.getByText('Auto-refresh every 15 seconds while visible.',{exact:true}).waitFor()])
+ assert.equal(polled.status(),200)
+
  await ticket.getByText('Synthetic QA Restaurant · Check QA-CHECK-ASSIGNED',{exact:true}).waitFor()
  for(const [label,action] of [['Mark seen','seen'],['Start preparation','start'],['Mark ready','ready']]){
   const [result]=await Promise.all([chef.waitForResponse(r=>new URL(r.url()).pathname.includes('/hospitality-kitchen-tickets/')&&new URL(r.url()).pathname.replace(/\/$/,'').endsWith('/'+action)&&r.request().method()==='POST'),ticket.getByRole('button',{name:label,exact:true}).click()])
@@ -45,7 +57,7 @@ try{
  const menu=chef.getByRole('navigation',{name:'Primary navigation'})
  await menu.getByRole('button',{name:'Kitchen queue',exact:true}).waitFor()
  assert.equal(await menu.locator('[data-route="pos-operations-management"]').count(),0)
- await current.context.close();current=undefined
+ await closeContext(current.context);current=undefined
  current=await login('qa-hotel-fb')
  const fb=current.page
  await fb.locator('.neo-workspace[data-route="pos-operations-management"]').waitFor()
@@ -63,7 +75,7 @@ try{
  assert.equal(await fb.getByText('QA-UNASSIGNED',{exact:true}).count(),0)
  assert.equal(await fb.getByRole('navigation',{name:'Primary navigation'}).getByRole('button',{name:'Kitchen queue',exact:true}).count(),0)
  await fb.screenshot({path:'visual-artifacts/real-fb-management.png',fullPage:true})
- await current.context.close();current=undefined
+ await closeContext(current.context);current=undefined
  current=await login('qa-hotel-controller',{width:390,height:844})
  const cc=current.page
  await cc.locator('.neo-workspace[data-route="dashboard"]').waitFor()
