@@ -343,3 +343,26 @@ def test_cashier_closing_records_count_without_financial_posting(operational_con
         "outlet": str(c["outlet_a"].pk), "opening_float": "10000.00",
     }, format="json")
     assert reopened.status_code == 201
+
+@pytest.mark.django_db
+def test_manager_creates_and_edits_pos_table_in_assigned_outlet(operational_context):
+    from apps.hospitality.models import POSTable
+    c = operational_context
+    manager, employee = c["staff"]("F&B Manager", "table-api-manager", c["a"])
+    OutletAssignment.objects.create(employee=employee, outlet=c["outlet_a"], is_active=True)
+    endpoint = "/api/v1/hospitality-pos-tables/"
+    payload = {"branch": str(c["a"].pk), "outlet": str(c["outlet_a"].pk),
+               "code": "GARDEN-01", "name": "Garden table", "seats": 5}
+    forbidden = manager.post(endpoint, dict(payload, outlet=str(c["outlet_b"].pk)), format="json")
+    assert forbidden.status_code in (400, 403), forbidden.data
+    unassigned = StoreLocation.objects.create(branch=c["a"], name="Unassigned restaurant")
+    assert manager.post(endpoint, dict(payload, outlet=str(unassigned.pk)), format="json").status_code == 403
+    assert c["bartender"].post(endpoint, payload, format="json").status_code == 403
+    created = manager.post(endpoint, payload, format="json")
+    assert created.status_code == 201, created.data
+    table_url = endpoint + str(created.data["id"]) + "/"
+    edited = manager.patch(table_url, {"seats": 6}, format="json")
+    assert edited.status_code == 200, edited.data
+    table = POSTable.objects.get(pk=created.data["id"])
+    assert table.seats == 6 and table.outlet_id == c["outlet_a"].pk
+    assert POSTable.objects.filter(code="GARDEN-01").count() == 1

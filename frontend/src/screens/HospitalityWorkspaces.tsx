@@ -379,6 +379,7 @@ export function BarPosWorkspace() {
   const openingCheckLock=useRef(false)
   const openingCheckDraft=useRef<Row|null>(null)
   const [openingUncertain,setOpeningUncertain]=useState(false)
+  const [posDialog,setPosDialog]=useState<'check'|'room'|null>(null)
   const [notes, setNotes] = useState('')
   const [selectedCheck, setSelectedCheck] = useState('')
   const [posPane,setPosPane]=useState<'selling'|'tabs'|'bill'|'settle'|'options'|'cashier'|'analytics'>('tabs')
@@ -512,7 +513,7 @@ export function BarPosWorkspace() {
       openingCheckDraft.current=null;setOpeningUncertain(false)
       setSuccess(retry?'Original check '+val(check.reference)+' recovered. Verify its recorded status.':'Check ' + val(check.reference) + ' opened. No payment or inventory movement has been posted.')
       setReference(''); setTableRef(''); setSelectedTable(''); setMembership(''); setPosReservation(''); setNotes('');setPax('')
-      await load();setSelectedCheck(val(check.id));setPosPane(check.status==='settled'?'settle':'selling')
+      await load();setSelectedCheck(val(check.id));setPosDialog(null);setPosPane(check.status==='settled'?'settle':'selling')
     } catch (e) {
       if(!retry&&e instanceof ApiHttpError&&[400,403,404,422].includes(e.status)){
         openingCheckDraft.current=null;setOpeningUncertain(false);setError(errorMessage(e))
@@ -567,13 +568,13 @@ export function BarPosWorkspace() {
     event.preventDefault()
     if(!outlet||!roomFolio||!canCreate||saving)return
     const existing=roomOptions.find(row=>val(row.id)===roomFolio)
-    if(existing?.open_check){setSelectedCheck(val(existing.open_check));return}
+    if(existing?.open_check){setSelectedCheck(val(existing.open_check));setPosDialog(null);setPosPane('selling');return}
     const id=roomRequest||crypto.randomUUID()
     setRoomRequest(id);setSaving(true);setError('')
     try{
       const check=await createBackendRecord('hospitality-pos-checks/open-room-service',{outlet,folio:roomFolio,request_id:id,note:roomNote.trim()})
       await load();setSelectedCheck(val(check.id));setRoomRequest('');setRoomOptions([]);setRoomFolio('');setRoomNote('')
-      setSuccess('Room service check opened. No charge posted yet.')
+      setPosDialog(null);setPosPane('selling');setSuccess('Room service check opened. No charge posted yet.')
     }catch(e){setError(errorMessage(e))}
     finally{setSaving(false)}
   }
@@ -1007,10 +1008,24 @@ export function BarPosWorkspace() {
       setSelectedTable(val(table.id));setSelectedCheck(openId);setPosPane(canOpenSession&&state==='bill_requested'?'settle':'selling');return
     }
     if(state==='to_clear'){setSelectedTable('');setSelectedCheck('');setTableRef('');setPosPane('tabs');setError('Confirm the table has been cleared before seating the next guests.');return}
-    if(state!=='available')return
+    if(state!=='available'||!canCreate)return
+    setError('');setSuccess('');setReference('');setMembership('');setNotes('');setPax('');setPosDialog('check')
     setSelectedTable(val(table.id));setTableRef(val(table.code));setSelectedCheck('');setPosPane('tabs')
     const booking = reservations.find(row => val(row.table) === val(table.id) && val(row.status) === 'reserved')
     setPosReservation(booking ? val(booking.id) : '')
+  }
+  const closePosDialog=()=>{
+    if(saving||billBusy||openingUncertain)return
+    setPosDialog(null);setError('')
+    if(posDialog==='check'){setSelectedTable('');setTableRef('');setPosReservation('');setReference('');setMembership('');setNotes('');setPax('')}
+  }
+  const startWalkIn=()=>{
+    if(!canCreate||!outlet||busy||saving||billBusy||openingUncertain||pendingAdd.current||addLock.current)return
+    setError('');setSuccess('');setSelectedCheck('');setSelectedTable('');setTableRef('');setPosReservation('');setReference('');setMembership('');setNotes('');setPax('');setPosDialog('check')
+  }
+  const startRoomService=()=>{
+    if(!canCreate||!outlet||busy||saving||billBusy||openingUncertain||pendingAdd.current||addLock.current)return
+    setError('');setSuccess('');setPosDialog('room');void loadRooms()
   }
   const outletTables = floorLoaded&&outlet?tables.filter(row => val(row.outlet) === outlet && row.is_active !== false):[]
   const floorCounts=tableServiceCounts(outletTables)
@@ -1054,45 +1069,46 @@ export function BarPosWorkspace() {
     </section>
     <div hidden={posPane!=='tabs'} className="hs-selling-pane">
     <section className="hs-panel hs-pos-floor">
-      <div className="hs-panel-head"><div><h2>Restaurant tables</h2><p className="axis-fb-hint">Select a table to open or resume its assigned check. Physical clearing is a service action, not a payment.</p></div><button className="hs-button" type="button" disabled={busy||saving||billBusy||openingUncertain||Boolean(pendingDraft)} onClick={()=>void load()}><Icon name="refresh" size={16}/>Refresh tables</button></div>
+      <div className="hs-panel-head"><div><h2>Restaurant tables</h2><p className="axis-fb-hint">Select a table to open or resume its assigned check. Physical clearing is a service action, not a payment.</p></div><div className="axis-pos-dialog-actions">{canCreate&&<><button type="button" className="hs-button hs-button-primary" disabled={!outlet||busy||saving||billBusy||openingUncertain||Boolean(pendingDraft)} onClick={startWalkIn}><Icon name="add" size={16}/>Walk-in</button><button type="button" className="hs-button" disabled={!outlet||busy||saving||billBusy||openingUncertain||Boolean(pendingDraft)} onClick={startRoomService}>Room service</button></>}<button className="hs-button" type="button" disabled={busy||saving||billBusy||openingUncertain||Boolean(pendingDraft)} onClick={()=>void load()}><Icon name="refresh" size={16}/>Refresh tables</button></div></div>
       {floorLoaded&&outlet&&<div className="axis-floor-summary" aria-label="Table status filters">{(['available','occupied','bill_requested','to_clear'] as const).map(state=><button key={state} type="button" className={'axis-table-'+state} aria-pressed={tableFilter===state} onClick={()=>setTableFilter(old=>old===state?'':state)}><span><i/>{tableServiceLabel[state]}</span><strong>{floorCounts[state]}</strong></button>)}</div>}
       <div className="hs-pos-table-grid" aria-busy={!floorLoaded||busy}>{visibleTables.map(table => {
         const openId=openTableCheck(table)
         const selected = selectedTable === val(table.id) || Boolean(openId&&selectedCheck===openId)
-        return <RestaurantTableCard key={val(table.id)} table={table} selected={selected} disabled={!floorLoaded||busy||saving||billBusy||openingUncertain||Boolean(pendingDraft)} onSelect={()=>chooseTable(table)} onClear={canTableService&&tableServiceState(table)==='to_clear'&&table.clear_check?()=>void tableServiceAction(val(table.clear_check),'clear-table'):undefined}/>
+        return <RestaurantTableCard key={val(table.id)} table={table} selected={selected} disabled={!floorLoaded||busy||saving||billBusy||openingUncertain||Boolean(pendingDraft)||(!canCreate&&tableServiceState(table)==='available')} onSelect={()=>chooseTable(table)} onClear={canTableService&&tableServiceState(table)==='to_clear'&&table.clear_check?()=>void tableServiceAction(val(table.clear_check),'clear-table'):undefined}/>
       })}{!floorLoaded?<div className="hs-empty">Table status unavailable. Refresh before selecting a table.</div>:!visibleTables.length&&<div className="hs-empty">{outletTables.length?'No tables match this status.':'No active tables for this outlet. A Bar Supervisor or F&B Manager can add them in POS management.'}</div>}</div>
 
     </section>
 
-      <div className="hs-columns">
-      <section className="hs-panel">
-        <div className="hs-panel-head"><h2>Outlet and new check</h2><span>Assignment required</span></div>
-        <form className="hs-panel-body hs-booking-form" onSubmit={e => void submit(e)}>
+      {posDialog==='check'&&<FrontOfficeDialog title={selectedTable?'Open table check · '+tableRef:'Open walk-in check'} subtitle={val(outlets.find(row=>val(row.id)===outlet)?.name)||'Assigned outlet'} busy={saving||billBusy||openingUncertain} onClose={closePosDialog}
+        footer={<><button className="hs-button" type="button" disabled={saving||billBusy||openingUncertain} onClick={closePosDialog}>Cancel</button><button form="axis-pos-open-check" className="hs-button hs-button-primary" disabled={!canCreate||!outlet||!propertyId||busy||saving||billBusy} type="submit"><Icon name="add" size={16}/>{saving?'Opening…':openingUncertain?'Recover original check':'Open POS check'}</button></>}>
+        <Notice message={error}/>
+        <form id="axis-pos-open-check" className="hs-booking-form" onSubmit={e => void submit(e)}>
 
           <label>Number of Pax<input type="number" min="1" max="255" step="1" value={pax} disabled={!canCreate||saving||openingUncertain} onChange={e=>setPax(e.target.value)} placeholder="Optional; booking party size used if available"/></label>
           <label>Check reference (optional)<input value={reference} maxLength={60} disabled={!canCreate || saving || openingUncertain} onChange={e => setReference(e.target.value)} placeholder="Generated when empty"/></label>
-          <label>Table / walk-in reference<input value={tableRef} maxLength={30} disabled={!canCreate || saving || openingUncertain} onChange={e => {setTableRef(e.target.value);setSelectedTable('');setPosReservation('')}} placeholder="Select a table above or enter Walk-in"/></label>
+          <label>Table / walk-in reference<input value={tableRef} maxLength={30} readOnly={Boolean(selectedTable)} disabled={!canCreate || saving || openingUncertain} onChange={e => {setTableRef(e.target.value);setSelectedTable('');setPosReservation('')}} placeholder="Select a table above or enter Walk-in"/></label>
           <label>POS member (optional)<select value={membership} disabled={!canCreate || saving || openingUncertain} onChange={e => setMembership(e.target.value)}><option value="">Walk-in customer</option>{memberships.filter(row=>row.is_active!==false).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.membership_number)} · {val(row.name)}</option>)}</select></label>
           <label>Restaurant reservation (optional)<select value={posReservation} disabled={!canCreate || saving || openingUncertain} onChange={e => {const id=e.target.value;setPosReservation(id);const booking=reservations.find(row=>val(row.id)===id);if(booking?.table){setSelectedTable(val(booking.table));setTableRef(val(booking.table_code))}}}><option value="">None</option>{reservations.filter(row=>val(row.outlet)===outlet&&val(row.status)==='reserved').map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.reference)} · {val(row.guest_name)}{row.table_code?` · ${val(row.table_code)}`:''}</option>)}</select></label>
           <label>Internal notes<textarea value={notes} rows={2} disabled={!canCreate || saving || openingUncertain} onChange={e => setNotes(e.target.value)}/></label>
-          <button className="hs-button hs-button-primary" disabled={!canCreate || !outlet || !propertyId || busy || saving} type="submit"><Icon name="add" size={16}/>{saving ? 'Opening…' : openingUncertain ? 'Recover original check' : 'Open POS check'}</button>
-          {!canCreate && <Notice message="This role can view assigned checks but cannot open new ones." kind="info"/>}
-          {!outlets.length && !busy && <Notice message="No assigned outlets. Ask the system administrator to assign your employee to a bar or restaurant outlet." kind="info"/>}
         </form>
-        {canCreate&&<div className="hs-panel-body"><h3>Room Service</h3><button className="hs-button" type="button" disabled={openingUncertain||!outlet||saving} onClick={()=>void loadRooms()}>Load occupied rooms</button>
-          <form className="hs-booking-form" onSubmit={e=>void openRoomService(e)}>
+      </FrontOfficeDialog>}
+      {posDialog==='room'&&<FrontOfficeDialog title="Room service" subtitle="Select an occupied room with an open guest folio." busy={saving||billBusy} onClose={closePosDialog}
+        footer={<><button className="hs-button" type="button" disabled={saving||billBusy} onClick={closePosDialog}>Cancel</button><button form="axis-pos-open-room" className="hs-button hs-button-primary" type="submit" disabled={openingUncertain||!roomFolio||saving||billBusy}>{roomOptions.find(row=>val(row.id)===roomFolio)?.open_check?'Resume room order':'Open room service order'}</button></>}>
+        <Notice message={error}/><button className="hs-button" type="button" disabled={openingUncertain||!outlet||saving} onClick={()=>void loadRooms()}>Refresh occupied rooms</button>
+          <form id="axis-pos-open-room" className="hs-booking-form" onSubmit={e=>void openRoomService(e)}>
             <label>Occupied guest room<select value={roomFolio} disabled={saving} onChange={e=>{setRoomFolio(e.target.value);setRoomRequest('')}}><option value="">Choose room with open folio</option>{roomOptions.map(row=><option key={val(row.id)} value={val(row.id)}>Room {val(row.room)}{row.open_check?' · Open order':''}</option>)}</select></label>
             <label>Room service note<input maxLength={250} value={roomNote} onChange={e=>{setRoomNote(e.target.value);setRoomRequest('')}} disabled={saving}/></label>
-            <button className="hs-button hs-button-primary" disabled={openingUncertain||!roomFolio||saving}>{roomOptions.find(row=>val(row.id)===roomFolio)?.open_check?'Resume room order':'Open room service order'}</button>
-          </form><Notice message="Delivery confirmation does not post payment. Matching approved guest folio settlement remains required." kind="info"/></div>}
-      </section>
-
+          </form>
+        <Notice message="Delivery confirmation does not post payment. Matching approved guest folio settlement remains required." kind="info"/>
+      </FrontOfficeDialog>}
+      {!canCreate&&<Notice message="This role can view assigned checks but cannot open new ones." kind="info"/>}
+      {!outlets.length&&!busy&&<Notice message="No assigned outlets. Ask the system administrator to assign your employee to a bar or restaurant outlet." kind="info"/>}
       <section className="hs-panel">
         <div className="hs-panel-head"><h2>Check register</h2><span>{selectedChecks.length} checks</span></div>
         <div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Reference</th><th>Outlet</th><th>Tab / table</th><th>Status</th></tr></thead>
           <tbody>{selectedChecks.map(r => <tr key={val(r.id)} className={selectedCheck===val(r.id) ? "hs-selected" : ""}><td><button type="button" className="hs-link" disabled={saving||billBusy} onClick={() => {setSelectedCheck(val(r.id));setPosPane(r.status==='open'?'selling':'settle')}}>{val(r.reference)}</button></td><td>{outlets.find(o => val(o.id) === val(r.outlet))?.name || '—'}</td><td>{val(r.table_reference) || 'Walk-in'}</td><td><span className="hs-pill">{val(r.status)}</span></td></tr>)}</tbody></table>{!busy && !selectedChecks.length && <div className="hs-empty">No checks for the selected outlet.</div>}</div>
 
-      </section></div>
+      </section>
     </div>
     <div hidden={posPane!=='selling'} className="hs-selling-pane">
       {!readyCheck&&<Notice message={selectedCheck?'Loading current order…':'Open or select an order in TABS first.'} kind="info"/>}
@@ -1269,6 +1285,7 @@ function ScopedPOSManagement() {
   const [outlet, setOutlet] = useState('')
   const [table, setTable] = useState({code:'', name:'', seats:'2', sort_order:'0'})
   const [editingTable,setEditingTable]=useState('')
+  const [manageDialog,setManageDialog]=useState<'table'|'member'|'reservation'|null>(null)
   const [member, setMember] = useState({name:'', phone:'', email:'', membership_number:'', notes:''})
   const [reservation, setReservation] = useState({reference:'', table:'', membership:'', guest_name:'', guest_phone:'', booked_for:'', party_size:'2', notes:''})
   const [busy, setBusy] = useState(false)
@@ -1299,7 +1316,7 @@ function ScopedPOSManagement() {
         if(!existing||val(existing.outlet)!==outlet||tableServiceState(existing)!=='available'||!app.user.permissions.includes('hospitality.change_postable'))throw Error('Only an available table in the selected outlet can be edited.')
         await updateBackendRecord('hospitality-pos-tables',editingTable,{code:table.code.trim(),name:table.name.trim(),seats:table.seats,sort_order:table.sort_order})
       }else await createBackendRecord('hospitality-pos-tables', {branch:propertyId,outlet,code:table.code.trim(),name:table.name.trim(),seats:table.seats,sort_order:table.sort_order,is_active:true})
-      setTable({code:'',name:'',seats:'2',sort_order:'0'});setEditingTable('');setSuccess(editingTable?'POS table updated.':'POS table added to the selected outlet.');await load()
+      setTable({code:'',name:'',seats:'2',sort_order:'0'});setEditingTable('');setManageDialog(null);setSuccess(editingTable?'POS table updated.':'POS table added to the selected outlet.');await load()
     } catch(e) {setError(errorMessage(e))}
     finally {setSaving(false)}
   }
@@ -1309,7 +1326,7 @@ function ScopedPOSManagement() {
     setSaving(true);setError('');setSuccess('')
     try {
       await createBackendRecord('hospitality-pos-memberships/register', member)
-      setMember({name:'',phone:'',email:'',membership_number:'',notes:''});setSuccess('POS membership registered.');await load()
+      setMember({name:'',phone:'',email:'',membership_number:'',notes:''});setManageDialog(null);setSuccess('POS membership registered.');await load()
     } catch(e) {setError(errorMessage(e))}
     finally {setSaving(false)}
   }
@@ -1323,31 +1340,34 @@ function ScopedPOSManagement() {
         reference:reservation.reference.trim()||generateRef('TBL'),guest_name:reservation.guest_name.trim(),guest_phone:reservation.guest_phone.trim(),
         booked_for:reservation.booked_for,party_size:reservation.party_size,notes:reservation.notes,
       })
-      setReservation({reference:'',table:'',membership:'',guest_name:'',guest_phone:'',booked_for:'',party_size:'2',notes:''});setSuccess('Restaurant reservation saved.');await load()
+      setReservation({reference:'',table:'',membership:'',guest_name:'',guest_phone:'',booked_for:'',party_size:'2',notes:''});setManageDialog(null);setSuccess('Restaurant reservation saved.');await load()
     } catch(e) {setError(errorMessage(e))}
     finally {setSaving(false)}
   }
+  const closeManageDialog=()=>{if(saving)return;setManageDialog(null);setError('');setEditingTable('');setTable({code:'',name:'',seats:'2',sort_order:'0'});setMember({name:'',phone:'',email:'',membership_number:'',notes:''});setReservation({reference:'',table:'',membership:'',guest_name:'',guest_phone:'',booked_for:'',party_size:'2',notes:''})}
+  const showManageDialog=(dialog:'table'|'member'|'reservation')=>{if(saving||busy)return;setError('');setSuccess('');setManageDialog(dialog)}
   const selectedTables = tables.filter(row=>!outlet||val(row.outlet)===outlet)
   return <div className="hs-workspace">
     <PageHeader eyebrow="Food & beverage · POS management" title="POS Membership, Reservations & Tables" subtitle="Maintain the POS master data that powers the table-first restaurant ordering flow." refresh={()=>void load()} busy={busy||saving}/>
     <Notice message={error}/><Notice message={success} kind="success"/>
-    <div className="hs-columns hs-pos-management-grid">
-      <section className="hs-panel"><div className="hs-panel-head"><h2>POS tables</h2><span>{selectedTables.length} configured</span></div><form className="hs-panel-body hs-booking-form" onSubmit={e=>void saveTable(e)}>
-        <label>Outlet<select value={outlet} disabled={saving} onChange={e=>{setOutlet(e.target.value);setEditingTable('');setTable({code:'',name:'',seats:'2',sort_order:'0'})}}><option value="">Choose outlet</option>{outlets.map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.name)}</option>)}</select></label>
+    {manageDialog==='reservation'&&<FrontOfficeDialog title="New restaurant reservation" subtitle={val(outlets.find(row=>val(row.id)===outlet)?.name)} busy={saving} onClose={closeManageDialog} footer={<><button className="hs-button" type="button" disabled={saving} onClick={closeManageDialog}>Cancel</button><button form="axis-pos-reservation" type="submit" className="hs-button hs-button-primary" disabled={saving||!outlet||!reservation.guest_name.trim()||!reservation.booked_for}>Save reservation</button></>}><Notice message={error}/><form id="axis-pos-reservation" className="hs-booking-form" onSubmit={e=>void saveReservation(e)}>
+      <label>Reference (optional)<input value={reservation.reference} maxLength={60} disabled={saving} onChange={e=>setReservation({...reservation,reference:e.target.value})} placeholder="Generated when empty"/></label><label>Guest name<input value={reservation.guest_name} maxLength={180} disabled={saving} onChange={e=>setReservation({...reservation,guest_name:e.target.value})}/></label><label>Phone<input value={reservation.guest_phone} maxLength={30} disabled={saving} onChange={e=>setReservation({...reservation,guest_phone:e.target.value})}/></label><label>Booked for<input type="datetime-local" value={reservation.booked_for} disabled={saving} onChange={e=>setReservation({...reservation,booked_for:e.target.value})}/></label><label>Party size<input type="number" min="1" max="255" value={reservation.party_size} disabled={saving} onChange={e=>setReservation({...reservation,party_size:e.target.value})}/></label><label>Table<select value={reservation.table} disabled={saving} onChange={e=>setReservation({...reservation,table:e.target.value})}><option value="">Allocate later</option>{selectedTables.map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.code)} · {val(row.seats)} seats</option>)}</select></label><label>Member<select value={reservation.membership} disabled={saving} onChange={e=>setReservation({...reservation,membership:e.target.value})}><option value="">Walk-in guest</option>{memberships.filter(row=>row.is_active!==false).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.membership_number)} · {val(row.name)}</option>)}</select></label><label className="hs-pos-reservation-note">Notes<textarea rows={2} value={reservation.notes} disabled={saving} onChange={e=>setReservation({...reservation,notes:e.target.value})}/></label></form></FrontOfficeDialog>}
+    {manageDialog==='member'&&<FrontOfficeDialog title="Register POS member" busy={saving} onClose={closeManageDialog} footer={<><button className="hs-button" type="button" disabled={saving} onClick={closeManageDialog}>Cancel</button><button form="axis-pos-member" type="submit" className="hs-button hs-button-primary" disabled={saving||!member.name.trim()||!member.membership_number.trim()}>Register member</button></>}><Notice message={error}/><form id="axis-pos-member" className="hs-booking-form" onSubmit={e=>void saveMember(e)}>
+        <label>Member name<input value={member.name} maxLength={200} disabled={saving} onChange={e=>setMember({...member,name:e.target.value})}/></label><label>Membership number<input value={member.membership_number} maxLength={40} disabled={saving} onChange={e=>setMember({...member,membership_number:e.target.value})} placeholder="MEM-001"/></label>
+        <div className="hs-fields"><label>Phone<input value={member.phone} maxLength={30} disabled={saving} onChange={e=>setMember({...member,phone:e.target.value})}/></label><label>Email<input type="email" value={member.email} disabled={saving} onChange={e=>setMember({...member,email:e.target.value})}/></label></div><label>Notes<textarea rows={2} value={member.notes} maxLength={250} disabled={saving} onChange={e=>setMember({...member,notes:e.target.value})}/></label>
+        </form></FrontOfficeDialog>}
+    {manageDialog==='table'&&<FrontOfficeDialog title={editingTable?'Edit POS table':'Add POS table'} subtitle={val(outlets.find(row=>val(row.id)===outlet)?.name)} busy={saving} onClose={closeManageDialog} footer={<><button className="hs-button" type="button" disabled={saving} onClick={closeManageDialog}>Cancel</button><button form="axis-pos-table" type="submit" className="hs-button hs-button-primary" disabled={!canManage||!outlet||!table.code.trim()||saving}>{editingTable?'Save table':'Add table'}</button></>}><Notice message={error}/><form id="axis-pos-table" className="hs-booking-form" onSubmit={e=>void saveTable(e)}>
+
         <label>Table code<input value={table.code} maxLength={30} disabled={!canManage||saving} onChange={e=>setTable({...table,code:e.target.value})} placeholder="T01"/></label>
         <label>Display name (optional)<input value={table.name} maxLength={100} disabled={!canManage||saving} onChange={e=>setTable({...table,name:e.target.value})} placeholder="Garden table"/></label>
         <div className="hs-fields"><label>Seats<input type="number" min="1" max="255" value={table.seats} disabled={!canManage||saving} onChange={e=>setTable({...table,seats:e.target.value})}/></label><label>Display order<input type="number" min="0" value={table.sort_order} disabled={!canManage||saving} onChange={e=>setTable({...table,sort_order:e.target.value})}/></label></div>
-        <button className="hs-button hs-button-primary" disabled={!canManage||!outlet||!table.code.trim()||saving}>{editingTable?'Save table':'Add table'}</button>{editingTable&&<button type="button" className="hs-button" disabled={saving} onClick={()=>{setEditingTable('');setTable({code:'',name:'',seats:'2',sort_order:'0'})}}>Cancel edit</button>}
-      </form><div className="axis-fb-manager-table-grid">{selectedTables.map(row=><RestaurantTableCard key={val(row.id)} table={row} selected={editingTable===val(row.id)} configuration={row.is_active===false} disabled={!canManage||row.is_active===false||tableServiceState(row)!=='available'||saving||busy} onSelect={()=>{if(!app.user.permissions.includes('hospitality.change_postable'))return;setEditingTable(val(row.id));setOutlet(val(row.outlet));setTable({code:val(row.code),name:val(row.name),seats:val(row.seats),sort_order:val(row.sort_order)})}}/>)}</div><div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Code</th><th>Name</th><th>Seats</th><th>Active</th></tr></thead><tbody>{selectedTables.map(row=><tr key={val(row.id)}><td><strong>{val(row.code)}</strong></td><td>{val(row.name)||'—'}</td><td>{val(row.seats)}</td><td><span className="hs-pill">{row.is_active===false?'inactive':'active'}</span></td></tr>)}</tbody></table></div></section>
-      <section className="hs-panel"><div className="hs-panel-head"><h2>POS membership</h2><span>Customer loyalty directory</span></div><form className="hs-panel-body hs-booking-form" onSubmit={e=>void saveMember(e)}>
-        <label>Member name<input value={member.name} maxLength={200} disabled={saving} onChange={e=>setMember({...member,name:e.target.value})}/></label><label>Membership number<input value={member.membership_number} maxLength={40} disabled={saving} onChange={e=>setMember({...member,membership_number:e.target.value})} placeholder="MEM-001"/></label>
-        <div className="hs-fields"><label>Phone<input value={member.phone} maxLength={30} disabled={saving} onChange={e=>setMember({...member,phone:e.target.value})}/></label><label>Email<input type="email" value={member.email} disabled={saving} onChange={e=>setMember({...member,email:e.target.value})}/></label></div><label>Notes<textarea rows={2} value={member.notes} maxLength={250} disabled={saving} onChange={e=>setMember({...member,notes:e.target.value})}/></label>
-        <button className="hs-button hs-button-primary" disabled={saving||!member.name.trim()||!member.membership_number.trim()}>Register member</button>
-      </form><div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Number</th><th>Member</th><th>Phone</th><th>Status</th></tr></thead><tbody>{memberships.map(row=><tr key={val(row.id)}><td><strong>{val(row.membership_number)}</strong></td><td>{val(row.name)}</td><td>{val(row.phone)||'—'}</td><td><span className="hs-pill">{row.is_active===false?'inactive':'active'}</span></td></tr>)}</tbody></table></div></section>
+        </form></FrontOfficeDialog>}
+    <section className="hs-panel"><div className="hs-panel-body axis-pos-dialog-actions"><label>Assigned outlet<select value={outlet} disabled={saving||busy} onChange={e=>{setOutlet(e.target.value);setReservation(old=>({...old,table:''}));setEditingTable('')}}><option value="">Choose outlet</option>{outlets.map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.name)}</option>)}</select></label></div></section>
+    <div className="hs-columns hs-pos-management-grid">
+      <section className="hs-panel"><div className="hs-panel-head"><h2>POS tables</h2><div className="axis-pos-dialog-actions"><span>{selectedTables.length} configured</span>{canManage&&<button type="button" className="hs-button hs-button-primary" disabled={!outlet||saving||busy} onClick={()=>showManageDialog('table')}>Add table</button>}</div></div><div className="axis-fb-manager-table-grid">{selectedTables.map(row=><RestaurantTableCard key={val(row.id)} table={row} selected={editingTable===val(row.id)} configuration={row.is_active===false} disabled={!canManage||row.is_active===false||tableServiceState(row)!=='available'||saving||busy} onSelect={()=>{if(!app.user.permissions.includes('hospitality.change_postable'))return;showManageDialog('table');setEditingTable(val(row.id));setOutlet(val(row.outlet));setTable({code:val(row.code),name:val(row.name),seats:val(row.seats),sort_order:val(row.sort_order)})}}/>)}</div><div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Code</th><th>Name</th><th>Seats</th><th>Active</th></tr></thead><tbody>{selectedTables.map(row=><tr key={val(row.id)}><td><strong>{val(row.code)}</strong></td><td>{val(row.name)||'—'}</td><td>{val(row.seats)}</td><td><span className="hs-pill">{row.is_active===false?'inactive':'active'}</span></td></tr>)}</tbody></table></div></section>
+      <section className="hs-panel"><div className="hs-panel-head"><h2>POS membership</h2><div className="axis-pos-dialog-actions"><span>Customer loyalty directory</span><button type="button" className="hs-button hs-button-primary" disabled={saving||busy} onClick={()=>showManageDialog('member')}>Register member</button></div></div><div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Number</th><th>Member</th><th>Phone</th><th>Status</th></tr></thead><tbody>{memberships.map(row=><tr key={val(row.id)}><td><strong>{val(row.membership_number)}</strong></td><td>{val(row.name)}</td><td>{val(row.phone)||'—'}</td><td><span className="hs-pill">{row.is_active===false?'inactive':'active'}</span></td></tr>)}</tbody></table></div></section>
     </div>
-    <section className="hs-panel"><div className="hs-panel-head"><h2>New POS reservation</h2><span>Restaurant table booking, separate from room reservations</span></div><form className="hs-panel-body hs-pos-reservation-form" onSubmit={e=>void saveReservation(e)}>
-      <label>Outlet<select value={outlet} disabled={saving} onChange={e=>setOutlet(e.target.value)}><option value="">Choose outlet</option>{outlets.map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.name)}</option>)}</select></label><label>Reference (optional)<input value={reservation.reference} maxLength={60} disabled={saving} onChange={e=>setReservation({...reservation,reference:e.target.value})} placeholder="Generated when empty"/></label><label>Guest name<input value={reservation.guest_name} maxLength={180} disabled={saving} onChange={e=>setReservation({...reservation,guest_name:e.target.value})}/></label><label>Phone<input value={reservation.guest_phone} maxLength={30} disabled={saving} onChange={e=>setReservation({...reservation,guest_phone:e.target.value})}/></label><label>Booked for<input type="datetime-local" value={reservation.booked_for} disabled={saving} onChange={e=>setReservation({...reservation,booked_for:e.target.value})}/></label><label>Party size<input type="number" min="1" max="255" value={reservation.party_size} disabled={saving} onChange={e=>setReservation({...reservation,party_size:e.target.value})}/></label><label>Table<select value={reservation.table} disabled={saving} onChange={e=>setReservation({...reservation,table:e.target.value})}><option value="">Allocate later</option>{selectedTables.map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.code)} · {val(row.seats)} seats</option>)}</select></label><label>Member<select value={reservation.membership} disabled={saving} onChange={e=>setReservation({...reservation,membership:e.target.value})}><option value="">Walk-in guest</option>{memberships.filter(row=>row.is_active!==false).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.membership_number)} · {val(row.name)}</option>)}</select></label><label className="hs-pos-reservation-note">Notes<textarea rows={2} value={reservation.notes} disabled={saving} onChange={e=>setReservation({...reservation,notes:e.target.value})}/></label><button className="hs-button hs-button-primary" disabled={saving||!outlet||!reservation.guest_name.trim()||!reservation.booked_for}>Save reservation</button>
-    </form><div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Reference</th><th>Guest</th><th>Booked for</th><th>Table</th><th>Party</th><th>Status</th></tr></thead><tbody>{reservations.filter(row=>!outlet||val(row.outlet)===outlet).map(row=><tr key={val(row.id)}><td><strong>{val(row.reference)}</strong></td><td>{val(row.guest_name)}</td><td>{val(row.booked_for).replace('T',' ')}</td><td>{val(row.table_code)||'Unallocated'}</td><td>{val(row.party_size)}</td><td><span className="hs-pill">{val(row.status).replace('_',' ')}</span></td></tr>)}</tbody></table></div></section>
+    <section className="hs-panel"><div className="hs-panel-head"><h2>Restaurant reservations</h2><div className="axis-pos-dialog-actions"><span>Separate from room reservations</span><button type="button" className="hs-button hs-button-primary" disabled={!outlet||saving||busy} onClick={()=>showManageDialog('reservation')}>New reservation</button></div></div><div className="hs-table-wrap"><table className="hs-table"><thead><tr><th>Reference</th><th>Guest</th><th>Booked for</th><th>Table</th><th>Party</th><th>Status</th></tr></thead><tbody>{reservations.filter(row=>!outlet||val(row.outlet)===outlet).map(row=><tr key={val(row.id)}><td><strong>{val(row.reference)}</strong></td><td>{val(row.guest_name)}</td><td>{val(row.booked_for).replace('T',' ')}</td><td>{val(row.table_code)||'Unallocated'}</td><td>{val(row.party_size)}</td><td><span className="hs-pill">{val(row.status).replace('_',' ')}</span></td></tr>)}</tbody></table></div></section>
   </div>
 }
 
