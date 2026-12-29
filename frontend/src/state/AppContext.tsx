@@ -30,6 +30,7 @@ import { clearRegisterViews } from '../features/shared/registerContinuity'
 import { runGuardedNavigation } from '../features/shared/navigationGuard'
 import { requiresSharedSnapshot,type SnapshotMode } from '../features/shared/workspaceIsolation'
 import type {SnapshotResourceStatus} from '../features/shared/snapshotReadPlan'
+import type {FrontOfficeFocus} from '../features/shared/frontOfficeExperience'
 import { sameAuthority } from '../features/shared/sessionAuthority'
 
 export type Screen = 'login' | 'launchpad' | 'app'
@@ -59,6 +60,7 @@ interface AppState {
   currentBranch: string
   crumb: string
   searchTerm: string
+  frontOfficeFocus: (FrontOfficeFocus & {route:string;scope:string}) | null
   itemCategoryFilter: ItemCategoryFilter | null
   form: FormTarget | null
   formSaving: boolean
@@ -95,7 +97,8 @@ export interface AppContextValue extends AppState {
   enterHR: () => void
   logout: () => void
   gotoModules: () => void
-  navTo: (route: string, label: string) => void
+  navTo: (route: string, label: string, focus?: FrontOfficeFocus) => void
+  consumeFrontOfficeFocus: () => void
   setTab: (tab: Tab) => void
   // appearance
   toggleMode: () => void
@@ -265,6 +268,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     crumb: initialRoute === initialLanding.route ? initialLanding.crumb : labelForRoute(initialRoute),
     searchTerm: '',
     itemCategoryFilter: null,
+    frontOfficeFocus: null,
     form: null,
     formSaving: false,
     confirm: null,
@@ -846,14 +850,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const landing = operationsLandingFor(user)
       patch({ screen: 'app', activeModule: landing.route.startsWith('hr-') ? 'hr' : 'operations', route: landing.route, navActive: landing.route, crumb: landing.crumb,form:null,confirm:null,detail:null })
     }),
-    navTo: (route, label) => {
+    consumeFrontOfficeFocus: () => patch({frontOfficeFocus:null}),
+    navTo: (route, label, focus) => {
       if(route===state.route)return
       guardNavigation(()=>{
       if (!canAccessRoute(user, route)) {
         showWorkflowAlert('Access restricted', `${label || 'This area'} is not available to the ${user.role} role.`, 'warning')
         return
       }
-      patch({ route, navActive: route, crumb: label || '', searchTerm: '', itemCategoryFilter: null, detail: null,form:null,confirm:null })
+      patch({ route, navActive: route, crumb: label || '', searchTerm: '', itemCategoryFilter: null, detail: null,form:null,confirm:null,frontOfficeFocus:focus?{...focus,route,scope:[getSessionGeneration(),user.id,user.branchId,state.currentBranch].join('|')}:null })
       })
     },
     setTab: (tab) => patch({ tab }),

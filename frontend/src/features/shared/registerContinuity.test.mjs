@@ -29,7 +29,7 @@ test('navigation and dirty form protections remain connected',()=>{
  assert.match(ctx,/CustomEvent\('hotel:before-navigation',\{cancelable:true,detail:\{resume\}\}\)/)
  assert.match(ctx,/runGuardedNavigation\(canNavigate,action,captureSessionGuard\(\)\)/)
  assert.match(ctx,/runGuardedNavigation\(canNavigate,resume,valid\)/)
- assert.match(ctx,/navTo: \(route, label\) => \{[\s\S]*?guardNavigation\(/)
+ assert.match(ctx,/navTo: \(route, label, focus\) => \{[\s\S]*?guardNavigation\(/)
  assert.match(ctx,/clearRegisterViews\(\)/)
 })
 
