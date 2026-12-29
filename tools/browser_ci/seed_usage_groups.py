@@ -167,6 +167,22 @@ photo_recipe=Recipe.objects.create(name="QA catalogue grilled chicken",outlet=re
                                   target_food_cost_percent=30,selling_price=12500,status=Recipe.STATUS_PUBLISHED)
 POSMenuProfile.objects.create(recipe=photo_recipe,category="Mains")
 POSTable.objects.create(branch=buyer.branch,outlet=restaurant,code="QA-AVAILABLE",name="Available test table",seats=2)
+# An occupied fictional room permits exercising the real room-service popup.
+from datetime import timedelta
+from django.utils import timezone
+from apps.customers.models import Customer
+from apps.hospitality.models import RoomType, Room, Reservation, PropertyGuest, GuestFolio
+rs_type = RoomType.objects.create(branch=buyer.branch, code="QA-RS", name="Synthetic room service type")
+rs_room = Room.objects.create(branch=buyer.branch, room_type=rs_type, number="QA-RS-01",
+                              status=Room.STATUS_OCCUPIED, housekeeping_status="inspected")
+rs_guest = Customer.objects.create(name="Synthetic QA room guest")
+PropertyGuest.objects.create(branch=buyer.branch, customer=rs_guest, registered_by=fb_manager)
+rs_stay = Reservation.objects.create(branch=buyer.branch, customer=rs_guest, room=rs_room,
+                                     reference="QA-ROOM-SERVICE-STAY", arrival_date=timezone.localdate(),
+                                     departure_date=timezone.localdate()+timedelta(days=2),
+                                     status=Reservation.STATUS_CHECKED_IN)
+GuestFolio.objects.create(branch=buyer.branch, reservation=rs_stay, opened_by=fb_manager)
+
 
 # Retail till closing and manager review: a five-day-old open synthetic till.
 # The cash pilot stays disabled for this browser fixture, so no real checkout
