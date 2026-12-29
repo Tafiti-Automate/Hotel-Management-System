@@ -51,7 +51,13 @@ try{
  await fb.locator('.neo-workspace[data-route="pos-operations-management"]').waitFor()
  await fb.getByRole('heading',{name:'POS Membership, Reservations & Tables'}).waitFor()
  await fb.getByRole('option',{name:'Synthetic QA Restaurant',exact:true}).first().waitFor({state:'attached'})
- assert.equal(await fb.getByRole('option',{name:'Synthetic QA Restaurant',exact:true}).count(),2,'Assigned outlet appears in table and reservation selects')
+ assert.equal(await fb.getByRole('option',{name:'Synthetic QA Restaurant',exact:true}).count(),1,'One assigned outlet controls table and reservation panels')
+ for(const [action,title] of [['Add table','Add POS table'],['New reservation','New restaurant reservation']]){
+  await fb.getByRole('button',{name:action,exact:true}).click()
+  const dialog=fb.getByRole('dialog',{name:title,exact:true})
+  await dialog.getByText('Synthetic QA Restaurant',{exact:true}).waitFor()
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click()
+ }
  assert.equal(await fb.getByRole('option',{name:'Synthetic Unassigned Restaurant',exact:true}).count(),0)
  await fb.locator('table').getByText('QA-ASSIGNED',{exact:true}).waitFor()
  assert.equal(await fb.getByText('QA-UNASSIGNED',{exact:true}).count(),0)
