@@ -1,3 +1,4 @@
+import {confirmAction} from '../lib/systemDialogs'
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Icon } from '../components/Icon'
 import ProcurementProgress from '../components/ProcurementProgress'
@@ -117,7 +118,7 @@ export default function StorePurchaseRequests() {
   }
 
   const cancelRequest = async (request: Row) => {
-    if (!window.confirm(`Cancel purchase request ${id(request.requisition_number)}?`)) return
+    if (!(await confirmAction(`Cancel purchase request ${id(request.requisition_number)}?`))) return
     setBusy(true)
     try {
       await runBackendAction('requisitions', id(request.id), 'cancel-store-purchase-request', { comments: 'Cancelled by Store Keeper before Procurement processing.' })

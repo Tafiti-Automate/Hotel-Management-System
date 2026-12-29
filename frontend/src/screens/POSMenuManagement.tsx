@@ -1,3 +1,4 @@
+import {confirmAction} from '../lib/systemDialogs'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { readBackendPayload, createBackendRecord, errorMessage, captureSessionGuard } from '../lib/api'
 import type { Row } from '../lib/data'
@@ -62,11 +63,11 @@ export default function POSMenuManagement(){
  useEffect(()=>{void load();return()=>{listSeq.current++}},[load])
  useEffect(()=>()=>{detailSeq.current++},[])
  const closeEditor=()=>{detailSeq.current++;setPhotoFile(null);setRemovePhoto(false);setSelected('');setDetail(null);setDetailLoading(false);setDetailError('');setNotice('')}
- const requestClose=()=>{if(!saving&&(!changed||window.confirm('Discard unsaved menu changes?')))closeEditor()}
+ const requestClose=async ()=>{if(!saving&&(!changed||(await confirmAction('Discard unsaved menu changes?'))))closeEditor()}
  useDrawerFocus(editorRef,Boolean(selected),requestClose,saving)
  const getDetail=async(id:string)=>{
   if(saving||saveLock.current)return
-  if(changed&&!window.confirm('Discard unsaved menu changes?'))return
+  if(changed&&!(await confirmAction('Discard unsaved menu changes?')))return
   const seq=++detailSeq.current,current=captureSessionGuard()
   setSelected(id);setDetail(null);setDetailLoading(true);setDetailTab('details');setPhotoFile(null);setRemovePhoto(false);setDetailError('');setNotice('')
   try{
@@ -79,7 +80,7 @@ export default function POSMenuManagement(){
  const save=async()=>{
   if(!item||!editable||!changed||form.reason.trim().length<12||saveLock.current)return
   if(!form.selling_price.trim()||!Number.isFinite(Number(form.selling_price))||Number(form.selling_price)<0){setDetailError('Enter a valid non-negative selling price.');setDetailTab('pricing');return}
-  if(!window.confirm('Save these menu changes? Existing order prices will remain unchanged.'))return
+  if(!(await confirmAction('Save these menu changes? Existing order prices will remain unchanged.')))return
   saveLock.current=true;setSaving(true);setDetailError('');setNotice('')
   const current=captureSessionGuard(),seq=detailSeq.current,id=show(item.id)
   try{

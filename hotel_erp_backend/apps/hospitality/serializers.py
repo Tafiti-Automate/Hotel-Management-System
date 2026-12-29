@@ -1,5 +1,6 @@
 """Narrow operational serializers: no guest PII beyond the customer identifier."""
 from rest_framework import serializers
+from core.phone_validation import normalize_contact_phone
 
 from apps.hospitality.models import (
     CashierSession, GuestFolio, KitchenOrderTicket, KitchenOrderTicketLine,
@@ -9,9 +10,11 @@ from apps.hospitality.models import (
 
 
 class RoomTypeSerializer(serializers.ModelSerializer):
+    code = serializers.CharField(max_length=20, required=False, allow_blank=True, default="")
     class Meta:
         model = RoomType
         fields = ("id", "branch", "code", "name", "capacity", "is_active")
+        validators = []  # Property-locked master save checks uniqueness.
 
     def validate_capacity(self, value):
         if not 1 <= value <= 255:
@@ -19,7 +22,10 @@ class RoomTypeSerializer(serializers.ModelSerializer):
         return value
 
     def validate_code(self, value):
-        return value.strip().upper()
+        code = value.strip().upper()
+        if self.instance and not code:
+            raise serializers.ValidationError("An existing room type code cannot be cleared.")
+        return code
 
     def validate_name(self, value):
         return value.strip()
@@ -125,8 +131,16 @@ class POSOrderLineSerializer(serializers.ModelSerializer):
 
 
 class POSTableSerializer(serializers.ModelSerializer):
+    code = serializers.CharField(max_length=30, required=False, allow_blank=True, default="")
+
+    def validate_code(self, value):
+        code = value.strip().upper()
+        if self.instance and not code:
+            raise serializers.ValidationError("An existing table code cannot be cleared.")
+        return code
     class Meta:
         model = POSTable
+        validators = []  # Property-locked master save checks uniqueness.
         fields = ("id", "branch", "outlet", "code", "name", "seats", "is_active", "sort_order", "created_at")
         read_only_fields = ("id", "created_at")
 
@@ -146,6 +160,9 @@ class POSMembershipSerializer(serializers.ModelSerializer):
 
 
 class POSReservationSerializer(serializers.ModelSerializer):
+    def validate_guest_phone(self, value):
+        return normalize_contact_phone(value)
+
     table_code = serializers.CharField(source="table.code", read_only=True)
     membership_number = serializers.CharField(source="membership.membership_number", read_only=True)
 

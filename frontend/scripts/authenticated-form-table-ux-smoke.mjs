@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 if(process.env.AXIS_DISPOSABLE_BROWSER_CI!=='1'||!process.env.AXIS_BROWSER_CI_PASSWORD)throw new Error('Disposable browser CI only')
 const origin='http://localhost:3000',password=process.env.AXIS_BROWSER_CI_PASSWORD
-const browser=await chromium.launch({headless:true,timeout:30000})
+const launch=()=>chromium.launch({headless:true,timeout:30000,...(process.env.AXIS_TEST_CHROMIUM?{executablePath:process.env.AXIS_TEST_CHROMIUM,args:['--no-sandbox','--disable-dev-shm-usage','--single-process','--no-zygote']}:{})})
+let browser=await launch()
 await mkdir('visual-artifacts',{recursive:true})
 const failures=[]
 async function login(username,workspace,viewport){
@@ -47,8 +48,10 @@ try{
   assert.equal(await name.inputValue(),'Synthetic UX '+suffix+' Unit')
   await form.getByText('Unsaved changes',{exact:true}).waitFor()
   await p.screenshot({path:'visual-artifacts/real-form-validation-'+suffix.toLowerCase()+'.png',fullPage:true})
-  p.once('dialog',dialog=>dialog.dismiss())
   await form.getByRole('button',{name:'Cancel',exact:true}).click()
+  const discard=p.locator('dialog.axis-system-dialog[open]')
+  await discard.getByRole('button',{name:'Keep editing'}).click()
+  await discard.waitFor({state:'hidden'})
   assert.equal(await name.inputValue(),'Synthetic UX '+suffix+' Unit','declining discard retains draft')
   await abbr.fill(suffix==='Hotel'?'qa-hu':'qa-ru')
   const [result]=await Promise.all([p.waitForResponse(r=>/\/units\/?$/.test(new URL(r.url()).pathname)&&r.request().method()==='POST'),form.getByRole('button',{name:'Save',exact:true}).click()])
@@ -88,12 +91,12 @@ try{
    await quote.getByRole('button',{name:'Continue',exact:true}).click()
    assert.equal(await price.getAttribute('aria-invalid'),'true')
    assert.equal(quotePosts,0,'blank quotation price is not silently treated as zero')
-   p.once('dialog',dialog=>dialog.accept())
    await quote.getByRole('button',{name:'Cancel',exact:true}).click()
+   await p.locator('dialog.axis-system-dialog[open]').getByRole('button',{name:'Discard changes'}).click()
    await quote.waitFor({state:'hidden'})
    console.log('Actual Hotel quotation validation passed without posting.')
   }
-  await active.context.close();active=undefined
+  await active.context.close();active=undefined;if(process.env.AXIS_TEST_CHROMIUM){await browser.close();browser=await launch()}
  }
  assert.deepEqual(failures,[])
  console.log('Real browser shared form UX: required field labels, no blank POST, unsaved discard decline, actual Hotel and Supermarket unit save, register search/reset/open, invalid supplier and blank quotation price passed.')

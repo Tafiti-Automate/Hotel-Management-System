@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useApp } from '../state/AppContext'
-import { fetchManagerWorkspaces, switchManagerWorkspace, type ManagerWorkspace } from '../lib/api'
+import { fetchManagerWorkspaces, switchManagerWorkspace, captureSessionGuard, type ManagerWorkspace } from '../lib/api'
 import { isRetailWorkspace } from '../lib/industryModules'
 import { Icon } from './Icon'
+import {runGuardedNavigation} from '../features/shared/navigationGuard'
+import {systemDialogOpen} from '../lib/systemDialogs'
 
 const label = (sector: ManagerWorkspace['sector']) => sector === 'retail' ? 'Supermarket' : 'Hotel'
 const icon = (sector: ManagerWorkspace['sector']) => sector === 'retail' ? 'shopping_cart' : 'hotel'
@@ -38,7 +40,10 @@ export default function WorkspaceSwitcher() {
       setError('Finish or close your open form before switching.')
       return
     }
-    if (!window.dispatchEvent(new Event('hotel:before-navigation', { cancelable: true }))) return
+    runGuardedNavigation((resume,requestId)=>!systemDialogOpen()&&window.dispatchEvent(new CustomEvent('hotel:before-navigation',{cancelable:true,detail:{resume,requestId}})),()=>void switchAfterGuard(next),captureSessionGuard())
+  }
+  const switchAfterGuard = async (next: ManagerWorkspace) => {
+    if(busyRef.current||next.active||!navigator.onLine)return
     setError('')
     busyRef.current = true
     setBusy(true)

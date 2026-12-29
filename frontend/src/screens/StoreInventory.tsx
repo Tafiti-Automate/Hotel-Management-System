@@ -1,3 +1,4 @@
+import {confirmAction, promptAction} from '../lib/systemDialogs'
 import { OperationalQueues } from '../components/OperationalWorkspace'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
@@ -120,14 +121,20 @@ export default function StoreInventory() {
   const coverage = stocktakeCoverage(selectedItems,physical)
   const editable = controller && ['draft','in_progress'].includes(id(selected?.status))
   const dirty = editable && coverage.dirty > 0
-  const confirmLeave = () => !dirty || window.confirm('Unsaved physical quantities will be discarded. Leave without saving?')
-  const switchTab = (next: InventoryTab) => { if(!busy && next!==tab && confirmLeave()) { if(dirty)setDraftRevision(v=>v+1);setTab(next) } }
-  const chooseCount = (nextId: string, nextTab: InventoryTab = tab) => { if(nextId===id(selected?.id)&&nextTab===tab)return;if(!busy && confirmLeave()) { if(dirty)setDraftRevision(v=>v+1);setSelectedId(nextId);setTab(nextTab) } }
+  const approvedNavigation=useRef<object|null>(null)
+  const confirmLeave = async () => !dirty || await confirmAction('Unsaved physical quantities will be discarded. Leave without saving?')
+  const switchTab = async (next: InventoryTab) => { if(!busy && next!==tab && (await confirmLeave())) { if(dirty)setDraftRevision(v=>v+1);setTab(next) } }
+  const chooseCount = async (nextId: string, nextTab: InventoryTab = tab) => { if(nextId===id(selected?.id)&&nextTab===tab)return;if(!busy && (await confirmLeave())) { if(dirty)setDraftRevision(v=>v+1);setSelectedId(nextId);setTab(nextTab) } }
   const varianceLines = selectedItems.filter((line) => line.physical_quantity != null && line.system_quantity != null && recordedNumber(line.variance) !== null && recordedNumber(line.variance) !== 0)
   useEffect(()=>{
     if(!dirty)return
     const unload = (event: BeforeUnloadEvent) => {event.preventDefault();event.returnValue=''}
-    const navigate = (event:Event) => {if(!window.confirm('Unsaved physical quantities will be discarded. Leave without saving?'))event.preventDefault()}
+    const navigate = (event: Event) => {
+      const {resume,requestId}=(event as CustomEvent<{resume?:()=>void;requestId?:object}>).detail??{}
+      if(event.defaultPrevented||(requestId&&approvedNavigation.current===requestId))return
+      event.preventDefault()
+      void confirmAction('Unsaved physical quantities will be discarded. Leave without saving?').then(confirmed=>{if(confirmed){approvedNavigation.current=requestId??null;resume?.()}})
+    }
     window.addEventListener('beforeunload',unload)
     window.addEventListener('hotel:before-navigation',navigate)
     return()=>{window.removeEventListener('beforeunload',unload);window.removeEventListener('hotel:before-navigation',navigate)}
@@ -164,7 +171,7 @@ export default function StoreInventory() {
   }
 
   const createCount = async () => {
-    if (!controller || !registerReady || !storeReady || !confirmLeave()) return
+    if (!controller || !registerReady || !storeReady || !(await confirmLeave())) return
     if (!newStore) {
       app.showWorkflowAlert('Choose a store', 'Select the Cost Center / Store for this inventory session.', 'warning')
       return
@@ -214,7 +221,7 @@ export default function StoreInventory() {
   const correctCount=async()=>{
     if(!selected||busy||!controller||!registerReady)return
     const posted=id(selected.status)==='applied'
-    const reason=window.prompt(posted?'Reason for a new correction count (at least 8 characters)':'Reason for reopening (at least 8 characters)')
+    const reason=(await promptAction(posted?'Reason for a new correction count (at least 8 characters)':'Reason for reopening (at least 8 characters)'))
     if(reason===null)return
     if(reason.trim().length<8){app.showWorkflowAlert('Correction reason required','Enter at least 8 characters explaining the correction.','warning');return}
     const saved=await execute(async()=>{
@@ -241,7 +248,7 @@ export default function StoreInventory() {
   return <div className="store-inventory-page" aria-busy={loading||busy}>
     <header className="store-inventory-header">
       <div className="store-inventory-title"><span><Icon name="fact_check" size={22} /></span><div><small>Cost Control · {app.user.branchName || 'Assigned property'}</small><h1>Manage Inventory</h1><p>Blind physical counts, independent Finance review and controlled variance booking.</p></div></div>
-      <button type="button" className="store-inventory-refresh" disabled={loading || busy} onClick={() => {if(confirmLeave())void load()}}><Icon name="refresh" size={16} />{loading ? 'Refreshing…' : 'Refresh'}</button>
+      <button type="button" className="store-inventory-refresh" disabled={loading || busy} onClick={async () => {if((await confirmLeave()))void load()}}><Icon name="refresh" size={16} />{loading ? 'Refreshing…' : 'Refresh'}</button>
     </header>
 
     {tab === 'gather' && selected && ['draft','in_progress'].includes(id(selected.status)) && <section className="store-inventory-card"><h2>Add physically found article</h2><p>Record an article absent from the count sheet without changing live stock. Save any other edited counts first.</p><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><input aria-label="Search articles" placeholder="Name or SKU" value={foundSearch} onChange={e=>setFoundSearch(e.target.value)}/><select aria-label="Additional article" value={foundArticle} onChange={e=>setFoundArticle(e.target.value)}><option value="">Select article</option>{app.data.items.filter(item=>item.is_active!==false&&!selectedItems.some(line=>id(line.item)===id(item.id))&&[item.name,item.sku].join(' ').toLowerCase().includes(foundSearch.toLowerCase())).map(item=><option key={id(item.id)} value={id(item.id)}>{id(item.name)} · {id(item.sku)}</option>)}</select><input aria-label="Found physical quantity" type="number" min="0" step="0.0001" value={foundQty} onChange={e=>setFoundQty(e.target.value)}/><button type="button" className="store-inventory-primary" disabled={busy||loading||!registerReady||dirty||!foundArticle||!countedValue(foundQty)} onClick={()=>void addFoundArticle()}>Add article to count</button></div></section>}
@@ -284,11 +291,11 @@ export default function StoreInventory() {
         setPhysical={setPhysical}
         createCount={createCount}
         savePhysical={savePhysical}
-        action={(action, success) => {
+        action={async (action, success) => {
           if(!selected||!registerReady||dirty)return
           if(action==='submit'&&(!editable||!coverage.total||coverage.remaining||coverage.invalid))return
           if(action==='populate'&&!editable)return
-          if(action==='apply'&&(id(selected.status)!=='approved'||!window.confirm('Apply independently approved variances to live stock? Posted counts become read-only.')))return
+          if(action==='apply'&&(id(selected.status)!=='approved'||!(await confirmAction('Apply independently approved variances to live stock? Posted counts become read-only.'))))return
           void execute(() => runBackendAction('stock-counts', id(selected.id), action), success)
         }}
       />}

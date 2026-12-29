@@ -1,3 +1,4 @@
+import { normalizeContactEmail } from '../lib/contactValidation'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Icon } from '../components/Icon'
 import { errorMessage, fetchHotels, saveHotel, type HotelInput, type HotelRecord } from '../lib/api'
@@ -154,6 +155,7 @@ function CompanySettingsForm({
         {
           ...values,
           name: values.name.trim(),
+          email: normalizeContactEmail(values.email),
           phone: normalizeUgandaPhone(values.phone),
           alternate_phone: normalizeUgandaPhone(values.alternate_phone),
         },
@@ -298,10 +300,10 @@ function CompanySettingsForm({
             <input type="email" value={values.email} onChange={(e) => setValue('email', e.target.value)} disabled={!canEdit} placeholder="info@example.com" />
           </SettingsField>
           <SettingsField label="Company phone">
-            <input value={values.phone} onChange={(e) => setValue('phone', e.target.value)} disabled={!canEdit} placeholder="+256 700 000 000" />
+            <input type="tel" autoComplete="tel" value={values.phone} onChange={(e) => setValue('phone', e.target.value)} disabled={!canEdit} placeholder="+256 700 000 000" />
           </SettingsField>
           <SettingsField label="Alternate phone">
-            <input value={values.alternate_phone} onChange={(e) => setValue('alternate_phone', e.target.value)} disabled={!canEdit} placeholder="+256 700 000 000" />
+            <input type="tel" value={values.alternate_phone} onChange={(e) => setValue('alternate_phone', e.target.value)} disabled={!canEdit} placeholder="+256 700 000 000" />
           </SettingsField>
           <SettingsField label="Website" hint="A secure https:// address is recommended">
             <input type="url" value={values.website} onChange={(e) => setValue('website', e.target.value)} disabled={!canEdit} placeholder="https://example.com" />

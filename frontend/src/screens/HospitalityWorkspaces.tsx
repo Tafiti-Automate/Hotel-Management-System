@@ -1,3 +1,5 @@
+import {confirmAction, promptAction} from '../lib/systemDialogs'
+import { normalizeContactPhone, normalizeContactEmail, normalizeMomoPhone } from '../lib/contactValidation'
 import { OperationalHeader } from '../components/OperationalWorkspace'
 import OverviewAnalytics from '../components/OverviewAnalytics'
 import FrontOfficeDialog from '../components/FrontOfficeDialog'
@@ -155,7 +157,7 @@ function ScopedReception() {
     if (!newGuestName.trim() || !canCreate || saving || busy || loadFailed || !loaded) return
     setSaving(true); setError(''); setSuccess('')
     try {
-      const created = await createBackendRecord('hospitality-guests/register', {name: newGuestName.trim(), phone: newGuestPhone.trim(), nationality: newGuestNationality.trim()})
+      const created = await createBackendRecord('hospitality-guests/register', {name: newGuestName.trim(), phone: normalizeContactPhone(newGuestPhone), nationality: newGuestNationality.trim()})
       setGuest(val(created.id)); setNewGuestName(''); setNewGuestPhone(''); setNewGuestNationality('');setGuestFormOpen(false)
       setSuccess('Guest registered to your property. Verify identity before accepting a reservation.')
       await load()
@@ -181,7 +183,7 @@ function ScopedReception() {
       setError('Choose an available room and registered guest, and confirm the approved rate or resolve its availability.')
       return
     }
-    if(!chosenRate&&!window.confirm('No approved fixed room rate covers these dates. Save as pending rate? Finance must confirm the contract before charges can be prepared.'))return
+    if(!chosenRate&&!(await confirmAction('No approved fixed room rate covers these dates. Save as pending rate? Finance must confirm the contract before charges can be prepared.')))return
     setSaving(true); setError(''); setSuccess('')
     try {
       const created=await createBackendRecord('hospitality-reservations', {
@@ -203,9 +205,9 @@ function ScopedReception() {
     availabilityRequest.current++;setAvailabilityBusy(false);setVerifiedDates('');setAvailable([]);setRoom('');if(quick){changeDate('arrival',reportingToday());setDeparture('')}
     setError('');setSuccess('')
   }
-  const closeBooking=()=>{
+  const closeBooking=async ()=>{
     if(saving)return
-    if((guest||room||notes||newGuestName||newGuestPhone||newGuestNationality||departure)&&!window.confirm('Discard this unsaved reservation draft? Any separately registered guest remains registered.'))return
+    if((guest||room||notes||newGuestName||newGuestPhone||newGuestNationality||departure)&&!(await confirmAction('Discard this unsaved reservation draft? Any separately registered guest remains registered.')))return
     availabilityRequest.current++;setAvailabilityBusy(false);setBookingOpen(false);setPreferredRoom('');setReference('');setGuest('');setRoom('');setNotes('');setAdults('1');setChildren('0');setDeparture('');setArrival(reportingToday());setAvailable([]);setVerifiedDates('');setNewGuestName('');setNewGuestPhone('');setNewGuestNationality('');setError('')
   }
   const focus=app.frontOfficeFocus
@@ -250,7 +252,7 @@ function ScopedReception() {
         </section><section className="hs-panel"><div className="hs-panel-head"><h2>New guest?</h2><button type="button" className="hs-button" aria-expanded={guestFormOpen} disabled={saving} onClick={()=>setGuestFormOpen(v=>!v)}>{guestFormOpen?'Hide guest form':'+ Register guest'}</button></div>
         {guestFormOpen&&<form className="hs-panel-body hs-booking-form" onSubmit={e => void registerGuest(e)}>
           <label>Guest name<input required maxLength={200} disabled={!canCreate || saving} value={newGuestName} onChange={e => setNewGuestName(e.target.value)} placeholder="Full guest name"/></label>
-          <label>Contact number<input maxLength={30} disabled={!canCreate || saving} value={newGuestPhone} onChange={e => setNewGuestPhone(e.target.value)} placeholder="Optional telephone"/></label>
+          <label>Contact number<input type="tel" autoComplete="tel" maxLength={30} disabled={!canCreate || saving} value={newGuestPhone} onChange={e => setNewGuestPhone(e.target.value)} placeholder="0701234567 or +44…"/></label>
           <label>Nationality<input maxLength={100} disabled={!canCreate || saving} value={newGuestNationality} onChange={e=>setNewGuestNationality(e.target.value)} placeholder="As declared by guest (optional)"/></label>
           <button className="hs-button" type="submit" disabled={!canCreate || saving || busy || loadFailed || !loaded || !newGuestName.trim()}>Register guest</button>
         </form>}
@@ -275,7 +277,7 @@ function ScopedReception() {
        <div className="hs-fields"><div><small>Guest</small><p>{guestLabel(guestsById.get(val(reviewRecord.customer)))}</p></div><div><small>Room / type</small><p>{val(roomsById.get(val(reviewRecord.room))?.number)||'Unassigned'} · {roomTypeLabel(roomsById.get(val(reviewRecord.room)),types)}</p></div><div><small>Arrival</small><p>{val(reviewRecord.arrival_date)}</p></div><div><small>Departure</small><p>{val(reviewRecord.departure_date)}</p></div><div><small>Status</small><p>{val(reviewRecord.status).replaceAll('_',' ')}</p></div><div><small>Accommodation rate</small><p>{rateLabel(reviewRecord)}</p></div><div><small>Posted balance / folio</small><p>{folioBalance(folioFor(reviewRecord),busy?[]:balances).label}</p></div></div>
        {!reviewRecord.has_agreement&&['reserved','checked_in'].includes(val(reviewRecord.status))&&<Notice kind="info" message="Finance must confirm the agreed rate before preparing accommodation charges. A zero posted balance is not proof that the stay is paid."/>}
        <div className="hs-inline-actions">
-       {canCheckIn&&reviewRecord.status==='reserved'&&<><button className="hs-button hs-button-primary" disabled={saving||busy||!ready||val(reviewRecord.arrival_date)>date||val(reviewRecord.departure_date)<=date||!guestsById.has(val(reviewRecord.customer))||roomState(roomsById.get(val(reviewRecord.room))||{})!=='ready'} onClick={()=>{if(window.confirm(checkInMessage(reviewRecord)))void changeBookingStatus(val(reviewRecord.id),'check-in')}}>Check in</button><button className="hs-button" disabled={saving||busy||!ready} onClick={()=>{if(window.confirm('Cancel this reservation and release its room allocation?'))void changeBookingStatus(val(reviewRecord.id),'cancel')}}>Cancel reservation</button></>}
+       {canCheckIn&&reviewRecord.status==='reserved'&&<><button className="hs-button hs-button-primary" disabled={saving||busy||!ready||val(reviewRecord.arrival_date)>date||val(reviewRecord.departure_date)<=date||!guestsById.has(val(reviewRecord.customer))||roomState(roomsById.get(val(reviewRecord.room))||{})!=='ready'} onClick={async ()=>{if((await confirmAction(checkInMessage(reviewRecord))))void changeBookingStatus(val(reviewRecord.id),'check-in')}}>Check in</button><button className="hs-button" disabled={saving||busy||!ready} onClick={async ()=>{if((await confirmAction('Cancel this reservation and release its room allocation?')))void changeBookingStatus(val(reviewRecord.id),'cancel')}}>Cancel reservation</button></>}
        {reviewRecord.status==='checked_in'&&!folioFor(reviewRecord)&&app.user.permissions.includes('hospitality.add_guestfolio')&&<button className="hs-button" disabled={saving||busy||!ready} onClick={()=>void openFolio(val(reviewRecord.id))}>Open folio</button>}
        {reviewRecord.status==='checked_in'&&canBilling&&folioFor(reviewRecord)&&<button className="hs-button hs-button-primary" disabled={saving||busy||!ready} onClick={()=>openBilling(val(folioFor(reviewRecord)?.id))}>{val(reviewRecord.departure_date)<=date?'Review checkout':'View folio'}</button>}
        {reviewRecord.status==='checked_out'&&canBilling&&<button className="hs-button" onClick={()=>openBilling('')}>Completed statements</button>}
@@ -657,7 +659,7 @@ export function BarPosWorkspace() {
   }
   const deliverRoomService = async () => {
     if(!selectedCheck||saving)return
-    const note=window.prompt('Confirm all ordered items were delivered to the occupied guest room. Record a note (8+ characters).')
+    const note=(await promptAction('Confirm all ordered items were delivered to the occupied guest room. Record a note (8+ characters).'))
     if(!note||note.trim().length<8)return
     setSaving(true);setError('')
     try{await runBackendAction('hospitality-pos-checks',selectedCheck,'room-service-deliver',{note:note.trim()});setBillPreview(null);setPreflight(null);await load();setSuccess('Delivery recorded. Cashier can review the matching guest folio charge.')}
@@ -731,7 +733,7 @@ export function BarPosWorkspace() {
   }
   const voidLine = async (lineId: string) => {
     if (!selectedCheck || !canVoidLine) return
-    const reason = window.prompt('Enter the reason for voiding this draft item (at least 8 characters):')
+    const reason = (await promptAction('Enter the reason for voiding this draft item (at least 8 characters):'))
     if (reason === null) return
     if (reason.trim().length < 8) {setError('Provide a reason of at least 8 characters.');return}
     setSaving(true);setError('');setSuccess('')
@@ -807,7 +809,7 @@ export function BarPosWorkspace() {
   const requestKitchenCancellation = async (line:string) => {
     kotReadSeq.current++
     if (!selectedCheck||!canAdjustBill||billBusy||saving) return
-    const reason=window.prompt('Reason for cancelling the dispatched item (8+ characters)')
+    const reason=(await promptAction('Reason for cancelling the dispatched item (8+ characters)'))
     if(!reason||reason.trim().length<8)return
     setBillBusy(true);setBillError('')
     try{
@@ -830,7 +832,7 @@ export function BarPosWorkspace() {
   }
   const adjustBill = async () => {
     if(!visibleBill||!canAdjustBill||visibleBill.electronic_hold||adjustReason.trim().length<8||billBusy||saving)return
-    if(!window.confirm('Apply this supervised draft bill adjustment? No money will be posted.'))return
+    if(!(await confirmAction('Apply this supervised draft bill adjustment? No money will be posted.')))return
     setBillBusy(true);setBillError('')
     try{
       const requestId=crypto.randomUUID()
@@ -868,7 +870,7 @@ export function BarPosWorkspace() {
     if (!validateOnly && (!accountReview || val(accountReview.check)!==visibleBill.check ||
       val(accountReview.bill_fingerprint)!==visibleBill.bill_fingerprint ||
       val(accountReview.target)!==val(target.id) || val(accountReview.method)!==val(target.method))) return
-    if (!validateOnly && !window.confirm('Record an unpaid account charge and deduct stock? No payment will be recorded.')) return
+    if (!validateOnly && !(await confirmAction('Record an unpaid account charge and deduct stock? No payment will be recorded.'))) return
     setBillBusy(true);setBillError('')
     try {
       const row=await runBackendAction('hospitality-pos-checks',visibleBill.check,'account-charge',{
@@ -897,7 +899,7 @@ export function BarPosWorkspace() {
     if (!visibleBill?.electronic_evidence_enabled || visibleBill.electronic_hold || tenderMethod==='cash' ||
        !preflight || preflight.method!==tenderMethod || preflight.check!==visibleBill.check ||
        preflight.bill_fingerprint!==visibleBill.bill_fingerprint || Number(preflight.tendered)!==Number(tenderAmount)) return
-    if (!window.confirm('Submit externally reported payment evidence for Finance review? This does not settle the bill.')) return
+    if (!(await confirmAction('Submit externally reported payment evidence for Finance review? This does not settle the bill.'))) return
     setBillBusy(true);setBillError('')
     try {
       const row = await runBackendAction('hospitality-pos-checks',visibleBill.check,'electronic-evidence',{
@@ -911,10 +913,12 @@ export function BarPosWorkspace() {
   }
   const requestMomo=async()=>{
     if(!visibleBill?.momo_enabled||visibleBill.electronic_hold||visibleBill.kitchen_hold||billBusy||saving)return
-    if(!window.confirm('Request exactly UGX '+visibleBill.draft_total+' from the entered phone? Confirm customer consent. Never ask for their PIN.'))return
+    let payer:string
+    try{payer=normalizeMomoPhone(momoPhone)}catch(e){setBillError(errorMessage(e));return}
+    if(!(await confirmAction('Request exactly UGX '+visibleBill.draft_total+' from the entered phone? Confirm customer consent. Never ask for their PIN.')))return
     setBillBusy(true);setBillError('')
     try{
-      const row=await runBackendAction('hospitality-pos-checks',visibleBill.check,'momo-request',{phone:momoPhone,bill_fingerprint:visibleBill.bill_fingerprint,confirmed:true})
+      const row=await runBackendAction('hospitality-pos-checks',visibleBill.check,'momo-request',{phone:payer,bill_fingerprint:visibleBill.bill_fingerprint,confirmed:true})
       setEvidenceStatus([row]);setMomoPhone('');setBillPreview(null);setPreflight(null);setSuccess('Request recorded. Check MTN status; do not collect again while pending or uncertain.');await load()
     }catch(e){setBillError(errorMessage(e))}finally{setBillBusy(false)}
   }
@@ -929,8 +933,8 @@ export function BarPosWorkspace() {
   const finishElectronic=async(row:Row)=>{
     if(val(row.check)!==selectedCheck||row.status!=='matched'||row.settlement_enabled!==true||billBusy||saving)return
     const cashDue=Number(row.cash_due||0)
-    if(cashDue>0){if(!window.confirm('Confirm exact physical cash of UGX '+val(row.cash_due)+' has been received, in addition to the independently matched electronic amount. Do not collect funds twice.'))return}
-    else if(!window.confirm('Record the independently matched electronic payment? This settles the bill and deducts stock. Do not collect funds again.'))return
+    if(cashDue>0){if(!(await confirmAction('Confirm exact physical cash of UGX '+val(row.cash_due)+' has been received, in addition to the independently matched electronic amount. Do not collect funds twice.')))return}
+    else if(!(await confirmAction('Record the independently matched electronic payment? This settles the bill and deducts stock. Do not collect funds again.')))return
     setBillBusy(true);setBillError('')
     try{
       const result=await runBackendAction('hospitality-pos-checks',selectedCheck,'settle-electronic',{evidence:val(row.id),bill_fingerprint:val(row.bill_fingerprint),cash_amount:val(row.cash_due||'0'),cash_confirmed:cashDue>0})
@@ -958,7 +962,7 @@ export function BarPosWorkspace() {
     if (!visibleBill || !preflight?.settlement_enabled || tenderMethod !== 'cash' ||
       preflight.check !== visibleBill.check || preflight.bill_fingerprint !== visibleBill.bill_fingerprint ||
       Number(preflight.tendered)!==Number(tenderAmount) || billBusy || saving) return
-    if (!window.confirm('Confirm actual cash received. This records a cash receipt and deducts stock.')) return
+    if (!(await confirmAction('Confirm actual cash received. This records a cash receipt and deducts stock.'))) return
     setBillBusy(true);setBillError('');setPreflight(null)
     try {
       const result = await runBackendAction('hospitality-pos-checks', visibleBill.check, 'settle-cash', {amount:tenderAmount,bill_fingerprint:visibleBill.bill_fingerprint})
@@ -972,9 +976,9 @@ export function BarPosWorkspace() {
   const cashReversalAction=async(action:'request-cash-reversal'|'record-cash-refund')=>{
     if(!receipt||receipt.check!==selectedCheck||billBusy||saving)return
     const payout=action==='record-cash-refund'
-    const note=window.prompt(payout?'Record the verified physical cash refund evidence (12+ characters). Do not pay twice.':'Reason for full cash-sale reversal (12+ characters)')
+    const note=(await promptAction(payout?'Record the verified physical cash refund evidence (12+ characters). Do not pay twice.':'Reason for full cash-sale reversal (12+ characters)'))
     if(!note||note.trim().length<12)return
-    if(payout&&!window.confirm('Confirm the authorized full cash amount was physically returned to the customer. This records the payout; do not pay again.'))return
+    if(payout&&!(await confirmAction('Confirm the authorized full cash amount was physically returned to the customer. This records the payout; do not pay again.')))return
     setBillBusy(true);setBillError('')
     try{
       const row=await runBackendAction('hospitality-pos-checks',selectedCheck,action,payout?{confirmed:true,note:note.trim()}:{reason:note.trim()})
@@ -986,9 +990,9 @@ export function BarPosWorkspace() {
   const itemReturnAction=async(action:'request-item-return'|'record-item-refund',row:Row,disposition?:string)=>{
     if(!receipt||receipt.check!==selectedCheck||billBusy||saving)return
     const payout=action==='record-item-refund'
-    const note=window.prompt(payout?'Record physical payout evidence (12+ characters). Do not pay twice.':'Reason for returning the entire original line (12+ characters)')
+    const note=(await promptAction(payout?'Record physical payout evidence (12+ characters). Do not pay twice.':'Reason for returning the entire original line (12+ characters)'))
     if(!note||note.trim().length<12)return
-    if(payout&&!window.confirm('Confirm physical cash of UGX '+val(row.amount)+' was returned. Do not pay twice.'))return
+    if(payout&&!(await confirmAction('Confirm physical cash of UGX '+val(row.amount)+' was returned. Do not pay twice.')))return
     setBillBusy(true);setBillError('')
     try{
       await runBackendAction('hospitality-pos-checks',selectedCheck,action,payout?{return_id:val(row.id),confirmed:true,note:note.trim()}:{snapshot:val(row.id),disposition,reason:note.trim()})
@@ -1018,7 +1022,7 @@ export function BarPosWorkspace() {
     event.preventDefault()
     const target=depositOptions.find(row=>val(row.kind)+':'+val(row.id)===depositBooking)
     if(!activeTill||!target||saving||billBusy||Number(depositAmount)<=0||depositNote.trim().length<8)return
-    if(!window.confirm('Confirm actual cash received as a reservation advance. Do not collect it again on retry.'))return
+    if(!(await confirmAction('Confirm actual cash received as a reservation advance. Do not collect it again on retry.')))return
     const requestId=depositRequest||crypto.randomUUID()
     setDepositRequest(requestId);setSaving(true);setError('')
     try{
@@ -1046,7 +1050,7 @@ export function BarPosWorkspace() {
   const closeTill = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!activeTill || !closingCount || saving || billBusy) return
-    if (!window.confirm('Confirm the physical cash count and close your till?')) return
+    if (!(await confirmAction('Confirm the physical cash count and close your till?'))) return
     setSaving(true);setError('')
     try {
       await runBackendAction('hospitality-cashier-sessions',val(activeTill.id),'close',{closing_count:closingCount,note:closingNote.trim()})
@@ -1061,7 +1065,7 @@ export function BarPosWorkspace() {
   const canTableService=['waiter','bartender','bar supervisor'].includes(app.user.role.toLowerCase())&&app.user.permissions.includes('hospitality.change_poscheck')
   const tableServiceAction=async(id:string,action:'request-table-bill'|'clear-table')=>{
     if(!canTableService||!id||saving||billBusy||busy||pendingDraft||tableServiceLock.current)return
-    if(action==='clear-table'&&!window.confirm('Confirm this settled table has been cleared for the next guests?'))return
+    if(action==='clear-table'&&!(await confirmAction('Confirm this settled table has been cleared for the next guests?')))return
     tableServiceLock.current=true;setSaving(true);setError('');setSuccess('')
     try{await runBackendAction('hospitality-pos-checks',id,action)
       setSuccess(action==='clear-table'?'Table cleared.':'Bill requested. Cashier can review the current check; no payment has been posted.')
@@ -1393,7 +1397,7 @@ function ScopedPOSManagement() {
   useEffect(() => {void load()}, [load])
   const saveTable = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!canManage || !propertyId || !outlet || !table.code.trim()) return
+    if (!canManage || !propertyId || !outlet || (editingTable && !table.code.trim())) return
     setSaving(true);setError('');setSuccess('')
     try {
       if(editingTable){
@@ -1410,7 +1414,7 @@ function ScopedPOSManagement() {
     if (!member.name.trim() || !member.membership_number.trim()) return
     setSaving(true);setError('');setSuccess('')
     try {
-      await createBackendRecord('hospitality-pos-memberships/register', member)
+      await createBackendRecord('hospitality-pos-memberships/register', {...member,phone:normalizeContactPhone(member.phone),email:normalizeContactEmail(member.email)})
       setMember({name:'',phone:'',email:'',membership_number:'',notes:''});setManageDialog(null);setSuccess('POS membership registered.');await load()
     } catch(e) {setError(errorMessage(e))}
     finally {setSaving(false)}
@@ -1422,7 +1426,7 @@ function ScopedPOSManagement() {
     try {
       await createBackendRecord('hospitality-pos-reservations', {
         branch:propertyId,outlet,table:reservation.table||null,membership:reservation.membership||null,
-        reference:reservation.reference.trim()||generateRef('TBL'),guest_name:reservation.guest_name.trim(),guest_phone:reservation.guest_phone.trim(),
+        reference:reservation.reference.trim()||generateRef('TBL'),guest_name:reservation.guest_name.trim(),guest_phone:normalizeContactPhone(reservation.guest_phone),
         booked_for:reservation.booked_for,party_size:reservation.party_size,notes:reservation.notes,
       })
       setReservation({reference:'',table:'',membership:'',guest_name:'',guest_phone:'',booked_for:'',party_size:'2',notes:''});setManageDialog(null);setSuccess('Restaurant reservation saved.');await load()
@@ -1436,14 +1440,14 @@ function ScopedPOSManagement() {
     <PageHeader eyebrow="Food & beverage · POS management" title="POS Membership, Reservations & Tables" subtitle="Maintain the POS master data that powers the table-first restaurant ordering flow." refresh={()=>void load()} busy={busy||saving}/>
     <Notice message={error}/><Notice message={success} kind="success"/>
     {manageDialog==='reservation'&&<FrontOfficeDialog title="New restaurant reservation" subtitle={val(outlets.find(row=>val(row.id)===outlet)?.name)} busy={saving} onClose={closeManageDialog} footer={<><button className="hs-button" type="button" disabled={saving} onClick={closeManageDialog}>Cancel</button><button form="axis-pos-reservation" type="submit" className="hs-button hs-button-primary" disabled={saving||!outlet||!reservation.guest_name.trim()||!reservation.booked_for}>Save reservation</button></>}><Notice message={error}/><form id="axis-pos-reservation" className="hs-booking-form" onSubmit={e=>void saveReservation(e)}>
-      <label>Reference (optional)<input value={reservation.reference} maxLength={60} disabled={saving} onChange={e=>setReservation({...reservation,reference:e.target.value})} placeholder="Generated when empty"/></label><label>Guest name<input value={reservation.guest_name} maxLength={180} disabled={saving} onChange={e=>setReservation({...reservation,guest_name:e.target.value})}/></label><label>Phone<input value={reservation.guest_phone} maxLength={30} disabled={saving} onChange={e=>setReservation({...reservation,guest_phone:e.target.value})}/></label><label>Booked for<input type="datetime-local" value={reservation.booked_for} disabled={saving} onChange={e=>setReservation({...reservation,booked_for:e.target.value})}/></label><label>Party size<input type="number" min="1" max="255" value={reservation.party_size} disabled={saving} onChange={e=>setReservation({...reservation,party_size:e.target.value})}/></label><label>Table<select value={reservation.table} disabled={saving} onChange={e=>setReservation({...reservation,table:e.target.value})}><option value="">Allocate later</option>{selectedTables.map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.code)} · {val(row.seats)} seats</option>)}</select></label><label>Member<select value={reservation.membership} disabled={saving} onChange={e=>setReservation({...reservation,membership:e.target.value})}><option value="">Walk-in guest</option>{memberships.filter(row=>row.is_active!==false).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.membership_number)} · {val(row.name)}</option>)}</select></label><label className="hs-pos-reservation-note">Notes<textarea rows={2} value={reservation.notes} disabled={saving} onChange={e=>setReservation({...reservation,notes:e.target.value})}/></label></form></FrontOfficeDialog>}
+      <label>Reference (optional)<input value={reservation.reference} maxLength={60} disabled={saving} onChange={e=>setReservation({...reservation,reference:e.target.value})} placeholder="Generated when empty"/></label><label>Guest name<input value={reservation.guest_name} maxLength={180} disabled={saving} onChange={e=>setReservation({...reservation,guest_name:e.target.value})}/></label><label>Phone<input type="tel" autoComplete="tel" value={reservation.guest_phone} maxLength={30} disabled={saving} onChange={e=>setReservation({...reservation,guest_phone:e.target.value})}/></label><label>Booked for<input type="datetime-local" value={reservation.booked_for} disabled={saving} onChange={e=>setReservation({...reservation,booked_for:e.target.value})}/></label><label>Party size<input type="number" min="1" max="255" value={reservation.party_size} disabled={saving} onChange={e=>setReservation({...reservation,party_size:e.target.value})}/></label><label>Table<select value={reservation.table} disabled={saving} onChange={e=>setReservation({...reservation,table:e.target.value})}><option value="">Allocate later</option>{selectedTables.map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.code)} · {val(row.seats)} seats</option>)}</select></label><label>Member<select value={reservation.membership} disabled={saving} onChange={e=>setReservation({...reservation,membership:e.target.value})}><option value="">Walk-in guest</option>{memberships.filter(row=>row.is_active!==false).map(row=><option key={val(row.id)} value={val(row.id)}>{val(row.membership_number)} · {val(row.name)}</option>)}</select></label><label className="hs-pos-reservation-note">Notes<textarea rows={2} value={reservation.notes} disabled={saving} onChange={e=>setReservation({...reservation,notes:e.target.value})}/></label></form></FrontOfficeDialog>}
     {manageDialog==='member'&&<FrontOfficeDialog title="Register POS member" busy={saving} onClose={closeManageDialog} footer={<><button className="hs-button" type="button" disabled={saving} onClick={closeManageDialog}>Cancel</button><button form="axis-pos-member" type="submit" className="hs-button hs-button-primary" disabled={saving||!member.name.trim()||!member.membership_number.trim()}>Register member</button></>}><Notice message={error}/><form id="axis-pos-member" className="hs-booking-form" onSubmit={e=>void saveMember(e)}>
         <label>Member name<input value={member.name} maxLength={200} disabled={saving} onChange={e=>setMember({...member,name:e.target.value})}/></label><label>Membership number<input value={member.membership_number} maxLength={40} disabled={saving} onChange={e=>setMember({...member,membership_number:e.target.value})} placeholder="MEM-001"/></label>
-        <div className="hs-fields"><label>Phone<input value={member.phone} maxLength={30} disabled={saving} onChange={e=>setMember({...member,phone:e.target.value})}/></label><label>Email<input type="email" value={member.email} disabled={saving} onChange={e=>setMember({...member,email:e.target.value})}/></label></div><label>Notes<textarea rows={2} value={member.notes} maxLength={250} disabled={saving} onChange={e=>setMember({...member,notes:e.target.value})}/></label>
+        <div className="hs-fields"><label>Phone<input type="tel" autoComplete="tel" value={member.phone} maxLength={30} disabled={saving} onChange={e=>setMember({...member,phone:e.target.value})}/></label><label>Email<input type="email" value={member.email} disabled={saving} onChange={e=>setMember({...member,email:e.target.value})}/></label></div><label>Notes<textarea rows={2} value={member.notes} maxLength={250} disabled={saving} onChange={e=>setMember({...member,notes:e.target.value})}/></label>
         </form></FrontOfficeDialog>}
-    {manageDialog==='table'&&<FrontOfficeDialog title={editingTable?'Edit POS table':'Add POS table'} subtitle={val(outlets.find(row=>val(row.id)===outlet)?.name)} busy={saving} onClose={closeManageDialog} footer={<><button className="hs-button" type="button" disabled={saving} onClick={closeManageDialog}>Cancel</button><button form="axis-pos-table" type="submit" className="hs-button hs-button-primary" disabled={!canManage||!outlet||!table.code.trim()||saving}>{editingTable?'Save table':'Add table'}</button></>}><Notice message={error}/><form id="axis-pos-table" className="hs-booking-form" onSubmit={e=>void saveTable(e)}>
+    {manageDialog==='table'&&<FrontOfficeDialog title={editingTable?'Edit POS table':'Add POS table'} subtitle={val(outlets.find(row=>val(row.id)===outlet)?.name)} busy={saving} onClose={closeManageDialog} footer={<><button className="hs-button" type="button" disabled={saving} onClick={closeManageDialog}>Cancel</button><button form="axis-pos-table" type="submit" className="hs-button hs-button-primary" disabled={!canManage||!outlet||(Boolean(editingTable)&&!table.code.trim())||saving}>{editingTable?'Save table':'Add table'}</button></>}><Notice message={error}/><form id="axis-pos-table" className="hs-booking-form" onSubmit={e=>void saveTable(e)}>
 
-        <label>Table code<input value={table.code} maxLength={30} disabled={!canManage||saving} onChange={e=>setTable({...table,code:e.target.value})} placeholder="T01"/></label>
+        <label>Table code<input value={table.code} maxLength={30} disabled={!canManage||saving} onChange={e=>setTable({...table,code:e.target.value})} placeholder="Generated on save"/>{!editingTable&&<small>Leave blank for automatic generation.</small>}</label>
         <label>Display name (optional)<input value={table.name} maxLength={100} disabled={!canManage||saving} onChange={e=>setTable({...table,name:e.target.value})} placeholder="Garden table"/></label>
         <div className="hs-fields"><label>Seats<input type="number" min="1" max="255" value={table.seats} disabled={!canManage||saving} onChange={e=>setTable({...table,seats:e.target.value})}/></label><label>Display order<input type="number" min="0" value={table.sort_order} disabled={!canManage||saving} onChange={e=>setTable({...table,sort_order:e.target.value})}/></label></div>
         </form></FrontOfficeDialog>}

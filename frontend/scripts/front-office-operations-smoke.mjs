@@ -17,7 +17,7 @@ const folio={id:'f1',branch:'qa-property',reservation:'stay',status:'open',balan
 const summary={id:'f1',name:'RES-STAY · Test Guest',posted_balance:'15000.00',checkout_blockers:['Unpaid balance'],accommodation:'15000.00',pos:'0.00',applied:'0.00',payments:'0.00',pending_charges:'0.00',pending_payments:'0.00',unapplied_deposits:'0.00',pending_deposits:'0.00',pending_allocations:'0.00',missing_nights:0,nights:[],charges:[],deposits:[],settlements:[],status:'open',agreed_rate:'15000.00',overstay:false}
 const permissions=['hospitality.add_room','hospitality.add_roomtype','hospitality.change_roomtype','hospitality.view_reservation','hospitality.view_room','hospitality.view_roomtype','hospitality.view_propertyguest','hospitality.view_guestfolio','hospitality.add_reservation','hospitality.change_reservation','hospitality.change_room','hospitality.add_guestfolio']
 await mkdir('visual-artifacts',{recursive:true})
-const browser=await chromium.launch({headless:true,...(process.env.AXIS_TEST_CHROMIUM?{executablePath:process.env.AXIS_TEST_CHROMIUM,args:['--no-sandbox','--disable-dev-shm-usage']}:{})})
+const browser=await chromium.launch({headless:true,...(process.env.AXIS_TEST_CHROMIUM?{executablePath:process.env.AXIS_TEST_CHROMIUM,args:['--no-sandbox','--disable-dev-shm-usage','--single-process','--no-zygote']}:{})})
 try{
  for(const role of ['Front Office Manager','Receptionist','Reservations Agent'].filter(r=>!process.env.AXIS_TEST_ROLE||r===process.env.AXIS_TEST_ROLE)){
   const agent=role==='Reservations Agent'
@@ -28,7 +28,7 @@ try{
     await context.addInitScript(identity=>{localStorage.setItem('hms_user',JSON.stringify(identity));localStorage.setItem('hms_token','q'.repeat(40));localStorage.setItem('hms_last_activity',String(Date.now()))},identity)
     const page=await context.newPage(),errors=[],writes=[]
     let billingOutage=false
-    page.on('dialog',dialog=>dialog.accept())
+    page.on('dialog',dialog=>{errors.push('Unexpected browser dialog: '+dialog.message());void dialog.dismiss()})
     page.on('pageerror',e=>errors.push(String(e)))
     await page.route('**/api/**',async route=>{
      const path=new URL(route.request().url()).pathname.replace(/\/$/,'')
@@ -93,6 +93,11 @@ try{
      await conditionDialog.getByLabel('New condition').selectOption('clean')
      await conditionDialog.getByLabel('Reason').fill('Synthetic inspection evidence')
      await page.keyboard.press('Escape')
+     const discard=page.locator('dialog.axis-system-dialog[open]')
+     await discard.getByRole('button',{name:'Keep editing'}).click()
+     assert.equal(await conditionDialog.getByLabel('Reason').inputValue(),'Synthetic inspection evidence')
+     await page.keyboard.press('Escape')
+     await page.locator('dialog.axis-system-dialog[open]').getByRole('button',{name:'Discard changes'}).click()
      await conditionDialog.waitFor({state:'hidden'})
      await page.getByRole('button',{name:'Room 104, Vacant · clean/inspected',exact:true}).click()
      await page.getByRole('dialog').getByRole('button',{name:'Assign pending arrival'}).click()
@@ -117,6 +122,11 @@ try{
     await page.screenshot({path:'visual-artifacts/fo-popup-'+role.replaceAll(' ','-')+'-'+width+'.png',animations:'disabled'})
     await popup.getByRole('button',{name:'+ Register guest',exact:true}).click()
     await popup.getByLabel('Guest name',{exact:true}).fill('Synthetic new guest')
+    await popup.getByLabel('Contact number',{exact:true}).fill('not a phone')
+    await popup.getByRole('button',{name:'Register guest',exact:true}).click()
+    await popup.getByText(/Enter a valid Uganda phone number/).waitFor()
+    assert.equal(writes.length,0,'Invalid contact must not post a guest')
+    await popup.getByLabel('Contact number',{exact:true}).fill('+44 20 7946 0958')
     await popup.getByRole('button',{name:'Register guest',exact:true}).click()
     await popup.getByText('Guest registered to your property.',{exact:false}).waitFor()
     assert.equal(await popup.getByLabel('Property guest').inputValue(),'g2')
@@ -126,6 +136,7 @@ try{
     await popup.waitFor({state:'hidden'})
     assert.equal(writes.length,2)
     assert.equal(writes[0].body.name,'Synthetic new guest')
+    assert.equal(writes[0].body.phone,'+442079460958')
     assert.equal(writes[1].body.room,'r3')
     assert.equal(writes[1].body.customer,'g2')
     assert.equal(writes[1].body.rate_plan,'rate-1')
@@ -157,11 +168,23 @@ try{
      const master=page.getByRole('dialog',{name:'New room',exact:true})
      await master.getByLabel('Room number',{exact:true}).fill('999')
      await master.getByRole('button',{name:'Close dialog'}).click()
+     await page.locator('dialog.axis-system-dialog[open]').getByRole('button',{name:'Discard changes'}).click()
      await master.waitFor({state:'hidden'})
      await page.getByRole('button',{name:'+ New room type',exact:true}).click()
-     await page.getByRole('dialog',{name:'New room type'}).getByLabel('Room type code').fill('QA')
+     const roomType=page.getByRole('dialog',{name:'New room type'})
+     assert.equal(await roomType.getByPlaceholder('Generated on save').inputValue(),'')
+     assert.equal(await roomType.getByPlaceholder('Generated on save').getAttribute('required'),null)
+     await roomType.getByLabel('Room type name').fill('QA Test room type')
      await page.keyboard.press('Escape')
-     await page.getByRole('dialog',{name:'New room type'}).waitFor({state:'hidden'})
+     const discardType=page.locator('dialog.axis-system-dialog[open]')
+     await discardType.waitFor()
+     assert.ok(await discardType.evaluate(el=>el.matches(':modal')))
+     await page.screenshot({path:'visual-artifacts/fo-system-discard-'+width+'.png',animations:'disabled'})
+     await discardType.getByRole('button',{name:'Keep editing'}).click()
+     assert.equal(await roomType.getByLabel('Room type name').inputValue(),'QA Test room type')
+     await page.keyboard.press('Escape')
+     await page.locator('dialog.axis-system-dialog[open]').getByRole('button',{name:'Discard changes'}).click()
+     await roomType.waitFor({state:'hidden'})
     }
     assert.equal(await page.locator('dialog[open]').count(),0)
     assert.deepEqual(errors,[],role+' '+width)

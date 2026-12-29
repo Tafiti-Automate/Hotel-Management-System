@@ -120,8 +120,8 @@ try{
      await page.getByRole('heading',{name:'Night Audit Preparation'}).waitFor()
      await page.getByText('Eligible to prepare',{exact:true}).waitFor()
      await evidenceFor(page,'pms-night-preparation-'+viewport.label)
-     page.on('dialog',d=>d.accept())
      await page.getByRole('button',{name:'Prepare eligible drafts'}).click()
+     await page.locator('dialog.axis-system-dialog[open]').getByRole('button',{name:'Confirm',exact:true}).click()
      await page.getByRole('status').filter({hasText:'Nightly drafts prepared'}).waitFor()
      assert.equal(calls.at(-1).action,'prepare')
     }

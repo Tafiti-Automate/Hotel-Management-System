@@ -1,3 +1,4 @@
+import {confirmAction} from '../lib/systemDialogs'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Icon } from '../components/Icon'
 import ProcurementProgress from '../components/ProcurementProgress'
@@ -263,7 +264,7 @@ export default function DepartmentRequisitions() {
 
   const deleteDraft = async () => {
     if (!selected || !editable) return
-    if (!window.confirm(`Delete ${id(selected.requisition_no)} and its draft items?`)) return
+    if (!(await confirmAction(`Delete ${id(selected.requisition_no)} and its draft items?`))) return
     await perform(
       () => deleteBackendPath('store-requisitions', id(selected.id)),
       'Draft requisition deleted',
@@ -272,7 +273,7 @@ export default function DepartmentRequisitions() {
 
   const cancelRequest = async () => {
     if (!selected || !ownSelected) return
-    if (!window.confirm(`Cancel ${id(selected.requisition_no)}?`)) return
+    if (!(await confirmAction(`Cancel ${id(selected.requisition_no)}?`))) return
     await perform(
       () => runBackendAction('store-requisitions', id(selected.id), 'cancel', {}),
       'Requisition cancelled',
@@ -318,7 +319,7 @@ export default function DepartmentRequisitions() {
 
   const deleteLine = async (line: Row) => {
     if (!selected || !editable) return
-    if (!window.confirm(`Remove ${id(line.item_name || 'this Article')} from the requisition?`)) return
+    if (!(await confirmAction(`Remove ${id(line.item_name || 'this Article')} from the requisition?`))) return
     const requestId = id(selected.id)
     await perform(
       () => deleteBackendPath('store-requisition-items', id(line.id)),

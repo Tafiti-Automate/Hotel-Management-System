@@ -1,3 +1,4 @@
+import {confirmAction} from '../lib/systemDialogs'
 import { OperationalHeader } from '../components/OperationalWorkspace'
 import { useEffect,useRef,useState } from 'react'
 import {getSessionGeneration} from '../lib/api'
@@ -66,7 +67,7 @@ function ScopedEmployeeDirectory(){
  const prepareTransfer=async()=>{if(transitionLock.current)return;transitionLock.current=true;setTransitionBusy(true);setTransitionError('');try{setTransitionOptions(await readBackendPayload('employees/registration-options'))}catch(e){setTransitionError(errorMessage(e))}finally{transitionLock.current=false;setTransitionBusy(false)}}
  const applyTransition=async()=>{
   if(!employee||!controls?.can_apply||transitionLock.current||change.reason.trim().length<12||!change.action)return
-  if(!window.confirm('Apply this employment action now? Login credentials will be disabled. This does not settle any payroll or cashier balance.'))return
+  if(!(await confirmAction('Apply this employment action now? Login credentials will be disabled. This does not settle any payroll or cashier balance.')))return
   transitionLock.current=true;setTransitionBusy(true);setTransitionError('')
   try{
    const payload:Row={action:change.action,effective_date:controls.today,reason:change.reason.trim(),expected_event:controls.latest_event||null}

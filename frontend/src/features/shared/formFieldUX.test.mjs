@@ -28,3 +28,9 @@ test('employee property/department/title retain existing ID-based validation; hi
  assert.deepEqual(validateVisibleFields({entity:'employees'},[field('firstName')],{firstName:''},opts),{firstName:'Complete this required field.'})
  assert.deepEqual(validateVisibleFields({entity:'storeRequisitions'},[field('purpose')],{purpose:'Stock for kitchen'},opts),{})
 })
+test('invalid contact inputs are field-specific and contact person names are not telephone numbers',()=>{
+ const supplier={entity:'suppliers'}
+ assert.deepEqual(Object.keys(validateVisibleFields(supplier,[field('phone'),field('email'),field('contact')],{phone:'abc',email:'not-mail',contact:'Sarah Example'},opts)),['phone','email'])
+ assert.deepEqual(validateVisibleFields(supplier,[field('phone'),field('email'),field('contact')],{phone:'0701234567',email:'sarah@example.org',contact:'Sarah Example'},opts),{})
+ assert.deepEqual(validateVisibleFields({entity:'employees'},[field('contact'),field('email')],{contact:'',email:''},opts),{})
+})

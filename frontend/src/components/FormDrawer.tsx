@@ -1,3 +1,4 @@
+import {confirmAction} from '../lib/systemDialogs'
 import { useEffect, useRef, useState } from 'react'
 import { useDrawerFocus } from '../lib/useDrawerFocus'
 import { useApp } from '../state/AppContext'
@@ -6,6 +7,7 @@ import { Icon } from './Icon'
 import { cfg, getOptions, type Row, type FieldDef } from '../lib/data'
 import { fieldRequired, validateVisibleFields, firstInvalidPage } from '../features/shared/formFieldUX'
 import './shared-form-table-ux.css'
+import { normalizeContactEmail } from '../lib/contactValidation'
 import { normalizeUgandaPhone, UGANDA_PHONE_HINT } from '../lib/ugandaPhone'
 import { EMPLOYEE_REGISTRATION_STEPS, formWizardPages } from '../features/shared/formWizard'
 import { errorMessage, readBackendPayload } from '../lib/api'
@@ -91,12 +93,19 @@ export default function FormDrawer() {
   const dirty=useRef(false)
   const saving=useRef(false)
   saving.current=app.formSaving
-  const allowDiscard=()=>!saving.current&&(!dirty.current||window.confirm('Discard unsaved changes?'))
-  const closeDrawer=()=>{if(allowDiscard())app.closeForm()}
+  const approvedNavigation=useRef<object|null>(null)
+  const allowDiscard=async()=>!saving.current&&(!dirty.current||await confirmAction('Discard unsaved changes?'))
+  const closeDrawer=async()=>{if(await allowDiscard())app.closeForm()}
   useDrawerFocus(drawerRef,Boolean(f),closeDrawer,app.formSaving,true)
   useEffect(()=>{
     if(!f)return
-    const guard=(event:Event)=>{if(!allowDiscard())event.preventDefault()}
+    const guard=(event:Event)=>{
+      if(saving.current){event.preventDefault();return}
+      const {resume,requestId}=(event as CustomEvent<{resume?:()=>void;requestId?:object}>).detail??{}
+      if(!dirty.current||(requestId&&approvedNavigation.current===requestId)||event.defaultPrevented)return
+      event.preventDefault()
+      void confirmAction('Discard unsaved changes?').then(confirmed=>{if(confirmed&&!saving.current){approvedNavigation.current=requestId??null;resume?.()}})
+    }
     const unload=(event:BeforeUnloadEvent)=>{if(dirty.current||saving.current){event.preventDefault();event.returnValue=''}}
     window.addEventListener('hotel:before-navigation',guard)
     window.addEventListener('beforeunload',unload)
@@ -366,8 +375,7 @@ export default function FormDrawer() {
     let message=''
     if(index===0){
       if(!String(values.firstName||'').trim()||!String(values.lastName||'').trim())message='Enter the employee’s first and last names.'
-      else if(String(values.email||'').trim()&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(values.email).trim()))message='Enter a valid email address or leave it blank.'
-      else try{normalizeUgandaPhone(values.contact)}catch{message=UGANDA_PHONE_HINT}
+      else try{normalizeContactEmail(values.email);normalizeUgandaPhone(values.contact)}catch(error){message=error instanceof Error?error.message:UGANDA_PHONE_HINT}
     }
     if(index===1){
       if(!registrationOptions)message='Registration options are unavailable. Retry before continuing.'
@@ -407,8 +415,9 @@ export default function FormDrawer() {
       if (f.entity === 'employees') out.contact = normalizeUgandaPhone(values.contact)
       if (f.entity === 'suppliers') out.phone = normalizeUgandaPhone(values.phone, true)
       if (f.entity === 'branches') out.contact = normalizeUgandaPhone(values.contact)
-    } catch {
-      app.showWorkflowAlert('Invalid Uganda phone number', UGANDA_PHONE_HINT, 'warning')
+      if ('email' in out) out.email = normalizeContactEmail(out.email)
+    } catch (error) {
+      app.showWorkflowAlert('Check contact details', error instanceof Error?error.message:UGANDA_PHONE_HINT, 'warning')
       return
     }
     if (f.entity === 'employees') {
@@ -621,7 +630,7 @@ export default function FormDrawer() {
                     readOnly={systemGenerated}
                     aria-readonly={systemGenerated}
                     onChange={systemGenerated ? undefined : (e) => setVal(fd.key, e.target.value, numeric)}
-                    type={fd.type === 'number' ? 'number' : fd.type === 'date' ? 'date' : fd.type === 'password' ? 'password' : 'text'}
+                    type={fd.type === 'number' ? 'number' : fd.type === 'date' ? 'date' : fd.type === 'password' ? 'password' : fd.key === 'email' ? 'email' : (fd.key==='phone'||fd.key==='contact'&&['employees','branches'].includes(f.entity)) ? 'tel' : 'text'}
                     placeholder={fd.placeholder || fd.label}
                     style={{ width: '100%', height: 42, border: '1px solid var(--border)', background: systemGenerated ? 'var(--surface-3)' : 'var(--surface-2)', borderRadius: 10, padding: '0 12px', fontSize: 13.5, color: systemGenerated ? 'var(--text-muted)' : 'var(--text)', outline: 'none', cursor: systemGenerated ? 'not-allowed' : 'text' }}
                   />

@@ -1,3 +1,4 @@
+import {confirmAction} from '../lib/systemDialogs'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import FrontOfficeDialog from '../components/FrontOfficeDialog'
 import { Icon } from '../components/Icon'
@@ -105,12 +106,12 @@ export default function RoomManagementWorkspace() {
   const saveType = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if(saving||loading)return
-    if (!branch || !typeCode.trim() || !typeName.trim() || !Number.isInteger(Number(typeCapacity)) ||
+    if (!branch || (editTypeId && !typeCode.trim()) || !typeName.trim() || !Number.isInteger(Number(typeCapacity)) ||
         Number(typeCapacity) < 1 || Number(typeCapacity) > 255) {
-      setError('Choose a property, a room-type code, name and capacity between 1 and 255.')
+      setError('Choose a property, room-type name and capacity between 1 and 255.')
       return
     }
-    if (roomTypes.some(item => str(item.code).toLowerCase() === typeCode.trim().toLowerCase() && str(item.id) !== editTypeId)) {
+    if (typeCode.trim() && roomTypes.some(item => str(item.code).toLowerCase() === typeCode.trim().toLowerCase() && str(item.id) !== editTypeId)) {
       setError('A room type with this code already exists in the selected property.')
       return
     }
@@ -210,12 +211,12 @@ export default function RoomManagementWorkspace() {
       <div className="rm-split">
         <section className="hs-panel">
           <div className="hs-panel-head"><h2>Room types</h2><span>Register room categories</span>{canCreateType&&<button type="button" className="hs-button hs-button-primary" disabled={saving} onClick={()=>{resetType();setError('');setActiveForm('type')}}>+ New room type</button>}</div>
-          {activeForm==='type'&&<FrontOfficeDialog title={editTypeId?'Edit room type':'New room type'} busy={saving} onClose={()=>{if(window.confirm('Close this form without saving?')){resetType();setActiveForm(null);setError('')}}}>
+          {activeForm==='type'&&<FrontOfficeDialog title={editTypeId?'Edit room type':'New room type'} busy={saving} onClose={async ()=>{if((await confirmAction('Close this form without saving?'))){resetType();setActiveForm(null);setError('')}}}>
           {error&&<div className="hs-notice hs-notice-error" role="alert">{error}</div>}
           <form className="hs-panel-body rm-form" onSubmit={event => void saveType(event)}>
             <div className="rm-field-row">
-              <label>Room type code<input required maxLength={20} value={typeCode} disabled={saving || !(editTypeId ? canEditType : canCreateType)}
-                onChange={event => setTypeCode(event.target.value)} placeholder="STD" /></label>
+              <label>Room type code<input required={Boolean(editTypeId)} maxLength={20} value={typeCode} disabled={saving || !(editTypeId ? canEditType : canCreateType)}
+                onChange={event => setTypeCode(event.target.value)} placeholder="Generated on save" />{!editTypeId&&<small>Leave blank for automatic generation.</small>}</label>
               <label>Guest capacity<input required type="number" min={1} max={255} value={typeCapacity}
                 disabled={saving || !(editTypeId ? canEditType : canCreateType)}
                 onChange={event => setTypeCapacity(event.target.value)}/></label>
@@ -229,7 +230,7 @@ export default function RoomManagementWorkspace() {
               <button type="submit" className="hs-button hs-button-primary" disabled={saving || !(editTypeId ? canEditType : canCreateType)}>
                 <Icon name={editTypeId ? 'save' : 'add'} size={15}/>{saving ? 'Saving…' : editTypeId ? 'Save room type' : 'Create room type'}
               </button>
-              {editTypeId && <button type="button" className="hs-button" disabled={saving} onClick={()=>{if(window.confirm('Close this form without saving?')){resetType();setActiveForm(null);setError('')}}}>Cancel edit</button>}
+              {editTypeId && <button type="button" className="hs-button" disabled={saving} onClick={async ()=>{if((await confirmAction('Close this form without saving?'))){resetType();setActiveForm(null);setError('')}}}>Cancel edit</button>}
             </div>
           </form></FrontOfficeDialog>}
           <div className="hs-table-wrap"><table className="hs-table rm-table">
@@ -245,7 +246,7 @@ export default function RoomManagementWorkspace() {
         </section>
         <section className="hs-panel">
           <div className="hs-panel-head"><h2>Rooms</h2><span>Register room numbers</span>{canCreateRoom&&<button type="button" className="hs-button hs-button-primary" disabled={saving||!roomTypes.length} onClick={()=>{resetRoom();setError('');setActiveForm('room')}}>+ New room</button>}</div>
-          {activeForm==='room'&&<FrontOfficeDialog title={editRoomId?'Edit room':'New room'} busy={saving} onClose={()=>{if(window.confirm('Close this form without saving?')){resetRoom();setActiveForm(null);setError('')}}}>
+          {activeForm==='room'&&<FrontOfficeDialog title={editRoomId?'Edit room':'New room'} busy={saving} onClose={async ()=>{if((await confirmAction('Close this form without saving?'))){resetRoom();setActiveForm(null);setError('')}}}>
           {error&&<div className="hs-notice hs-notice-error" role="alert">{error}</div>}
           <form className="hs-panel-body rm-form" onSubmit={event => void saveRoom(event)}>
             <div className="rm-field-row">
@@ -268,7 +269,7 @@ export default function RoomManagementWorkspace() {
               <button type="submit" className="hs-button hs-button-primary" disabled={saving || !roomTypes.length || !(editRoomId ? canEditRoom : canCreateRoom)}>
                 <Icon name={editRoomId ? 'save' : 'add'} size={15}/>{saving ? 'Saving…' : editRoomId ? 'Save room' : 'Create room'}
               </button>
-              {editRoomId && <button type="button" className="hs-button" disabled={saving} onClick={()=>{if(window.confirm('Close this form without saving?')){resetRoom();setActiveForm(null);setError('')}}}>Cancel edit</button>}
+              {editRoomId && <button type="button" className="hs-button" disabled={saving} onClick={async ()=>{if((await confirmAction('Close this form without saving?'))){resetRoom();setActiveForm(null);setError('')}}}>Cancel edit</button>}
             </div>
           </form></FrontOfficeDialog>}
           <div className="rm-search"><label>Search rooms

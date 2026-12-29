@@ -216,3 +216,22 @@ def test_native_nightly_journal_uses_each_contracted_price_and_tax(operational_c
         post_journal(actor=conf["finance_person"].user,branch_id=c["a"].pk,journal_id=night.journal_id)
     summary = conf["finance"].get(endpoint).data["folios"][0]
     assert Decimal(summary["posted_balance"]) == Decimal("268000")
+
+
+@pytest.mark.django_db
+def test_booking_master_codes_and_corporate_contacts(operational_context):
+    c=operational_context
+    conf=configure(c)
+    p={"name":"Corporate Sample","phone":"00254712345678","email":"sample@example.org"}
+    a=send(conf["manager"],"corporate",**p)
+    assert a.status_code==201,a.data
+    assert a.data["code"]=="CORPORATE-SAMPLE"
+    b=send(conf["manager"],"corporate",**p)
+    assert b.status_code==201,b.data
+    assert b.data["code"]=="CORPORATE-SAMPLE-2"
+    for invalid in ({"phone":"BAD-NUMBER"},{"email":"not email"}):
+        assert send(conf["manager"],"corporate",**dict(p,**invalid)).status_code==400
+    r=dict(conf["rate"],code="",name="Flexible Standard",corporate_id=None)
+    rate=send(conf["finance"],"rate-plan",**r)
+    assert rate.status_code==201,rate.data
+    assert rate.data["code"]=="FLEXIBLE-STANDARD"

@@ -102,9 +102,8 @@ class DeliveryClientInput(serializers.Serializer):
     phone=serializers.CharField(max_length=30)
     address=serializers.CharField(max_length=500)
     def validate_phone(self,value):
-        digits=''.join(c for c in value if c.isdigit())
-        if not 7<=len(digits)<=15:raise ValidationError('Enter a valid phone number.')
-        return digits
+        from core.phone_validation import normalize_contact_phone
+        return normalize_contact_phone(value, allow_blank=False)
 class DeliveryInput(serializers.Serializer):
     check=serializers.UUIDField()
     client=serializers.UUIDField()
@@ -242,7 +241,14 @@ class DeliveryCentre(APIView):
         action=request.data.get('action')
         if action=='client':
             v=validated(DeliveryClientInput,request)
-            if DeliveryClient.objects.filter(branch_id=branch,phone=v['phone']).exists():raise ValidationError('Client phone already registered; use existing client.')
+            # Older deliveries stored digits only, including Uganda local format.
+            # Recognize their equivalent canonical numbers without rewriting them.
+            canonical=v["phone"]
+            aliases={canonical, canonical.lstrip("+"), "00"+canonical.lstrip("+")}
+            if canonical.startswith("+256"):
+                aliases.update({"0"+canonical[4:], canonical[4:]})
+            if DeliveryClient.objects.filter(branch_id=branch,phone__in=aliases).exists():
+                raise ValidationError({'phone':'Client phone already registered; use existing client.'})
             row=DeliveryClient.objects.create(branch_id=branch,**v)
         elif action=='order':
             v=validated(DeliveryInput,request)

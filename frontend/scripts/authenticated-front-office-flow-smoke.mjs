@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {mkdir} from 'node:fs/promises'
 if(process.env.AXIS_DISPOSABLE_BROWSER_CI!=='1'||!process.env.AXIS_BROWSER_CI_PASSWORD)throw Error('Disposable browser CI only')
 const origin='http://localhost:3000',password=process.env.AXIS_BROWSER_CI_PASSWORD
-const browser=await chromium.launch({headless:true,...(process.env.AXIS_TEST_CHROMIUM?{executablePath:process.env.AXIS_TEST_CHROMIUM,args:['--no-sandbox','--disable-dev-shm-usage']}:{})})
+const browser=await chromium.launch({headless:true,...(process.env.AXIS_TEST_CHROMIUM?{executablePath:process.env.AXIS_TEST_CHROMIUM,args:['--no-sandbox','--disable-dev-shm-usage','--single-process','--no-zygote']}:{})})
 await mkdir('visual-artifacts',{recursive:true})
 let context
 async function login(username,viewport){
@@ -21,7 +21,7 @@ const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Kampala',year:'nume
 const tomorrow=new Date(date+'T12:00:00Z');tomorrow.setUTCDate(tomorrow.getUTCDate()+1)
 try{
  const page=await login('qa-layout-receptionist',{width:390,height:844})
- page.on('dialog',d=>d.accept())
+ page.on('dialog',d=>{throw Error('Unexpected browser dialog: '+d.message())})
  await page.getByRole('button',{name:'+ New Reservation',exact:true}).waitFor()
  await page.getByRole('button',{name:'Quick Walk-In',exact:true}).click()
  const modal=page.getByRole('dialog',{name:'Quick walk-in'})
@@ -41,7 +41,8 @@ try{
  assert.equal(reservation.has_agreement,true)
  const review=page.getByRole('dialog',{name:'Reservation details'})
  await review.getByText('UGX 118,000 / night',{exact:true}).waitFor()
- const [checkin]=await Promise.all([page.waitForResponse(r=>/hospitality-reservations\/[^/]+\/check-in\/?$/.test(new URL(r.url()).pathname)&&r.request().method()==='POST'),review.getByRole('button',{name:'Check in',exact:true}).click()])
+ await review.getByRole('button',{name:'Check in',exact:true}).click()
+ const [checkin]=await Promise.all([page.waitForResponse(r=>/hospitality-reservations\/[^/]+\/check-in\/?$/.test(new URL(r.url()).pathname)&&r.request().method()==='POST'),page.locator('dialog.axis-system-dialog[open]').getByRole('button',{name:'Confirm',exact:true}).click()])
  assert.equal(checkin.status(),200,await checkin.text())
  assert.ok((await checkin.json()).folio_id)
  await review.getByRole('button',{name:'View folio',exact:true}).click()

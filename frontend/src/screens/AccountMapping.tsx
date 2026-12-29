@@ -1,3 +1,4 @@
+import {confirmAction} from '../lib/systemDialogs'
 import {useEffect,useState} from 'react'
 import {createBackendRecord,readBackendPayload,errorMessage} from '../lib/api'
 import {useApp} from '../state/AppContext'
@@ -24,7 +25,7 @@ export default function AccountMapping(){
  useEffect(()=>{void task(load)},[])
  const changeProfile=(p:string)=>{setProfile(p);setOutlet('');setAccounts({});setEvidence('')}
  const submit=()=>void task(async()=>{await createBackendRecord(root,{profile,outlet:spec?.outlet?outlet:null,accounts,evidence});setAccounts({});setEvidence('');await load();setNotice('Mapping submitted for independent General Manager approval.')})
- const decide=(action:'approve'|'reject')=>void task(async()=>{if(!review||!window.confirm(action==='approve'?'Approve these accounts for the stated operational profile?':'Reject this proposal?'))return;await createBackendRecord(root+'/'+review.id+'/'+action,{note});setSelected('');setNote('');await load();setNotice(action==='approve'?'Approved mapping saved. Existing journals are unchanged.':'Mapping rejected.')})
+ const decide=(action:'approve'|'reject')=>void task(async()=>{if(!review||!(await confirmAction(action==='approve'?'Approve these accounts for the stated operational profile?':'Reject this proposal?')))return;await createBackendRecord(root+'/'+review.id+'/'+action,{note});setSelected('');setNote('');await load();setNotice(action==='approve'?'Approved mapping saved. Existing journals are unchanged.':'Mapping rejected.')})
  const renderAccounts=(r:Mapping)=>Object.entries(r.accounts).map(([k,v])=><div key={k}>{data.profiles[r.profile]?.slots[k]?.label||k}: <strong>{v}</strong> · {data.accounts.find(a=>a.code===v)?.name||'Inactive or unavailable'}</div>)
  return <section className="enterprise-workspace tafiti-report-center"><header className="tafiti-report-center-header"><div className="tafiti-report-center-heading"><div><h1>Operational Account Mapping</h1><p>Approved account sets by business workflow and outlet. No journal or payment is created here.</p></div></div><button className="hs-button" disabled={busy} onClick={()=>void task(load)}>Refresh</button></header>
  {error&&<p role="alert" className="fr-error">{error}</p>}{notice&&<p role="status">{notice}</p>}
