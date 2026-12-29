@@ -1,0 +1,68 @@
+/* Retail workspaces inherit the AXIS premium interactions. Screen-only:
+   no changes to tax, stock arithmetic, payment policies or receipt printing. */
+@media screen {
+.retail-preview .axis-fo-popup .rp-editor-form{margin:0;gap:12px;min-width:0}
+.retail-preview .axis-fo-popup .rp-form-grid{min-width:0;gap:12px}
+.retail-preview .axis-fo-popup .rp-wide{grid-column:1/-1}
+.retail-preview .axis-fo-popup .axis-fo-popup-foot>.rp-primary{min-height:44px}
+.retail-preview .axis-fo-popup .axis-fo-popup-body>.rp-panel{padding:0;border:0;background:transparent;box-shadow:none}
+.retail-preview .axis-fo-popup label{min-width:0;overflow-wrap:anywhere}
+.retail-preview .axis-fo-popup :is(input,select,textarea){min-width:0;max-width:100%;box-sizing:border-box}
+.retail-preview .axis-fo-popup .axis-fo-popup-head h2{overflow-wrap:anywhere}
+.retail-preview .rc-sale-feedback{display:flex;align-items:center;gap:8px;min-height:26px;margin:0;padding:2px 3px;color:var(--text-muted);font-size:12px;overflow-wrap:anywhere}
+.retail-preview .rc-cash-label{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.retail-preview .rc-feedback-dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+.retail-preview .rc-gallery-switch{display:inline-flex;gap:3px;align-items:center;flex-wrap:wrap;padding:3px;border:1px solid var(--border);background:var(--surface-2);border-radius:8px}
+.retail-preview .rc-gallery-switch button{border:0;border-radius:6px;min-height:32px;padding:5px 8px;display:inline-flex;align-items:center;gap:5px;color:var(--text-muted);background:transparent}
+.retail-preview .rc-gallery-switch button[aria-pressed=true]{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.retail-preview .rc-product-list{display:flex;flex-direction:column;gap:5px}
+.retail-preview .rc-product-list .rc-product{display:grid;grid-template-columns:50px minmax(0,1fr) minmax(90px,auto);grid-template-areas:"photo name stock" "photo meta price";align-items:center;gap:5px 10px;min-height:70px;padding:8px}
+.retail-preview .rc-product-list .rc-product>.retail-product-media{grid-area:photo;width:50px;height:58px;min-height:0}
+.retail-preview .rc-product-list .rc-product>.retail-product-media .retail-product-reference{width:48px}
+.retail-preview .rc-product-list .rc-product>strong{grid-area:name;line-height:1.2;align-self:end}
+.retail-preview .rc-product-list .rc-product>small{grid-area:meta;align-self:start}
+.retail-preview .rc-product-list .rc-product>.rc-product-top{grid-area:stock;justify-self:end}
+.retail-preview .rc-product-list .rc-product>.rc-product-price{grid-area:price;justify-self:end;gap:12px;text-align:right;margin:0}
+.retail-preview .rc-product-list .rc-product>.rc-product-price svg{flex:none}
+.retail-preview .rc-history{min-width:0;display:grid;gap:12px}
+.retail-preview .rc-history .rp-table{max-height:48dvh;overflow:auto}
+.retail-preview .rc-return-tabs{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.retail-preview .rc-return-tabs button{min-height:36px;display:inline-flex;gap:8px;align-items:center}
+.retail-preview .rc-return-tabs button span{font-variant-numeric:tabular-nums;opacity:.85;font-size:11px}
+.retail-preview .rc-return-register{min-width:0;overflow:auto}
+.retail-preview .rc-return-register td small{display:block;color:var(--text-muted);margin-top:3px}
+.retail-preview .rc-return-register th{position:sticky;top:0;z-index:2;background:var(--surface-2)}
+.retail-preview .rc-return-detail{display:grid;gap:14px;min-width:0;overflow-wrap:anywhere}
+.retail-preview .rc-return-detail h3{margin:0}
+.retail-preview .rc-return-detail .rc-summary{padding:12px;border:1px solid var(--border);border-radius:9px;background:var(--surface-2)}
+.retail-preview .rc-return-detail>.rc-actions{gap:8px;flex-wrap:wrap;display:flex}
+@media(min-width:1101px) and (min-height:721px){
+ .retail-pos .rc-checkout-side{position:sticky;top:12px}
+ .retail-pos .rc-checkout-side:has(.rc-lot-check[open]),.retail-pos .rc-checkout-side:has(.rc-receipt),.retail-pos .rc-checkout-side:has(.rc-error){position:static}
+ .retail-pos .rc-product-grid{max-height:min(56dvh,570px)}
+ .retail-catalogue .rp-catalogue-table,.barcode-centre .bl-table,.retail-returns-modern .rc-return-register{max-height:min(48dvh,520px);overflow:auto;overscroll-behavior:contain}
+ .retail-catalogue .rp-catalogue-table thead th,.barcode-centre .bl-table thead th{position:sticky;top:0;z-index:2;background:var(--surface-2)}
+ .retail-catalogue .rp-catalogue-table thead th:first-child{z-index:3}
+}
+@media(max-width:700px){
+ .retail-preview .rc-return-register{border:0;overflow:visible}
+ .retail-preview .rc-return-register table,.retail-preview .rc-return-register tbody{display:block;width:100%}
+ .retail-preview .rc-return-register thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .retail-preview .rc-return-register tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:9px;margin-bottom:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
+ .retail-preview .rc-return-register tr td{display:block;min-width:0;max-width:none;padding:0;border:0!important;white-space:normal;overflow-wrap:anywhere}
+ .retail-preview .rc-return-register tr td::before{content:attr(data-label);display:block;font-size:11px;color:var(--text-muted);margin-bottom:3px}
+ .retail-preview .rc-return-register tr td:first-child,.retail-preview .rc-return-register tr td:last-child{grid-column:1/-1}
+ .retail-preview .rc-return-register tr td:last-child::before{display:none}
+ .retail-preview .rc-return-register tr td:last-child button{width:100%;min-height:44px}
+ .retail-preview .rc-gallery-switch button{min-height:40px}
+ .retail-preview .rc-return-tabs button{min-height:42px}
+ .retail-preview .rc-product-list .rc-product{grid-template-columns:46px minmax(0,1fr) minmax(75px,auto);gap:4px 7px}
+ .retail-preview .rc-product-list .rc-product>.retail-product-media{width:46px;height:51px}
+ .retail-preview .rc-product-list .rc-product>.retail-product-media .retail-product-reference{width:44px}
+ .retail-preview .rc-product-list .rc-product>.rc-product-price{font-size:11px;gap:3px}
+}
+@media(max-width:350px){
+ .retail-preview .rc-product-list .rc-product{grid-template-columns:42px minmax(0,1fr);grid-template-areas:"photo name" "photo meta" "stock price"}
+ .retail-preview .rc-product-list .rc-product>.rc-product-top{justify-self:start}
+}
+}

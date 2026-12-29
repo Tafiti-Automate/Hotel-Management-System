@@ -3,9 +3,11 @@ import {useCallback,useEffect,useRef,useState} from 'react'
 import {Barcode,Search,Printer,Plus,Trash2,CheckCircle2,ChevronLeft,ChevronRight,ScanLine,Tag} from 'lucide-react'
 import {readBackendPayload,createBackendRecord,captureSessionGuard,errorMessage} from '../lib/api'
 import {useApp} from '../state/AppContext'
+import FrontOfficeDialog from '../components/FrontOfficeDialog'
 import {MAX_LABELS,queueKey,quantityTotal,validQueue,priceText,barHeight,printLabelBatch,type LabelLine,type Label,type LabelBatch} from '../features/shared/retailLabels'
 import './retail-preview.css'
 import './retail-labels.css'
+import './retail-modern.css'
 
 type Option={id:string;name:string}
 type Code={code:string;kind:'registered'|'internal'}
@@ -30,7 +32,7 @@ export default function RetailBarcodeCentre(){
  const [result,setResult]=useState<Result|null>(null),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
  const [target,setTarget]=useState<Offer|null>(null),[barcode,setBarcode]=useState(''),[choice,setChoice]=useState<Record<string,string>>({})
  const [queue,setQueue]=useState<QueueLine[]>([]),[size,setSize]=useState('50x30'),[price,setPrice]=useState(false),[batch,setBatch]=useState<LabelBatch|null>(null)
- const seq=useRef(0),lock=useRef(false),entry=useRef<HTMLInputElement>(null),registerPanel=useRef<HTMLDivElement>(null),previewPanel=useRef<HTMLDivElement>(null)
+ const seq=useRef(0),lock=useRef(false),entry=useRef<HTMLInputElement>(null),previewPanel=useRef<HTMLDivElement>(null)
  const load=useCallback(async()=>{
   const id=++seq.current,current=captureSessionGuard();setLoading(true)
   try{
@@ -39,7 +41,6 @@ export default function RetailBarcodeCentre(){
   }catch(e){if(current()&&id===seq.current){setError(errorMessage(e));setResult(null)}}finally{if(current()&&id===seq.current)setLoading(false)}
  },[store,q,page])
  useEffect(()=>{const timer=setTimeout(()=>void load(),q?250:0);return()=>{clearTimeout(timer);seq.current++}},[load,q])
- useEffect(()=>{if(target){entry.current?.focus();registerPanel.current?.scrollIntoView({block:'nearest'})}},[target])
  const total=quantityTotal(queue)
  const updateQueue=(next:QueueLine[])=>{setQueue(next);setBatch(null)}
  const changeStore=(value:string)=>{seq.current++;setStore(value);setPage(0);setResult(null);setTarget(null);setBarcode('');setChoice({});updateQueue([]);setError('');setNotice('')}
@@ -80,18 +81,17 @@ export default function RetailBarcodeCentre(){
  if(!editor)return <section className="retail-preview"><div className="rp-panel"><h1>Barcode & labels</h1><p>This centre requires an assigned Cost Controller account.</p></div></section>
  return <section className="retail-preview barcode-centre">
   <OperationalHeader className="rp-pagehead" area="Retail / Catalogue" title="Barcode & label management" icon="qr_code_scanner" description="Register package barcodes, assign internal codes and print product labels." actions={<span className="rp-count"><Tag size={15}/> {total} labels queued</span>}/>
-  {error&&<div role="alert" className="rp-alert bl-error">{error}</div>}
+  {error&&!target&&<div role="alert" className="rp-alert bl-error">{error}</div>}
   {notice&&<div role="status" className="rp-success bl-notice"><CheckCircle2 size={17}/>{notice}</div>}
   <div className="rp-panel bl-filters">
    <label>Outlet<select value={store} disabled={busy} onChange={e=>changeStore(e.target.value)}><option value="">Select outlet</option>{result?.stores.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
    <label>Find a product<div className="bl-search"><Search size={17}/><input aria-label="Search products by name, SKU or barcode" value={q} placeholder="Product name, SKU or barcode" disabled={busy||!store} onChange={e=>{seq.current++;setQ(e.target.value);setPage(0)}}/></div></label>
    <button disabled={busy||loading} onClick={()=>void load()}>Refresh</button>
   </div>
-  {target&&<div className="rp-panel bl-register" ref={registerPanel}>
-   <header><div><h2><ScanLine size={18}/> Register package barcode</h2><p>{target.name} · {target.unit} · {target.sku}</p></div><button disabled={busy} onClick={()=>{setTarget(null);setBarcode('')}}>Cancel</button></header>
-   <form className="bl-form" onSubmit={e=>{e.preventDefault();void register()}}><label>Manufacturer or package barcode<input ref={entry} value={barcode} onChange={e=>setBarcode(e.target.value)} maxLength={100} placeholder="Scan or type the code exactly as printed" autoComplete="off" disabled={busy}/></label><button className="rp-primary" disabled={busy||!barcode.trim()} type="submit"><Barcode size={16}/> Register barcode</button></form>
+  {target&&<FrontOfficeDialog title="Register package barcode" subtitle={target.name+' · '+target.unit+' · '+target.sku} busy={busy} onClose={()=>{setTarget(null);setBarcode('');setError('')}} footer={<><button type="button" disabled={busy} onClick={()=>{setTarget(null);setBarcode('');setError('')}}>Cancel</button><button form="retail-barcode-centre-form" className="rp-primary" disabled={busy||!barcode.trim()} type="submit"><Barcode size={16}/> Register barcode</button></>}>
+   {error&&<p role="alert" className="rp-alert">{error}</p>}<form id="retail-barcode-centre-form" className="bl-form" onSubmit={e=>{e.preventDefault();void register()}}><label>Manufacturer or package barcode<input data-dialog-initial-focus ref={entry} value={barcode} onChange={e=>setBarcode(e.target.value)} maxLength={100} placeholder="Scan or type the code exactly as printed" autoComplete="off" disabled={busy}/></label></form>
    <small>Scan the existing package barcode. Leading zeros and the selling unit are preserved. Do not allocate the same code to a different product.</small>
-  </div>}
+  </FrontOfficeDialog>}
   <div className="rp-panel">
    <header><h2><Barcode size={19}/> Product barcodes</h2><div className="bl-actions"><span className="rp-count">{result?.count??0} selling units</span><button disabled={busy||loading||!store||!result?.results.some(o=>o.active&&selectedCode(o))||total>=MAX_LABELS} onClick={addShown}><Plus size={15}/> Queue all shown</button></div></header>
    {loading?<p role="status">Loading selling units…</p>:!store?<p>Select a supermarket outlet to manage labels.</p>:!result?.results.length?<p>No matching products found.</p>:<div className="rp-table bl-table"><table><thead><tr><th>Product / selling unit</th><th>Registered barcodes</th><th>Label barcode</th><th>Actions</th></tr></thead><tbody>{result.results.map(o=>{
