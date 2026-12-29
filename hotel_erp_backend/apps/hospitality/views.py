@@ -487,8 +487,11 @@ class POSTableViewSet(POSOutletScopedMixin, viewsets.ModelViewSet):
             raise PermissionDenied("POS table configuration is restricted to Bar Supervisor and F&B Manager.")
 
     def _save(self, instance, serializer):
-        employee = require_property(self.request.user, serializer.validated_data.get("branch", instance.branch).pk)
-        outlet = serializer.validated_data.get("outlet", instance.outlet)
+        # On creation the unsaved instance has no related branch or outlet.
+        # Do not evaluate the existing relation unless the field is omitted on update.
+        branch = serializer.validated_data["branch"] if "branch" in serializer.validated_data else instance.branch
+        outlet = serializer.validated_data["outlet"] if "outlet" in serializer.validated_data else instance.outlet
+        employee = require_property(self.request.user, branch.pk)
         require_outlet(employee, outlet)
         for field, value in serializer.validated_data.items():
             setattr(instance, field, value)

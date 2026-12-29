@@ -432,3 +432,16 @@ html:not([data-theme="dark"]) .hs-selling-workspace .hs-menu-subtotal{background
  .application-root.screen-app .axis-fo-popup-booking-grid{grid-template-columns:minmax(0,1fr)}
 }
 .application-root.screen-app .axis-fo-preferred-room{font-size:13px;color:var(--text-muted);margin:0;padding:10px 12px;background:var(--surface-2);border-radius:8px}
+
+/* Focused restaurant actions use the same accessible modal shell as Front Office. */
+.application-root.screen-app .axis-pos-dialog-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;min-width:0}
+.application-root.screen-app .axis-pos-dialog-actions>label{min-width:min(100%,250px);margin-right:auto}
+@media(max-width:680px){
+ .application-root.screen-app .hs-pos-floor>.hs-panel-head,.application-root.screen-app .hs-pos-management-grid .hs-panel-head{align-items:flex-start;flex-wrap:wrap}
+ .application-root.screen-app .axis-pos-dialog-actions{justify-content:flex-start}
+}
+.application-root.screen-app .axis-fo-popup :is(#axis-pos-open-check,#axis-pos-open-room,#axis-pos-table,#axis-pos-member,#axis-pos-reservation){display:grid;gap:12px;min-width:0}
+@media(min-width:701px){
+ .application-root.screen-app .axis-fo-popup #axis-pos-reservation{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .application-root.screen-app .axis-fo-popup #axis-pos-reservation .hs-pos-reservation-note{grid-column:1/-1}
+}
