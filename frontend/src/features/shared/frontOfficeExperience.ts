@@ -19,12 +19,13 @@ export function reservationMatches(row:Row,filter:string,search:string,room:stri
  return match&&[row.reference,status,room,guest].some(value=>text(value).toLowerCase().includes(search.trim().toLowerCase()))
 }
 
-export type ReservationView='arrivals'|'inhouse'|'departures'|'upcoming'|'history'
-export const reservationViews: readonly [ReservationView,string][]=[['arrivals','Arrivals today'],['inhouse','In-house'],['departures','Departures due'],['upcoming','Upcoming'],['history','All history']]
+export type ReservationView='arrivals'|'inhouse'|'departures'|'upcoming'|'missed'|'history'
+export const reservationViews: readonly [ReservationView,string][]=[['arrivals','Arrivals today'],['inhouse','In-house'],['departures','Departures due'],['upcoming','Upcoming'],['missed','Missed arrivals'],['history','All history']]
 export function reservationsForView(rows:Row[],view:ReservationView,date:string){
  return rows.filter(row=>{
   const arrival=text(row.arrival_date).slice(0,10),departure=text(row.departure_date).slice(0,10)
   if(view==='arrivals')return (arrival===date&&['reserved','checked_in'].includes(row.status))||(row.status==='reserved'&&Boolean(arrival)&&arrival<date&&departure>date)
+  if(view==='missed')return row.status==='reserved'&&Boolean(availabilityKey(arrival,departure))&&arrival<date&&departure<=date
   if(view==='inhouse')return row.status==='checked_in'
   if(view==='departures')return row.status==='checked_in'&&Boolean(departure)&&departure<=date
   if(view==='upcoming')return row.status==='reserved'&&arrival>date
