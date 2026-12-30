@@ -1,0 +1,41 @@
+/* Hotel guest-service views use the existing brand and accessible workspace controls. */
+.axis-gs{min-width:0}
+.axis-gs .axis-gs-metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.axis-gs .axis-gs-metric{text-align:left;cursor:pointer;color:var(--text);font:inherit;width:100%;min-width:0}
+.axis-gs-metric:hover,.axis-gs-metric:focus-visible{border-color:var(--accent)}
+.axis-gs-metric.is-overdue strong{color:var(--danger)}
+.axis-gs-tabs,.axis-gs-end{display:flex;gap:8px;flex-wrap:wrap}
+.axis-gs-tabs .hs-button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:white}
+.axis-gs-end{justify-content:flex-end}
+.axis-gs-filters,.axis-gs-search{display:grid;grid-template-columns:minmax(170px,2fr) minmax(140px,1fr) minmax(130px,1fr) auto auto;align-items:end;gap:10px;margin-bottom:12px}
+.axis-gs-search{grid-template-columns:minmax(0,1fr) auto;margin-bottom:0}
+.axis-gs-filters label,.axis-gs-search label,.axis-gs-dialog-stack label{display:flex!important;flex-direction:column;gap:5px;min-width:0;font-size:12px;font-weight:600;color:var(--text)}
+.axis-gs-filters input,.axis-gs-filters select,.axis-gs-search input,.axis-gs-dialog-stack input,.axis-gs-dialog-stack select,.axis-gs-dialog-stack textarea{width:100%;min-width:0;box-sizing:border-box;padding:10px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font:inherit;font-size:13px}
+.axis-gs-dialog-stack textarea{resize:vertical}
+.axis-gs-table td{vertical-align:middle;white-space:normal;overflow-wrap:anywhere}
+.axis-gs-table td small,.axis-gs-history small,.axis-gs-stay small{display:block;color:var(--text-muted);font-size:11px;margin-top:4px}
+.axis-gs-status{display:inline-flex;align-items:center;padding:4px 8px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:20px;text-transform:none;font-size:11px;font-weight:650;white-space:nowrap}
+.axis-gs-status.is-overdue{color:var(--danger);background:var(--danger-soft)}
+.axis-gs-status.is-urgent{color:var(--warn);background:var(--warn-soft)}
+.axis-gs-status.is-complete{color:var(--accent);background:var(--accent-soft)}
+.axis-gs-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:12px;color:var(--text-muted);font-size:12px}
+.axis-gs-foot,.axis-gs-loading,.axis-gs-muted{color:var(--text-muted);font-size:12px;line-height:1.5}
+.axis-gs-foot{border-top:1px solid var(--border);padding:11px 16px}
+.axis-gs-dialog-stack{display:flex;flex-direction:column;gap:14px;min-width:0}
+.axis-gs-box{border:1px solid var(--border);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0;overflow-wrap:anywhere}
+.axis-gs-box h3,.axis-gs-dialog-stack h3{font-size:14px!important;margin:0}
+.axis-gs-box p,.axis-gs-history p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+.axis-gs-stay{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--surface-2);border:1px solid var(--border);border-radius:7px;color:var(--text);padding:11px;width:100%;text-align:left;min-width:0;overflow-wrap:anywhere}
+button.axis-gs-stay{cursor:pointer;font:inherit}
+button.axis-gs-stay:hover{border-color:var(--accent)}
+.axis-gs-stay-list{display:flex;flex-direction:column;gap:6px;max-height:230px;overflow-y:auto}
+.axis-gs-form-grid,.axis-gs-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;border:0;padding:0;margin:0;min-width:0}
+.axis-gs-wide{grid-column:1/-1}
+.axis-gs-details>div{padding:0 0 8px;border-bottom:1px solid var(--border);min-width:0;overflow-wrap:anywhere}
+.axis-gs-details dt{color:var(--text-muted);font-size:11px;margin:0 0 4px}
+.axis-gs-details dd{margin:0;font-size:13px;line-height:1.4}
+.axis-gs-history{padding:0 0 0 16px;margin:0;display:flex;flex-direction:column;gap:12px}
+.axis-gs-history li{padding-left:4px;overflow-wrap:anywhere}
+.axis-gs-dialog-stack>small{color:var(--text-muted);line-height:1.5}
+@media(max-width:900px){.axis-gs-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.axis-gs .axis-gs-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.axis-gs-filters,.axis-gs-form-grid,.axis-gs-details,.axis-gs-search{grid-template-columns:minmax(0,1fr)}.axis-gs-end>*{flex:1}.axis-gs-stay{flex-wrap:wrap}}

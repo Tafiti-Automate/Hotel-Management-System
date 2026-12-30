@@ -71,6 +71,7 @@ import '../src/row-actions.css'
 import '../src/record-detail-premium.css'
 import '../src/front-office-calendar.css'
 import '../src/guest-lifecycle.css'
+import '../src/guest-services.css'
 
 // Keep the static shell deployment-neutral; the same-origin brand endpoint assigns
 // the exact product identity before the client application becomes visible.

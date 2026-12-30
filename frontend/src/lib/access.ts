@@ -258,6 +258,11 @@ export function canAccessRoute(user: AccessUser, route: string): boolean {
   if (route === 'retail-checkout-preview') return isRetailWorkspace(user) && (user.isSuperuser || retailPreviewRoles.has(role))
   if (isRetailWorkspace(user) && (hospitalityOnly.has(route) || route.startsWith('front-office-'))) return false
   if (isRetailWorkspace(user) && role === 'cashier') return false
+  if (route === 'front-office-guest-services') {
+    if (user.isSuperuser || !user.branchId || !user.employeeId || !hasIndustryModule(user,'hospitality')) return false
+    if (['receptionist','front office manager'].includes(role)) return user.permissions.includes('hospitality.view_reservation')
+    return ['housekeeping supervisor','engineering supervisor','laundry supervisor','f&b manager','general manager'].includes(role)
+  }
   // Expose existing role-specific hospitality workspaces; keep server role and permissions authoritative.
   if(route==='kitchen-display')return !user.isSuperuser && Boolean(user.branchId&&user.employeeId) && role==='chef' && hasIndustryModule(user,'hospitality') && user.permissions.includes('hospitality.view_kitchenorderticket') && user.permissions.includes('hospitality.change_kitchenorderticket')
   if(route==='pos-operations-management')return !user.isSuperuser && Boolean(user.branchId&&user.employeeId) && ['f&b manager','bar supervisor'].includes(role) && hasIndustryModule(user,'hospitality') && user.permissions.includes('hospitality.view_postable') && user.permissions.includes('hospitality.view_posmembership') && user.permissions.includes('hospitality.view_posreservation')

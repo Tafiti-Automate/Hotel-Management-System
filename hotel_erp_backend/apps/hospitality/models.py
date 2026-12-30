@@ -1277,3 +1277,90 @@ class CustomerCreditReceipt(models.Model):
 
     def delete(self,*args,**kwargs):
         raise ValidationError('Use a controlled correction workflow.')
+
+
+class GuestServiceRequest(models.Model):
+    """Operational guest-service task, separate from folios and room condition."""
+    CATEGORIES = [
+        ("complaint", "Complaint"), ("concierge", "Concierge"),
+        ("wake_up", "Wake-up call"), ("luggage", "Luggage assistance"),
+        ("housekeeping", "Housekeeping"), ("engineering", "Engineering"),
+        ("laundry", "Laundry"), ("food_beverage", "Food & beverage"),
+        ("other", "Other guest request"),
+    ]
+    DEPARTMENTS = [
+        ("front_office", "Front Office"), ("housekeeping", "Housekeeping"),
+        ("engineering", "Engineering"), ("laundry", "Laundry"),
+        ("food_beverage", "Food & beverage"),
+    ]
+    PRIORITIES = [("normal", "Normal"), ("urgent", "Urgent")]
+    STATUSES = [
+        ("open", "Open"), ("in_progress", "In progress"),
+        ("resolved", "Resolved"), ("cancelled", "Cancelled"),
+    ]
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    reservation = models.ForeignKey(Reservation, on_delete=models.PROTECT, related_name="guest_service_requests")
+    category = models.CharField(max_length=20, choices=CATEGORIES)
+    department = models.CharField(max_length=20, choices=DEPARTMENTS)
+    priority = models.CharField(max_length=10, choices=PRIORITIES, default="normal")
+    status = models.CharField(max_length=20, choices=STATUSES, default="open")
+    subject = models.CharField(max_length=120)
+    instructions = models.CharField(max_length=500, blank=True)
+    luggage_pieces = models.PositiveSmallIntegerField(null=True, blank=True)
+    due_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="created_guest_service_requests")
+    assigned_to = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="assigned_guest_service_requests", null=True, blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    resolution = models.CharField(max_length=500, blank=True)
+    revision = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        ordering = ("due_at", "id")
+        indexes = [models.Index(fields=("department", "status", "due_at"), name="guest_service_queue_idx")]
+
+
+class GuestServiceEvent(models.Model):
+    """Append-only evidence and duplicate-operation detection for service requests."""
+    id = models.UUIDField(primary_key=True, editable=False)
+    request = models.ForeignKey(GuestServiceRequest, on_delete=models.PROTECT, related_name="events")
+    actor = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="guest_service_events")
+    action = models.CharField(max_length=20)
+    revision = models.PositiveIntegerField()
+    department = models.CharField(max_length=20)
+    status = models.CharField(max_length=20)
+    note = models.CharField(max_length=500, blank=True)
+    fingerprint = models.CharField(max_length=64)
+    occurred_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("revision",)
+        constraints = [models.UniqueConstraint(fields=("request", "revision"), name="unique_guest_service_revision")]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Guest service history cannot be edited.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Guest service history cannot be deleted.")
+
+
+class GuestServiceHandover(models.Model):
+    """Point-in-time outstanding service list acknowledged by another staff member."""
+    id = models.UUIDField(primary_key=True, editable=False)
+    branch = models.ForeignKey("departments.Branch", on_delete=models.PROTECT, related_name="guest_service_handovers")
+    prepared_by = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="prepared_guest_service_handovers")
+    prepared_at = models.DateTimeField(auto_now_add=True)
+    note = models.CharField(max_length=500, blank=True)
+    outstanding = models.JSONField(default=list)
+    acknowledged_by = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="acknowledged_guest_service_handovers", null=True, blank=True)
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("-prepared_at",)
+        constraints = [
+            models.UniqueConstraint(fields=("branch",), condition=models.Q(acknowledged_at__isnull=True), name="one_pending_guest_handover"),
+            models.CheckConstraint(condition=models.Q(acknowledged_at__isnull=True, acknowledged_by__isnull=True) | models.Q(acknowledged_at__isnull=False, acknowledged_by__isnull=False), name="guest_handover_ack_pair"),
+        ]

@@ -30,6 +30,9 @@ try{
     let billingOutage=false
     let verifiedRegistration=null
     const registrationWrites=[]
+    let guestService=null
+    const serviceWrites=[]
+    const serviceQueue=()=>({results:guestService?[guestService]:[],count:guestService?1:0,page:1,pages:1,counts:{open:guestService?1:0,in_progress:0,overdue:0,urgent:0},can_create:!agent,can_handover:!agent,can_review_handover:!agent,can_view_guest:!agent,departments:['front_office','housekeeping','engineering','laundry','food_beverage']})
     const guestDirectory=[{id:'g1',name:'Test Guest',phone:'',email:'',nationality:'Ugandan',vip:false},{id:'g2',name:'Arriving Guest',phone:'+256700000002',email:'',nationality:'Ugandan',vip:true}]
     const arrivingStay={id:'arrive',reference:'RES-ARR',arrival_date:date,departure_date:offset(1),room_number:'103',status:'reserved',adults:1,children:0,checked_in_at:null,booking_notes:'Extra pillow requested',registration_revision:null}
     const registrationPayload=()=>({reservation:arrivingStay,guest:{id:'g2',name:'Arriving Guest',nationality:'Ugandan'},latest:verifiedRegistration,can_capture:!agent&&!verifiedRegistration,can_correct:role==='Front Office Manager'&&!!verifiedRegistration})
@@ -38,6 +41,20 @@ try{
     page.on('pageerror',e=>errors.push(String(e)))
     await page.route('**/api/**',async route=>{
      const path=new URL(route.request().url()).pathname.replace(/\/$/,'')
+     if(path.endsWith('/hospitality-guest-services/stays')){
+      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({results:[{id:'stay',guest:'Test Guest',room:'101',reference:'RES-STAY'}],page:1,pages:1,count:1})});return
+     }
+     if(path.endsWith('/hospitality-guest-services')){
+      if(route.request().method()==='POST'){
+       const body=route.request().postDataJSON();serviceWrites.push(body)
+       guestService={id:'service-1',reference:'GS-SYNTHETIC',category:body.category,department:body.department,priority:body.priority,status:'open',subject:body.subject,instructions:body.instructions,room:'101',guest:'Test Guest',reservation_reference:'RES-STAY',stay_status:'checked_in',luggage_pieces:null,due_at:date+'T18:00:00+03:00',created_at:date+'T13:00:00+03:00',started_at:null,closed_at:null,created_by:'Reception staff',assigned_to:null,resolution:'',overdue:false,revision:1,response_minutes:null,resolution_minutes:null,actions:['claim','cancel'],events:[{action:'created',status:'open',department:body.department,revision:1,actor:'Reception staff',note:'',occurred_at:date+'T13:00:00+03:00'}]}
+       await route.fulfill({status:201,contentType:'application/json',body:JSON.stringify(guestService)});return
+      }
+      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(serviceQueue())});return
+     }
+     if(path.endsWith('/hospitality-guest-services/service-1')){
+      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(guestService)});return
+     }
      if(path.endsWith('/hospitality-guest-lifecycle')){
       await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({results:guestDirectory,count:2,page:1,pages:1})});return
      }
@@ -275,6 +292,37 @@ try{
      await page.keyboard.press('Escape')
      await page.locator('dialog.axis-system-dialog[open]').getByRole('button',{name:'Discard changes'}).click()
      await roomType.waitFor({state:'hidden'})
+    }
+    if(!agent&&((role==='Front Office Manager'&&width===1580)||(role==='Receptionist'&&width===390))){
+     // The mocked session lives in client storage; server deep links correctly
+     // require a real authenticated session cookie. Exercise authorized sidebar
+     // navigation instead, as the other mocked role workflows do.
+     const serviceNavigation=page.getByRole('button',{name:'Open navigation',exact:true})
+     if(await serviceNavigation.isVisible())await serviceNavigation.click()
+     await page.locator('.neo-sidebar .neo-nav-item[data-route="front-office-guest-services"]').click()
+     await page.locator('.neo-workspace[data-route="front-office-guest-services"]').waitFor()
+     await page.getByRole('heading',{name:'Guest Services Centre',exact:true}).waitFor()
+     await page.getByRole('button',{name:'+ New request',exact:true}).click()
+     const serviceDialog=page.getByRole('dialog',{name:'New guest service request'})
+     await serviceDialog.getByRole('button',{name:/Room 101 · Test Guest/}).click()
+     await serviceDialog.getByLabel('Service type').selectOption('housekeeping')
+     assert.equal(await serviceDialog.getByLabel('Assign department').inputValue(),'housekeeping')
+     await serviceDialog.getByLabel('Request summary').fill('Deliver additional towels')
+     await serviceDialog.getByLabel('Service instructions (optional)').fill('Two bath towels')
+     assert.ok(await serviceDialog.evaluate(d=>{const b=d.getBoundingClientRect();return d.matches(':modal')&&b.x>=0&&b.y>=0&&b.right<=innerWidth+1&&b.bottom<=innerHeight+1}))
+     await page.screenshot({path:'visual-artifacts/guest-services-new-'+width+'.png',animations:'disabled'})
+     await serviceDialog.getByRole('button',{name:'Record request',exact:true}).click()
+     await serviceDialog.waitFor({state:'hidden'})
+     assert.equal(serviceWrites.length,1)
+     assert.equal(serviceWrites[0].reservation,'stay')
+     assert.equal(serviceWrites[0].department,'housekeeping')
+     await page.getByText('Deliver additional towels',{exact:true}).waitFor()
+     await page.getByRole('button',{name:'Review',exact:true}).click()
+     const reviewService=page.getByRole('dialog',{name:'Service request',exact:true})
+     await reviewService.getByRole('heading',{name:'Service history'}).waitFor()
+     await reviewService.getByText('Two bath towels',{exact:true}).waitFor()
+     await reviewService.getByRole('button',{name:'Close dialog'}).click()
+     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Guest service register overflow')
     }
     assert.equal(await page.locator('dialog[open]').count(),0)
     assert.deepEqual(errors,[],role+' '+width)
