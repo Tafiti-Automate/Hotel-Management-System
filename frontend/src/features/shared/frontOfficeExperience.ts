@@ -31,6 +31,22 @@ export function reservationsForView(rows:Row[],view:ReservationView,date:string)
   return true
  })
 }
+// The property guest shortlist is not a complete directory. Use the scoped
+// reservation response for guests outside that list; explicit false never
+// permits check-in even if a stale shortlist contains the customer.
+export function reservationGuestRows(reservations:Row[],guests:Row[]=[]):Row[]{
+ const byId=new Map(guests.map(guest=>[text(guest.id),guest]))
+ for(const reservation of reservations){
+  const id=text(reservation.customer)
+  if(id&&reservation.guest_registered===true&&text(reservation.guest_name)){
+   byId.set(id,{...byId.get(id),id,name:text(reservation.guest_name)})
+  }
+ }
+ return [...byId.values()]
+}
+export function reservationGuestRegistered(reservation:Row,guests:Map<string,Row>){
+ return reservation.guest_registered===true||(reservation.guest_registered!==false&&guests.has(text(reservation.customer)))
+}
 export function guestLabel(guest:Row|undefined){return text(guest?.name)||'Guest record unavailable'}
 export function roomTypeLabel(room:Row|undefined,types:Row[]){return text(types.find(t=>text(t.id)===text(room?.room_type))?.name)||'Room type unavailable'}
 export function stayNights(row:Row){
