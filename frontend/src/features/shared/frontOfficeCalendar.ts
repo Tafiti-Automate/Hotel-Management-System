@@ -76,3 +76,63 @@ export function buildReservationCalendar(rooms: Row[], reservations: Row[], date
     return { room, segments }
   })
 }
+
+export type PlanningView = 'status' | 'calendar' | 'timeline' | 'planner'
+export type CalendarMode = Exclude<PlanningView, 'status'>
+export type CalendarRate = { id: string; room_type?: string; gross: string; valid_from: string; valid_to: string; active: boolean }
+
+export function monthDates(date: string): string[] {
+  if (!validCalendarDate(date)) throw new RangeError('Invalid month')
+  const start = date.slice(0, 7) + '-01'
+  const result: string[] = []
+  for (let i = 0; i < 31; i++) {
+    const next = shiftCalendarDate(start, i)
+    if (next.slice(0, 7) !== start.slice(0, 7)) break
+    result.push(next)
+  }
+  return result
+}
+export function shiftPlanningMonth(date: string, delta: number): string {
+  if (!validCalendarDate(date) || !Number.isInteger(delta)) throw new RangeError('Invalid month')
+  const current = new Date(date.slice(0, 7) + '-01T00:00:00Z')
+  current.setUTCMonth(current.getUTCMonth() + delta)
+  const result = current.toISOString().slice(0, 10)
+  if (!validCalendarDate(result)) throw new RangeError('Invalid month')
+  return result
+}
+
+// Only fixed, active plans returned by the authorized billing endpoint.
+// Multiple eligible prices are indicated as options, never presented as a quote.
+export function fixedRateLabel(plans: CalendarRate[], roomType: unknown, date: string) {
+  if (!text(roomType) || !validCalendarDate(date)) return null
+  const prices = [...new Set(plans.filter(p => p.active === true && text(p.room_type) === text(roomType) &&
+    validCalendarDate(p.valid_from) && validCalendarDate(p.valid_to) && p.valid_from <= date && p.valid_to >= date &&
+    text(p.gross) !== '' && Number.isFinite(Number(p.gross)) && Number(p.gross) > 0).map(p => Number(p.gross)))].sort((a,b)=>a-b)
+  const currency = (n: number) => n.toLocaleString('en-UG', { maximumFractionDigits: 2 })
+  return prices.length === 1 ? 'UGX ' + currency(prices[0]) : prices.length > 1 ? 'From UGX ' + currency(prices[0]) : null
+}
+
+export function groupCalendarRooms(rows: CalendarRoom[], types: Row[]) {
+  const groups = new Map<string, { id: string; name: string; rooms: CalendarRoom[] }>()
+  for (const row of rows) {
+    const id = text(row.room.room_type) || 'unclassified'
+    const name = text(types.find(type => text(type.id) === id)?.name) || 'Room type unavailable'
+    if (!groups.has(id)) groups.set(id, { id, name, rooms: [] })
+    groups.get(id)!.rooms.push(row)
+  }
+  return [...groups.values()].sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id))
+}
+
+export function scheduledCounts(rooms: CalendarRoom[], days: number) {
+  const counts = Array.from({length:days},()=>({clear:0,booked:0,review:0,blocked:0}))
+  for (const room of rooms) for (const segment of room.segments) {
+    for(let i=segment.start;i<segment.start+segment.length;i++){
+      if(!counts[i]) continue
+      if(segment.state==='clear') counts[i].clear++
+      else if(segment.state==='reserved'||segment.state==='checked_in') counts[i].booked++
+      else if(segment.state==='blocked') counts[i].blocked++
+      else counts[i].review++
+    }
+  }
+  return counts
+}

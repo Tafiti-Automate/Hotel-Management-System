@@ -10,6 +10,9 @@ import GuestLifecycleWorkspace from './GuestLifecycleWorkspace'
 import FrontOfficeDialog from '../components/FrontOfficeDialog'
 import RoomStatusBoard from '../components/RoomStatusBoard'
 import ReservationCalendar from '../components/ReservationCalendar'
+import FrontDeskPlanningNavigation from '../components/FrontDeskPlanningNavigation'
+import FrontDeskMovementCards from '../components/FrontDeskMovementCards'
+import type {PlanningView,CalendarRate} from '../features/shared/frontOfficeCalendar'
 import { workspaceScope } from '../features/shared/registerContinuity'
 import { getSessionGeneration } from '../lib/api'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
@@ -79,7 +82,9 @@ function ScopedFrontOffice({ section }: { section: string }) {
   const [view,setView]=useState<ReservationView>('arrivals')
   const [page,setPage]=useState(1)
   const [readyFocus,setReadyFocus]=useState(0)
-  const [roomView,setRoomView]=useState<'status'|'calendar'>('status')
+  const [movementView,setMovementView]=useState<ReservationView|'property'>('property')
+  const [rates,setRates]=useState<CalendarRate[]>([])
+  const [roomView,setRoomView]=useState<PlanningView>('status')
   const [balances,setBalances]=useState<FolioBalance[]>([])
   const dashboard=section==='front-office-dashboard'
   const canBilling=canAccessRoute(app.user,'accommodation-billing')
@@ -98,7 +103,7 @@ function ScopedFrontOffice({ section }: { section: string }) {
   const load = useCallback(async () => {
     setLoading(true)
     const allowed = datasets.filter(d => permissions.includes(d.permission))
-    const balanceRequest=canBilling?readBackendPayload<{folios:FolioBalance[];departures?:{statement?:FolioBalance}[]}>('hospitality-accommodation-billing').then(billingSummaries).catch(()=>[] as FolioBalance[]):Promise.resolve([] as FolioBalance[])
+    const balanceRequest=canBilling?readBackendPayload<{folios:FolioBalance[];departures?:{statement?:FolioBalance}[];plans?:CalendarRate[]}>('hospitality-accommodation-billing').then(payload=>({balances:billingSummaries(payload),rates:Array.isArray(payload.plans)?payload.plans:[]})).catch(()=>({balances:[] as FolioBalance[],rates:[] as CalendarRate[]})):Promise.resolve({balances:[] as FolioBalance[],rates:[] as CalendarRate[]})
     const results = await Promise.allSettled(allowed.map(d => readBackendRecords(d.endpoint)))
     const rows = empty()
     const errors: string[] = []
@@ -113,7 +118,7 @@ function ScopedFrontOffice({ section }: { section: string }) {
           ? result.value : result.value.filter(row => val(row.branch) === property)
       }
     })
-    setBalances(await balanceRequest)
+    const billing=await balanceRequest;setBalances(billing.balances);setRates(billing.rates)
     setRecords(rows)
     setFailures(errors)
     setLoaded(true)
@@ -158,7 +163,7 @@ function ScopedFrontOffice({ section }: { section: string }) {
   const hasDataAccess = (dataset: DataKey) => permissions.includes(datasets.find(d => d.key === dataset)!.permission)
   const confirmed=(dataset:DataKey)=>loaded&&!failures.some(error=>error.startsWith(dataset+':'))&&hasDataAccess(dataset)
   const go = (route: string, label: string,focus?:FrontOfficeFocus) => app.navTo(route, label,focus)
-  const showView=(next:ReservationView)=>{setView(next);setPage(1);setSearch('');requestAnimationFrame(()=>document.getElementById('axis-fo-register')?.scrollIntoView({block:'start',behavior:'auto'}))}
+  const showView=(next:ReservationView)=>{setView(next);setPage(1);setSearch('');setMovementView(next);setRoomView('status')}
   const booking=(kind:'booking'|'walkin',id?:string)=>go('front-desk-reservations','Reservations Desk',{kind,id})
   const canCheckIn=roleKey(app.user)==='front office manager'&&canMoveReservations
   const checkInEligible=(r:Row)=>canCheckIn&&confirmed('rooms')&&confirmed('guests')&&confirmed('reservations')&&isReserved(r)&&day(r.arrival_date)<=today()&&day(r.departure_date)>today()&&Boolean(guestById.get(val(r.customer)))&&roomState(roomById.get(val(r.room))||{})==='ready'
@@ -228,7 +233,17 @@ function ScopedFrontOffice({ section }: { section: string }) {
     {failures.map(error => <div key={error} className="hs-notice hs-notice-error" role="alert">{error}</div>)}
     {actionError && !selectedRoom&&!selectedReservation&&!preferredAssignmentRoom&& <div className="hs-notice hs-notice-error" role="alert">{actionError}</div>}
     {actionSuccess && <div className="hs-notice hs-notice-success" role="status">{actionSuccess}</div>}
-    {dashboard?<OperationMetrics rooms={records.rooms} reservations={reservations} date={businessDate} roomReady={confirmed('rooms')&&!loading} reservationReady={confirmed('reservations')&&!loading} onView={showView} onRooms={()=>{setRoomView('status');setReadyFocus(n=>n+1);requestAnimationFrame(()=>document.querySelector('.axis-room-board')?.scrollIntoView({block:'start'}))}}/>:null}
+    {dashboard?<OperationMetrics rooms={records.rooms} reservations={reservations} date={businessDate} roomReady={confirmed('rooms')&&!loading} reservationReady={confirmed('reservations')&&!loading} onView={showView} onRooms={()=>{setRoomView('status');setMovementView('property');setReadyFocus(n=>Math.abs(n)+1)}} onAllRooms={()=>{setRoomView('status');setMovementView('property');setReadyFocus(n=>-Math.abs(n)-1)}}/>:null}
+    {dashboard&&<FrontDeskPlanningNavigation view={roomView} onChange={setRoomView}/>}
+    {dashboard&&roomView==='status'&&<FrontDeskMovementCards onFolio={canBilling?f=>go('accommodation-billing','Accommodation Billing',{kind:'folio',id:val(f.id)}):undefined} rooms={records.rooms} types={records.types} reservations={reservations} guests={confirmed('guests')?records.guests:[]} folios={confirmed('folios')?records.folios:[]} balances={loading?[]:balances} date={businessDate} ready={confirmed('rooms')&&confirmed('reservations')&&!loading} view={movementView} onView={v=>{setMovementView(v);if(v!=='property'){setView(v);setPage(1);setSearch('')}}} onReview={canAccessRoute(app.user,'front-desk-reservations')?review:undefined}/>}
+    {dashboard&&roomView!=='status'&&<ReservationCalendar mode={roomView} rates={loading?[]:rates} folios={confirmed('folios')?records.folios:[]} balances={loading?[]:balances} onFolio={canBilling?f=>go('accommodation-billing','Accommodation Billing',{kind:'folio',id:val(f.id)}):undefined} rooms={records.rooms} types={records.types} reservations={reservations} guests={confirmed('guests')?records.guests:[]} ready={confirmed('rooms')&&confirmed('reservations')} refreshing={loading||saving} today={businessDate} onReview={canAccessRoute(app.user,'front-desk-reservations')?review:undefined} onBook={canBook?(room,arrival,departure)=>go('front-desk-reservations','Reservations Desk',{kind:'booking',id:val(room.id),arrival,departure}):undefined}/>}
+    {((dashboard&&roomView==='status'&&movementView==='property')||section==='front-office-housekeeping')&&hasDataAccess('rooms')&&<RoomStatusBoard sage={dashboard} date={businessDate} rates={loading?[]:rates} folios={confirmed('folios')?records.folios:[]} balances={loading?[]:balances} readyFocus={readyFocus} rooms={records.rooms} types={records.types} reservations={reservations} guests={records.guests} ready={confirmed('rooms')} refreshing={loading} failed={failures.some(e=>e.startsWith('rooms:'))} actions={r=><div className="axis-fo-drawer-actions">
+      {canBook&&canCheckIn&&roomState(r)==='ready'&&<button className="hs-button hs-button-primary" onClick={()=>booking('walkin',val(r.id))}>Walk-in for this room</button>}
+      {confirmed('reservations')&&reservations.find(x=>val(x.room)===val(r.id)&&isReserved(x))&&<button className="hs-button" onClick={()=>review(reservations.find(x=>val(x.room)===val(r.id)&&isReserved(x))!)}>Review assigned arrival</button>}
+      {canMoveReservations&&roomState(r)==='ready'&&confirmed('reservations')&&reservations.some(x=>isReserved(x)&&day(x.arrival_date)<=businessDate&&day(x.departure_date)>businessDate)&&<button className="hs-button" onClick={()=>{setPreferredAssignmentRoom(val(r.id));setSelectedReservation('');setTargetRoom('');setMoveReason('');setActionError('')}}>Assign pending arrival</button>}
+      {canMoveReservations&&confirmed('reservations')&&reservations.find(x=>val(x.room)===val(r.id)&&isActiveBooking(x))&&<button className="hs-button" onClick={()=>{setSelectedReservation(val(reservations.find(x=>val(x.room)===val(r.id)&&isActiveBooking(x))?.id));setPreferredAssignmentRoom('');setTargetRoom('');setMoveReason('');setActionError('')}}>Room assignment / move</button>}
+      {canChangeRooms&&<button className="hs-button" onClick={()=>{setSelectedRoom(val(r.id));setCondition('');setReason('');setActionError('')}}>Change condition / out of order</button>}
+    </div>}/>}
     {dashboard&&<nav className="axis-fo-command-links" aria-label="Front office operations">
       {([
         ['front-desk-reservations','Reservations Desk'],['front-desk-rooms','Room Management'],
@@ -237,18 +252,6 @@ function ScopedFrontOffice({ section }: { section: string }) {
         ['front-office-reports','Reports & Analytics'],
       ] as const).filter(([route])=>canAccessRoute(app.user,route)).map(([route,label])=><button type="button" key={route} className="hs-button" onClick={()=>go(route,label)}>{label}</button>)}
     </nav>}
-    {dashboard&&<div className="axis-fo-room-views" role="group" aria-label="Room planning view">
-      <button type="button" className={'hs-button '+(roomView==='status'?'hs-button-primary':'')} aria-pressed={roomView==='status'} onClick={()=>setRoomView('status')}>Room status</button>
-      <button type="button" className={'hs-button '+(roomView==='calendar'?'hs-button-primary':'')} aria-pressed={roomView==='calendar'} onClick={()=>setRoomView('calendar')}>Reservation calendar</button>
-    </div>}
-    {dashboard&&roomView==='calendar'&&<ReservationCalendar rooms={records.rooms} types={records.types} reservations={reservations} guests={confirmed('guests')?records.guests:[]} ready={confirmed('rooms')&&confirmed('reservations')} refreshing={loading||saving} today={businessDate} onReview={canAccessRoute(app.user,'front-desk-reservations')?review:undefined} onBook={canBook?(room,arrival,departure)=>go('front-desk-reservations','Reservations Desk',{kind:'booking',id:val(room.id),arrival,departure}):undefined}/>}
-    {((dashboard&&roomView==='status')||section==='front-office-housekeeping')&&hasDataAccess('rooms')&&<RoomStatusBoard readyFocus={readyFocus} rooms={records.rooms} types={records.types} reservations={reservations} guests={records.guests} ready={confirmed('rooms')} refreshing={loading} failed={failures.some(e=>e.startsWith('rooms:'))} actions={r=><div className="axis-fo-drawer-actions">
-      {canBook&&canCheckIn&&roomState(r)==='ready'&&<button className="hs-button hs-button-primary" onClick={()=>booking('walkin',val(r.id))}>Walk-in for this room</button>}
-      {confirmed('reservations')&&reservations.find(x=>val(x.room)===val(r.id)&&isReserved(x))&&<button className="hs-button" onClick={()=>review(reservations.find(x=>val(x.room)===val(r.id)&&isReserved(x))!)}>Review assigned arrival</button>}
-      {canMoveReservations&&roomState(r)==='ready'&&confirmed('reservations')&&reservations.some(x=>isReserved(x)&&day(x.arrival_date)<=businessDate&&day(x.departure_date)>businessDate)&&<button className="hs-button" onClick={()=>{setPreferredAssignmentRoom(val(r.id));setSelectedReservation('');setTargetRoom('');setMoveReason('');setActionError('')}}>Assign pending arrival</button>}
-      {canMoveReservations&&confirmed('reservations')&&reservations.find(x=>val(x.room)===val(r.id)&&isActiveBooking(x))&&<button className="hs-button" onClick={()=>{setSelectedReservation(val(reservations.find(x=>val(x.room)===val(r.id)&&isActiveBooking(x))?.id));setPreferredAssignmentRoom('');setTargetRoom('');setMoveReason('');setActionError('')}}>Room assignment / move</button>}
-      {canChangeRooms&&<button className="hs-button" onClick={()=>{setSelectedRoom(val(r.id));setCondition('');setReason('');setActionError('')}}>Change condition / out of order</button>}
-    </div>}/>}
     {!dashboard&&<div className="hs-inline-actions">
       {canAccessRoute(app.user,'front-desk-reservations')&&<button type="button" className="hs-button hs-button-primary" onClick={() => go('front-desk-reservations', 'Reservation Management')}>Reservations Desk</button>}
       {canAccessRoute(app.user,'front-desk-rooms')&&<button type="button" className="hs-button" onClick={() => go('front-desk-rooms', 'Room Management')}>Room Management</button>}

@@ -65,3 +65,28 @@ test('unknown occupancy and clear days keep separate clickable date targets',()=
  assert.equal(rows.length,7)
  assert.ok(rows.every(s=>s.state==='clear'&&s.length===1))
 })
+
+import {monthDates,shiftPlanningMonth,fixedRateLabel,groupCalendarRooms,scheduledCounts} from './frontOfficeCalendar.ts'
+test('monthly planner uses actual days including February and changes years safely',()=>{
+ assert.equal(monthDates('2028-02-14').length,29)
+ assert.equal(monthDates('2027-02-01').length,28)
+ assert.equal(monthDates('2026-12-30').length,31)
+ assert.equal(shiftPlanningMonth('2026-12-31',1),'2027-01-01')
+ assert.equal(shiftPlanningMonth('2027-01-01',-1),'2026-12-01')
+})
+test('room groups preserve categories and count scheduled nights independently of collapse or pagination',()=>{
+ const other={...room,id:'r2',number:'102',room_type:'suite',status:'out_of_order'}
+ const rows=buildReservationCalendar([{...room,room_type:'standard'},other],[booking],dates,'2026-12-29')
+ const groups=groupCalendarRooms(rows,[{id:'standard',name:'Standard Double'},{id:'suite',name:'Executive Suite'}])
+ assert.equal(groups.length,2)
+ assert.deepEqual(scheduledCounts(rows,7)[1],{clear:0,booked:1,review:0,blocked:1})
+ assert.deepEqual(scheduledCounts(rows,7)[4],{clear:1,booked:0,review:0,blocked:1})
+})
+test('fixed rate indications never guess from absent, inactive, expired or unrelated plans',()=>{
+ const plan={id:'one',room_type:'standard',gross:'118000.00',valid_from:'2026-12-01',valid_to:'2026-12-31',active:true}
+ assert.equal(fixedRateLabel([plan],'standard','2026-12-31'),'UGX 118,000')
+ assert.equal(fixedRateLabel([plan],'standard','2027-01-01'),null)
+ assert.equal(fixedRateLabel([plan],'suite','2026-12-31'),null)
+ assert.equal(fixedRateLabel([{...plan,active:false}],'standard','2026-12-31'),null)
+ assert.equal(fixedRateLabel([plan,{...plan,id:'two',gross:'130000'}],'standard','2026-12-31'),'From UGX 118,000')
+})
