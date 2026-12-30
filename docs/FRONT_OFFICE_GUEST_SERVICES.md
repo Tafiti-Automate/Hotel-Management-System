@@ -1,0 +1,16 @@
+# Guest Services Centre
+
+## Daily workflow
+- Receptionist / Front Office Manager records a request against a currently checked-in reservation, sets a priority and department, and includes only the operational information needed. Categories cover complaints, concierge, wake-up calls, luggage assistance, housekeeping, engineering, laundry, F&B and other requests.
+- Front Office sees all property requests and can escalate; supervisors see their own department queue (housekeeping, engineering, laundry and F&B). They accept a request to take ownership, record the outcome when complete, or return it to their queue with a reason. Front Office Manager can reassign eligible requests, cancel with a reason, or assist with completion. General Manager can review but cannot operate solely in that role.
+- The queue shows open / in-progress / overdue / urgent counts and supports server-side pagination, search and history. Normal targets default to 60 minutes; urgent targets to 15 minutes. Staff may set an explicit deadline. Kampala/EAT is used for date prompts and display. First acceptance and resolution times are recorded.
+- The shift handover stores an exact point-in-time outstanding request snapshot, including department, priority, deadline and assignee. A different assigned Front Office employee must acknowledge the snapshot. This is not a financial/cashier handover or a night audit.
+- Wake-up calls must be performed manually; a recorded outcome is required, and the system rejects premature completion. Luggage requests record piece count and assistance, not a formal custody/claim ticket. Concierge, complaint and other tasks record actual staff outcomes. Do not enter payment information, identity numbers, or confidential information in free-text fields.
+- A room shown in an active request is the current reservation room; if the guest has checked out, check current circumstances before delivery. Requests do not automatically close or cancel at checkout.
+
+## Deployment and security
+- Additive migration `hospitality.0040_guest_services` depends on `0039_guest_lifecycle`; no historical service or financial records are fabricated. Deploy to the isolated combined tenant first; do not fake migration history.
+- The API checks hotel industry entitlement, active employee, assigned property, role and request status. Department teams are not given the guest's name, reference, contact details or guest-profile access through this feature. Free-text instructions are shared with the assigned department, so record only what staff need.
+- Each write uses a property lock, expected revision for transitions, a unique operation ID and audited event. An unresolved network response should be retried with the exact same operation or reviewed in the queue. Requests do not autonomously send messages or dial phones. Refresh is every 30 seconds while the queue is visible.
+- No changes to stock, folios, financial postings, receipt printing, existing room/checkout controls or supermarket. There is no charge posting for services.
+- Verify Django migration consistency, backend regression suite and browser visual/form acceptance before merging and deploying. Test actual Reception and departmental supervisor accounts against the hotel's current checked-in guests.
