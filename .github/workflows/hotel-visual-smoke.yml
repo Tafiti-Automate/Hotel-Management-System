@@ -50,6 +50,7 @@ jobs:
           node scripts/authenticated-workspace-layout-smoke.mjs
           node scripts/visual-smoke.mjs
           node scripts/front-office-operations-smoke.mjs
+          node scripts/night-audit-smoke.mjs
           node scripts/front-office-extension-smoke.mjs
           node scripts/premium-interactions-smoke.mjs
           node scripts/row-actions-smoke.mjs

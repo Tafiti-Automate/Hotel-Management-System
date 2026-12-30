@@ -44,7 +44,7 @@ test('Unsafe payments and check-out are not posted from review screens',()=>{
  assert.match(billing,/frontOffice&&!folio.checkout_blockers.length/)
  assert.match(billing,/Confirm checkout & release room/)
  const audit=read('screens/HotelNightAudit.tsx')
- assert.match(audit,/manager&&review.status==='submitted'/)
+ assert.match(audit,/manager&&selected.status==='submitted'/)
  assert.doesNotMatch(ui,/runBackendAction\('hospitality-reservations',\s*[^\n]+,\s*'check-out'/)
 })
 

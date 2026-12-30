@@ -1,0 +1,18 @@
+.axis-night-audit{display:grid;gap:16px}
+.axis-night-audit .pms-panel{margin-bottom:0}
+.axis-night-date{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--border)}
+.axis-night-date>div{padding:17px 18px;background:var(--surface);display:flex;flex-direction:column;gap:7px;min-width:0}
+.axis-night-date span:first-child,.axis-night-date small{color:var(--text-muted);font-size:12px}
+.axis-night-date strong{font-weight:750;font-size:clamp(17px,1.6vw,24px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.axis-night-clearance{border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:9px;background:var(--surface);padding:15px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.axis-night-clearance strong{font-size:15px}.axis-night-clearance p{margin:6px 0 0;font-size:13px;color:var(--text-muted)}
+.axis-night-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0}
+.axis-night-tabs button[aria-pressed=true]{background:var(--accent);color:var(--text);border-color:var(--accent);font-weight:750}
+.axis-night-tabs button span{padding:2px 6px;border-radius:12px;background:var(--surface-2);color:var(--text);font-size:11px}
+.axis-night-blockers{display:grid;gap:8px;padding:0;margin:0;list-style:none}
+.axis-night-blockers li{display:flex;gap:9px;align-items:flex-start;padding:11px 12px;background:var(--surface-2);border:1px solid var(--border);border-radius:7px;font-size:13px;overflow-wrap:anywhere}
+.axis-night-blockers svg{flex:none;color:var(--danger,#a52c2c)}
+.axis-night-audit textarea{width:100%;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:8px;padding:10px;font:inherit;resize:vertical}
+.axis-night-audit .pms-table td{overflow-wrap:anywhere}
+@media(max-width:900px){.axis-night-date{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.axis-night-date>div{padding:12px}.axis-night-clearance>button{flex:1}.axis-night-tabs button{flex:1 1 120px}}
