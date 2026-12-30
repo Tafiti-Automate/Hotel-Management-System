@@ -153,7 +153,7 @@ class GuestDirectory(APIView):
 class StrictInput(serializers.Serializer):
     def to_internal_value(self, data):
         if hasattr(data, "keys") and set(data.keys()) - set(self.fields):
-            raise serializers.ValidationError("Unsupported fields were supplied. Use the registration/profile form fields only.")
+            raise serializers.ValidationError({"non_field_errors": ["Unsupported fields were supplied. Use only the fields shown in this form."]})
         return super().to_internal_value(data)
 
 
