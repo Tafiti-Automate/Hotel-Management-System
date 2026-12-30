@@ -56,3 +56,14 @@ test('only authoritative folio balances display a number, and blocked zero is no
  assert.equal(folioBalance(folio,[{id:'f',posted_balance:'0.00',checkout_blockers:['Missing night']}]).tone,'review')
  assert.equal(folioBalance(folio,[{id:'f',posted_balance:'0.00',checkout_blockers:[]}]).tone,'clear')
 })
+
+import {reservationGuestRows,reservationGuestRegistered} from './frontOfficeExperience.ts'
+test('reservations identify registered guests beyond the directory shortlist',()=>{
+ const booking={customer:'later',guest_registered:true,guest_name:'New Guest'}
+ const rows=reservationGuestRows([booking],[{id:'early',name:'Early Guest'}])
+ const guests=new Map(rows.map(row=>[row.id,row]))
+ assert.equal(guestLabel(guests.get('later')),'New Guest')
+ assert.equal(reservationGuestRegistered(booking,new Map()),true)
+ assert.equal(reservationGuestRegistered({...booking,guest_registered:false},guests),false)
+ assert.equal(reservationGuestRegistered({customer:'missing'},guests),false)
+})
