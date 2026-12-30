@@ -87,7 +87,9 @@ def test_guest_registration_to_reconciled_departure_and_room_turnover(operationa
     assert booking["guest_name"] == "Lifecycle acceptance guest"
     endpoint = reservations+booking["id"]+"/"
     send(agent, reservations, 400, **dict(details, reference="LIFECYCLE-CONFLICT"))
-    assert reception.get(endpoint).data["customer"] == guest["id"]
+    retrieved = reception.get(endpoint)
+    assert retrieved.status_code == 200, retrieved.data
+    assert retrieved.json()["customer"] == guest["id"]
     assert c["other"].get(endpoint).status_code == 404
     registration = send(reception, "/api/v1/hospitality-stay-registration/"+booking["id"]+"/", 201,
         request_id=str(uuid4()), expected_revision=0, identity_type="national_id",
