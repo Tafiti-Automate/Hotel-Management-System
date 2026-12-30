@@ -49,7 +49,9 @@ try{
  await draft.getByLabel('Arrival date',{exact:true}).fill(day)
  await draft.getByLabel('Departure date',{exact:true}).fill(tomorrow)
  await draft.getByRole('button',{name:'Check availability',exact:true}).click()
- await draft.getByLabel('Available room',{exact:true}).selectOption({label:'Room QA-FO-01'})
+ await draft.getByRole('button',{name:'Room QA-FO-01',exact:true}).click()
+ assert.equal(await draft.getByRole('combobox',{name:'Available room',exact:true}).locator('option:checked').textContent(),'Room QA-FO-01')
+ console.log('Verified available room selected')
  await draft.getByRole('button',{name:'+ Register guest',exact:true}).click()
  await draft.getByLabel('Guest name',{exact:true}).fill(guestName)
  await draft.getByLabel('Contact number',{exact:true}).fill('+256700123456')
@@ -69,7 +71,7 @@ try{
  console.log('Directory search returned HTTP 200')
  assert.equal(directory.count,1)
  assert.equal(directory.results[0].id,guest.id)
- await draft.getByLabel('Approved room rate',{exact:true}).selectOption({label:'Acceptance Fixed Rate · UGX 118,000 / night'})
+ await draft.getByRole('combobox',{name:'Approved room rate',exact:true}).selectOption({label:'Acceptance Fixed Rate · UGX 118,000 / night'})
  await draft.getByLabel('Guest agreement evidence',{exact:true}).fill('Guest accepted the quoted fixed room rate.')
  const [saved]=await Promise.all([post(agent,'/api/v1/hospitality-reservations/'),draft.getByRole('button',{name:'Save reservation',exact:true}).click()])
  if(saved.status()!==201)assert.equal(saved.status(),201,await saved.text())
@@ -111,6 +113,9 @@ try{
  await reception.screenshot({path:'visual-artifacts/real-front-office-checked-in.png',fullPage:true})
  assert.deepEqual(errors,[])
  console.log('Real authenticated guest registration, directory search, priced reservation, reload, check-in and folio passed.')
+}catch(error){
+ if(current){await current.page.screenshot({path:'visual-artifacts/real-front-office-failure.png',fullPage:true}).catch(()=>{})}
+ throw error
 }finally{
  if(current)await current.context.close()
  await browser.close()
