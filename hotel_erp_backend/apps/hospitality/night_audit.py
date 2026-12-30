@@ -18,13 +18,16 @@ from apps.inventory.models import StoreLocation
 from .models import (HotelNightAudit,Reservation,GuestFolio,AccommodationNight,GuestCheckout,POSDayClosure,
     POSCheck,CashierSession,POSCashReceipt,POSAccountCharge,POSCashReversal,ReservationDeposit,
     ReservationDepositAllocation,FolioSettlement,POSElectronicEvidence)
-from .services import assigned_employee
+from .services import assigned_employee, require_property
+from .night_audit_detail import audit_details
 ZERO=Decimal('0.00')
 ROLES=('Financial Manager','General Manager','Front Office Manager')
 def scope(request,role=None):
     if request.user.is_superuser or not request.user.groups.filter(name__in=(role,) if role else ROLES).exists():
         raise PermissionDenied('Assigned hotel audit role required.')
-    return assigned_employee(request.user).branch_id
+    branch=assigned_employee(request.user).branch_id
+    require_property(request.user,branch)
+    return branch
 def amount(q,field):
     return q.aggregate(t=Sum(field))['t'] or ZERO
 def money(v):return format(v,'.2f')
@@ -108,30 +111,37 @@ def report(branch,day):
         if Decimal(s.get('electronic_sales','0'))!=(amount(electronic.filter(pos_check__outlet_id=c.outlet_id),'gross')-amount(electronic.filter(pos_check__outlet_id=c.outlet_id),'cash_amount')) or Decimal(s.get('cash_sales','0'))!=(amount(cash.filter(pos_check__outlet_id=c.outlet_id),'gross')+amount(electronic.filter(pos_check__outlet_id=c.outlet_id),'cash_amount')) or Decimal(s.get('account_sales','0'))!=amount(sales.filter(pos_check__outlet_id=c.outlet_id),'gross') or Decimal(s.get('cash_refunds','0'))!=(amount(refunds.filter(receipt__pos_check__outlet_id=c.outlet_id),'amount')+amount(items.filter(snapshot__receipt__pos_check__outlet_id=c.outlet_id),'snapshot__gross')) or Decimal(s.get('cash_deposits','0'))!=amount(deposits.filter(session__outlet_id=c.outlet_id),'amount'):
             blockers.append('Outlet closure totals differ from native source records: '+c.outlet.name)
         outlet_rows.append(dict(outlet=c.outlet.name,status='closed',id=str(c.pk),fingerprint=s.get('fingerprint',''),cash=s.get('cash_sales','0.00'),variance=s.get('cash_variance','0.00')))
-    for outlet in StoreLocation.objects.filter(pk__in=outlet_ids-closed_ids).order_by('pk'):
+    for outlet in StoreLocation.objects.filter(pk__in=outlet_ids-closed_ids,branch_id=branch).order_by('pk'):
         blockers.append('Missing native POS day closure: '+outlet.name)
         outlet_rows.append(dict(outlet=outlet.name,status='missing',id=str(outlet.pk),fingerprint='',cash='0.00',variance='0.00'))
     # Occupancy at the cutoff comes from actual arrival and recorded departure,
     # never today's room status. Legacy departures without evidence are flagged.
-    stays=Reservation.objects.filter(branch_id=branch,checked_in_at__date__lte=day).select_related('room','rate_agreement').order_by('pk')
-    occupancy=[];arrivals=0;departures=0
+    stays=Reservation.objects.filter(branch_id=branch,checked_in_at__date__lte=day).select_related('room','rate_agreement','folio__checkout_record').order_by('pk')
+    occupancy=[];arrivals=0;departures=0;stay_exceptions=[]
+    posted_folio_ids=set(nights.filter(journal__status='posted',journal__branch_id=branch,journal__business_date=day).values_list('folio_id',flat=True))
+    def stay_exception(r,kind,reason):
+        blockers.append(reason+': '+r.reference)
+        stay_exceptions.append(dict(id=str(r.pk),reference=r.reference,kind=kind,arrival=r.arrival_date.isoformat(),departure=r.departure_date.isoformat(),reason=reason))
     for r in stays:
         entered=timezone.localtime(r.checked_in_at).date()
         if entered==day:arrivals+=1
-        folio=GuestFolio.objects.filter(reservation=r,branch_id=branch).first()
-        departure=GuestCheckout.objects.filter(folio=folio).first() if folio else None
+        folio=getattr(r,'folio',None)
+        if folio and folio.branch_id!=branch:folio=None
+        departure=getattr(folio,'checkout_record',None) if folio else None
         if departure:
             left=timezone.localtime(departure.closed_at).date()
             if left==day:departures+=1
             if left<=day:continue
         elif r.status!='checked_in':
-            if r.departure_date>=day:blockers.append('Missing verified departure evidence: '+r.reference)
+            if r.departure_date>=day:stay_exception(r,'departure_evidence','Missing verified departure evidence')
             continue
-        occupancy.append(dict(reservation=r.reference,current_room=r.room.number if r.room_id else 'Unassigned'))
-        if entered!=r.arrival_date or day>=r.departure_date:
-            blockers.append('Unresolved stay date exception: '+r.reference)
-        elif not folio or not hasattr(r,'rate_agreement') or not nights.filter(folio=folio,journal__status='posted').exists():
-            blockers.append('Missing posted nightly accommodation charge: '+r.reference)
+        occupancy.append(dict(reservation=r.reference,current_room=r.room.number if r.room_id and r.room.branch_id==branch else 'Unassigned'))
+        if day>=r.departure_date:
+            stay_exception(r,'overstay','Unresolved stay date exception (overstay)')
+        elif entered!=r.arrival_date:
+            stay_exception(r,'arrival_mismatch','Unresolved stay date exception (arrival differs)')
+        elif not folio or not hasattr(r,'rate_agreement') or folio.pk not in posted_folio_ids:
+            stay_exception(r,'night_missing','Missing posted nightly accommodation charge')
     # Cutoff-based guest balances, not today's live folio totals.
     posted_nights=AccommodationNight.objects.filter(folio__branch_id=branch,journal__branch_id=branch,journal__status='posted',journal__business_date__lte=day)
     posted_pos=POSAccountCharge.objects.filter(folio__branch_id=branch,method='room_charge',journal__branch_id=branch,journal__status='posted',journal__business_date__lte=day)
@@ -149,6 +159,10 @@ def report(branch,day):
     # changes between preparation and approval, even when totals are unchanged.
     journal_state=[[str(pk),status,date.isoformat()] for pk,status,date in journals.order_by('pk').values_list('pk','status','business_date')]
     line_state=[[str(pk),str(a),money(d),money(c)] for pk,a,d,c in lines.order_by('pk').values_list('pk','account_id','debit','credit')]
+    advanced=audit_details(branch=branch,day=day,lines=lines,journals=journals,nights=nights,cash=cash,electronic=electronic,
+        sales=sales,refunds=refunds,items=items,outlet_ids=outlet_ids|closed_ids,closures=closures,posted_nights=posted_nights,
+        posted_pos=posted_pos,posted_apps=posted_apps,posted_settle=posted_settle,posted_deposits=posted_deposits,
+        stay_exceptions=stay_exceptions,blockers=blockers,digest=fingerprint)
     data=dict(business_date=day.isoformat(),next_audit_date=next_date(branch).isoformat(),status='open',blockers=blockers,can_submit=not blockers,
         accommodation_gross=money(amount(nights,'gross')),accommodation_net=money(net_room),pos_net=money(net_pos),
         pos_cash_sales=money(amount(cash,'gross')+amount(electronic,'cash_amount')),pos_electronic_sales=money(amount(electronic,'gross')-amount(electronic,'cash_amount')),pos_account_sales=money(amount(sales,'gross')),pos_refunds=money(amount(refunds,'amount')+amount(items,'snapshot__gross')),
@@ -159,7 +173,7 @@ def report(branch,day):
         guest_receivables_at_cutoff=money(guest_ar),guest_advances_at_cutoff=money(guest_advances),
         gl_debit=money(debit),gl_credit=money(credit),gl_revenue=money(amount(lines.filter(account__kind='revenue'),'credit')-amount(lines.filter(account__kind='revenue'),'debit')),
         posted_journals=day_journals.count(),arrivals=arrivals,departures=departures,inhouse_count=len(occupancy),occupancy=occupancy,outlets=outlet_rows,
-        ledger_digest=fingerprint([journal_state,line_state]),month_end_accruals=month_end_state,notice='Native hotel operational sources and internal GL only. No fiscal invoice, external bank reconciliation, or historical room capacity certification.')
+        ledger_digest=fingerprint([journal_state,line_state]),month_end_accruals=month_end_state,advanced=advanced,notice='Native hotel operational sources and internal GL only. No fiscal invoice, external bank reconciliation, or historical room capacity certification.')
     data['fingerprint']=fingerprint(data)
     return data
 def record_data(r):
@@ -182,7 +196,16 @@ class NightAudit(APIView):
         saved=HotelNightAudit.objects.filter(branch_id=branch,business_date=day,status='closed').first()
         data=saved.snapshot if saved else report(branch,day)
         history=HotelNightAudit.objects.filter(branch_id=branch).select_related('prepared_by','closed_by').order_by('-business_date','-prepared_at')[:60]
-        response=Response(dict(report={**data,'status':'closed','can_submit':False} if saved else data,history=[record_data(r) for r in history]))
+        next_day=next_date(branch)
+        local_today=timezone.localdate()
+        last=HotelNightAudit.objects.filter(branch_id=branch,status='closed').order_by('-business_date').values_list('business_date',flat=True).first()
+        submitted=HotelNightAudit.objects.filter(branch_id=branch,business_date=next_day,status='submitted').exists()
+        date_control=dict(local_date=local_today.isoformat(),next_audit_date=next_day.isoformat(),
+                          last_closed_date=last.isoformat() if last else None,
+                          completed_dates_due=max((local_today-next_day).days,0),
+                          status='submitted' if submitted else 'due' if next_day<local_today else 'waiting',
+                          transaction_dating='local_calendar')
+        response=Response(dict(report={**data,'status':'closed','can_submit':False} if saved else data,history=[record_data(r) for r in history],date_control=date_control))
         response['Cache-Control']='no-store';return response
     @transaction.atomic
     def post(self,request):

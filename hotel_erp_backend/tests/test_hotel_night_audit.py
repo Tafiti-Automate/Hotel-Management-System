@@ -47,6 +47,12 @@ def test_night_audit_requires_posted_charges_independent_approval_and_locks_date
     assert Decimal(report['guest_receivables_at_cutoff'])==118000
     assert Decimal(report['gl_debit'])==118000
     assert Decimal(report['gl_credit'])==118000
+    advanced=report['advanced']
+    assert advanced['revenue_centres']['rows'][0]['net']=='100000.00'
+    assert advanced['department_revenue']['rows']==[dict(code='UNALLOCATED',name='Unallocated — review required',net='100000.00')]
+    assert advanced['outstanding_folios']['rows'][0]['reference']=='AUDIT-STAY'
+    assert advanced['outstanding_folios']['rows'][0]['balance']=='118000.00'
+    assert advanced['pending_journals']['count']==0
     assert send(fm,**payload).status_code==400 # stale
     payload['fingerprint']=report['fingerprint']
     assert send(gm,**payload).status_code==403
@@ -65,9 +71,13 @@ def test_night_audit_requires_posted_charges_independent_approval_and_locks_date
     submitted=send(fm,**dict(payload,fingerprint=report['fingerprint']));assert submitted.status_code==201,submitted.data
     closed=send(gm,**dict(decision,id=submitted.data['id']));assert closed.status_code==200,closed.data
     assert HotelNightAudit.objects.filter(branch=branch,status='closed').count()==1
-    assert fm.get(root).data['report']['business_date']==today.isoformat()
+    after=fm.get(root).data
+    assert after['report']['business_date']==today.isoformat()
+    assert after['date_control']==dict(local_date=today.isoformat(),next_audit_date=today.isoformat(),
+        last_closed_date=day.isoformat(),completed_dates_due=0,status='waiting',transaction_dating='local_calendar')
     saved=fm.get(root,{'business_date':day.isoformat()}).data['report']
     assert saved['status']=='closed' and saved['fingerprint']==report['fingerprint']
+    assert saved['advanced']==report['advanced']
     with pytest.raises(ValidationError,match='Hotel business date is closed'):
         prepare_journal(actor=finance.user,branch_id=branch.pk,source_key='late',business_date=day,evidence='Late transaction',lines=[('ar',Decimal('1'),Decimal('0')),('room',Decimal('0'),Decimal('1'))])
     # Today's normal operations remain open.
@@ -129,3 +139,58 @@ def test_month_end_payroll_profile_and_unfinalized_payroll_block_lock(operationa
     PayrollPeriod.objects.create(branch=c['a'],year=day.year,month=day.month)
     assert any('not finalized' in x for x in payroll_readiness(c['a'].pk,day)[0])
     assert payroll_readiness(c['b'].pk,day)==([],[])
+
+@pytest.mark.django_db
+def test_advanced_audit_reports_cutoff_exceptions_cash_variances_and_property_scope(operational_context):
+    from apps.hospitality.models import CashierSession, POSDayClosure
+    c=operational_context
+    fm,finance=c['staff']('Financial Manager','advanced-night-finance',c['a'])
+    gm,manager=c['staff']('General Manager','advanced-night-gm',c['a'])
+    _,cashier=c['staff']('Cashier','advanced-cashier',c['a'])
+    _,second=c['staff']('Cashier','advanced-cashier-two',c['a'])
+    other,_=c['staff']('Financial Manager','advanced-other-finance',c['b'])
+    day=timezone.localdate()-timedelta(days=1)
+    entered=timezone.now()-timedelta(days=1)
+    start=timezone.localtime(entered).replace(hour=7,minute=0,second=0,microsecond=0)
+    close=start+timedelta(hours=8)
+    root='/api/v1/hospitality-night-audit/'
+    Reservation.objects.create(branch=c['a'],customer=c['guest'],reference='MISSED-ARRIVAL',arrival_date=day,departure_date=day+timedelta(days=2))
+    Reservation.objects.create(branch=c['a'],customer=c['guest'],reference='CANCELLED-ARRIVAL',arrival_date=day,departure_date=day+timedelta(days=2),status='cancelled')
+    Reservation.objects.create(branch=c['b'],customer=c['guest'],reference='OTHER-PROPERTY-ARRIVAL',arrival_date=day,departure_date=day+timedelta(days=2))
+    Reservation.objects.create(branch=c['a'],customer=c['guest'],room=c['room_a'],reference='OVERSTAY-ONE',
+        arrival_date=day-timedelta(days=1),departure_date=day,status='checked_in',checked_in_at=entered-timedelta(days=1),checked_in_by=c['front_person'])
+    first=CashierSession.objects.create(branch=c['a'],outlet=c['outlet_a'],cashier=cashier,opened_at=start,
+        opening_float=100, status='closed',closed_at=close,closed_by=manager,closing_count=90,note='Verified shortage reason')
+    second_shift=CashierSession.objects.create(branch=c['a'],outlet=c['outlet_a'],cashier=second,opened_at=start,
+        opening_float=200,status='closed',closed_at=close,closed_by=manager,closing_count=205,note='Verified overage reason')
+    POSDayClosure.objects.create(outlet=c['outlet_a'],business_date=day,closed_by=manager.user,note='Independent outlet review',
+        snapshot=dict(fingerprint='fixture',cash_sales='0.00',cash_refunds='0.00',cash_deposits='0.00',
+                      account_sales='0.00',electronic_sales='0.00',cash_variance='-5.00',
+                      tills=[dict(session=str(first.pk),status='closed',opening_float='100.00',cash_sales='0.00',cash_refunds='0.00',cash_deposits='0.00',expected_cash='100.00',counted_cash='90.00',variance='-10.00',note='Verified shortage reason')]))
+    # The second shift's variance was not independently evidenced by outlet closure.
+    resp=fm.get(root);assert resp.status_code==200,resp.data
+    report=resp.data['report'];a=report['advanced']
+    assert a['no_show_candidates']==1
+    assert a['overstay_candidates']==1
+    assert {row['reference'] for row in a['stay_exceptions']['rows']}=={'MISSED-ARRIVAL','OVERSTAY-ONE'}
+    assert a['shortage']=='10.00' and a['overage']=='5.00'
+    states={row['id']:row['status'] for row in a['cashier_shifts']['rows']}
+    assert states[str(first.pk)]=='variance_reviewed'
+    assert states[str(second_shift.pk)]=='variance_unresolved'
+    assert any('Cashier variance requires' in b for b in report['blockers'])
+    assert any('unresolved reserved arrival' in b for b in report['blockers'])
+    assert not report['can_submit']
+    assert other.get(root).data['report']['advanced']['cashier_shifts']['count']==0
+    assert other.get(root).data['report']['advanced']['no_show_candidates']==1
+    assert {r['reference'] for r in other.get(root).data['report']['advanced']['stay_exceptions']['rows']}=={'OTHER-PROPERTY-ARRIVAL'}
+    assert fm.post(root,dict(action='submit',business_date=day.isoformat(),fingerprint=report['fingerprint'],evidence='Verified reconciliation attempt'),format='json').status_code==400
+
+@pytest.mark.django_db
+def test_night_audit_combined_retail_property_is_denied(operational_context,settings):
+    c=operational_context
+    fm,_=c['staff']('Financial Manager','retail-night-audit-finance',c['b'])
+    settings.AXIS_DEPLOYMENT_PROFILE='combined'
+    settings.AXIS_COMBINED_BRANCH_SECTORS={str(c['a'].pk):'hospitality',str(c['b'].pk):'retail'}
+    settings.AXIS_INDUSTRY_MODULES=('core','hospitality','retail_pos')
+    response=fm.get('/api/v1/hospitality-night-audit/')
+    assert response.status_code in (403,404),response.data
