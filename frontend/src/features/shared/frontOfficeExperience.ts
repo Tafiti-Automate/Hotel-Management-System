@@ -53,4 +53,4 @@ export function folioBalance(folio:Row|undefined,summaries:FolioBalance[]){
  if(value==null||text(value)===''||!Number.isFinite(Number(value)))return {label:'Not verified',tone:'unknown'}
  return {label:'UGX '+Number(value).toLocaleString('en-UG',{minimumFractionDigits:2,maximumFractionDigits:2}),tone:Number(value)>0?'due':Number(value)<0?'credit':Array.isArray(summary?.checkout_blockers)&&summary.checkout_blockers.length===0?'clear':'review'}
 }
-export type FrontOfficeFocus={kind:'booking'|'walkin'|'reservation'|'folio'|'condition'|'assignment'|'assign-room';id?:string}
+export type FrontOfficeFocus={kind:'booking'|'walkin'|'reservation'|'folio'|'condition'|'assignment'|'assign-room';id?:string;arrival?:string;departure?:string}
