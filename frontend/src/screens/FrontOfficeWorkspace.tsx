@@ -6,6 +6,7 @@ import ConfirmTransaction from '../components/ConfirmTransaction'
 import {reportingToday} from '../features/shared/profitabilityPeriod'
 import {reservationsForView,roomTypeLabel,guestLabel,stayNights,billingSummaries,folioBalance,roomState,type ReservationView,type FolioBalance,type FrontOfficeFocus} from '../features/shared/frontOfficeExperience'
 import FrontOfficeReports from './FrontOfficeReports'
+import GuestLifecycleWorkspace from './GuestLifecycleWorkspace'
 import FrontOfficeDialog from '../components/FrontOfficeDialog'
 import RoomStatusBoard from '../components/RoomStatusBoard'
 import ReservationCalendar from '../components/ReservationCalendar'
@@ -61,6 +62,7 @@ export default function FrontOfficeWorkspace({section}:{section:string}) {
   const app=useApp()
   const scope=workspaceScope(getSessionGeneration(),app.user,app.currentBranch,section)
   if(section==='front-office-reports')return <FrontOfficeReports key={scope}/>
+  if(section==='front-office-guests')return <GuestLifecycleWorkspace key={scope} onReviewReservation={id=>app.navTo('front-desk-reservations','Reservations Desk',{kind:'reservation',id})}/>
   return <ScopedFrontOffice key={scope} section={section}/>
 }
 function ScopedFrontOffice({ section }: { section: string }) {

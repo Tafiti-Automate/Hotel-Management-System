@@ -3,6 +3,7 @@ import { normalizeContactPhone, normalizeContactEmail, normalizeMomoPhone } from
 import { OperationalHeader } from '../components/OperationalWorkspace'
 import OverviewAnalytics from '../components/OverviewAnalytics'
 import FrontOfficeDialog from '../components/FrontOfficeDialog'
+import GuestLifecycleWorkspace from './GuestLifecycleWorkspace'
 import RoomStatusBoard from '../components/RoomStatusBoard'
 import ReservationCalendar from '../components/ReservationCalendar'
 import { validCalendarDate } from '../features/shared/frontOfficeCalendar'
@@ -59,6 +60,8 @@ function ScopedReception() {
   const [preferredRoom,setPreferredRoom]=useState('')
   const [focusedReservation,setFocusedReservation]=useState('')
   const [reviewId,setReviewId]=useState('')
+  const [guestMode,setGuestMode]=useState<{guestId?:string;reservationId?:string}|null>(null)
+  const canViewGuestLifecycle=app.user.permissions.includes('hospitality.view_propertyguest')&&app.user.permissions.includes('hospitality.view_reservation')
   const date=reportingToday()
   const canBilling=canAccessRoute(app.user,'accommodation-billing')
   const [reservations, setReservations] = useState<Row[]>([])
@@ -237,8 +240,9 @@ function ScopedReception() {
   const rateLabel=(row:Row)=>row.has_agreement?(row.agreed_rate!=null?'UGX '+Number(row.agreed_rate).toLocaleString('en-UG',{maximumFractionDigits:2})+' / night':'Agreed dated rate'):'Pending rate agreement'
   const checkInMessage=(row:Row)=>row.has_agreement?'Confirm guest identity and room readiness. The guest folio opens on check-in; no payment is posted.':'This reservation has no agreed rate. Finance must confirm the rate before room charges or checkout. Confirm guest identity and room readiness before continuing.'
   const reviewRecord=reservations.find(r=>val(r.id)===reviewId)
+  if(guestMode&&canViewGuestLifecycle)return <GuestLifecycleWorkspace initialGuestId={guestMode.guestId} initialReservationId={guestMode.reservationId} onBack={()=>setGuestMode(null)} onReviewReservation={id=>{setGuestMode(null);jumpReservation(id)}}/>
   return <div className="hs-workspace axis-reception">
-    <OperationalHeader area="Property management · Reception" title="Reservations Desk" description="Today’s guest movements and property room status." icon="hotel" actions={<div className="hs-inline-actions">{canCreate&&<><button className="hs-button hs-button-primary" onClick={()=>startBooking(false)}>+ New Reservation</button>{canCheckIn&&<button className="hs-button" onClick={()=>startBooking(true)}>Quick Walk-In</button>}</>}<button className="hs-button" disabled={busy||saving} onClick={()=>void load()}>Refresh</button></div>}/>
+    <OperationalHeader area="Property management · Reception" title="Reservations Desk" description="Today’s guest movements and property room status." icon="hotel" actions={<div className="hs-inline-actions">{canViewGuestLifecycle&&<button type="button" className="hs-button" disabled={saving} onClick={()=>setGuestMode({})}>Guest profiles</button>}{canCreate&&<><button className="hs-button hs-button-primary" onClick={()=>startBooking(false)}>+ New Reservation</button>{canCheckIn&&<button className="hs-button" onClick={()=>startBooking(true)}>Quick Walk-In</button>}</>}<button className="hs-button" disabled={busy||saving} onClick={()=>void load()}>Refresh</button></div>}/>
     {!bookingOpen&&!reviewId&&<><Notice message={error}/><Notice message={success} kind="success"/></>}
     <OperationMetrics rooms={rooms} reservations={reservations} date={date} roomReady={ready&&!busy} reservationReady={ready&&!busy} onView={v=>{selectView(v);document.getElementById('axis-fo-reception-register')?.scrollIntoView({block:'start'})}} onRooms={()=>{setRoomView('status');setReadyFocus(n=>n+1);requestAnimationFrame(()=>document.querySelector('.axis-room-board')?.scrollIntoView({block:'start'}))}}/>
     <div className="axis-fo-room-views" role="group" aria-label="Room planning view">
@@ -288,6 +292,7 @@ function ScopedReception() {
        <div className="hs-fields"><div><small>Guest</small><p>{guestLabel(guestsById.get(val(reviewRecord.customer)))}</p></div><div><small>Room / type</small><p>{val(roomsById.get(val(reviewRecord.room))?.number)||'Unassigned'} · {roomTypeLabel(roomsById.get(val(reviewRecord.room)),types)}</p></div><div><small>Arrival</small><p>{val(reviewRecord.arrival_date)}</p></div><div><small>Departure</small><p>{val(reviewRecord.departure_date)}</p></div><div><small>Status</small><p>{val(reviewRecord.status).replaceAll('_',' ')}</p></div><div><small>Accommodation rate</small><p>{rateLabel(reviewRecord)}</p></div><div><small>Posted balance / folio</small><p>{folioBalance(folioFor(reviewRecord),busy?[]:balances).label}</p></div></div>
        {!reviewRecord.has_agreement&&['reserved','checked_in'].includes(val(reviewRecord.status))&&<Notice kind="info" message="Finance must confirm the agreed rate before preparing accommodation charges. A zero posted balance is not proof that the stay is paid."/>}
        <div className="hs-inline-actions">
+       {canViewGuestLifecycle&&<button type="button" className="hs-button" disabled={saving||busy} onClick={()=>{setGuestMode({guestId:val(reviewRecord.customer),reservationId:val(reviewRecord.id)});setReviewId('')}}>Guest profile & registration</button>}
        {canCheckIn&&reviewRecord.status==='reserved'&&<><button className="hs-button hs-button-primary" disabled={saving||busy||!ready||val(reviewRecord.arrival_date)>date||val(reviewRecord.departure_date)<=date||!guestsById.has(val(reviewRecord.customer))||roomState(roomsById.get(val(reviewRecord.room))||{})!=='ready'} onClick={async ()=>{if((await confirmAction(checkInMessage(reviewRecord))))void changeBookingStatus(val(reviewRecord.id),'check-in')}}>Check in</button><button className="hs-button" disabled={saving||busy||!ready} onClick={async ()=>{if((await confirmAction('Cancel this reservation and release its room allocation?')))void changeBookingStatus(val(reviewRecord.id),'cancel')}}>Cancel reservation</button></>}
        {reviewRecord.status==='checked_in'&&!folioFor(reviewRecord)&&app.user.permissions.includes('hospitality.add_guestfolio')&&<button className="hs-button" disabled={saving||busy||!ready} onClick={()=>void openFolio(val(reviewRecord.id))}>Open folio</button>}
        {reviewRecord.status==='checked_in'&&canBilling&&folioFor(reviewRecord)&&<button className="hs-button hs-button-primary" disabled={saving||busy||!ready} onClick={()=>openBilling(val(folioFor(reviewRecord)?.id))}>{val(reviewRecord.departure_date)<=date?'Review checkout':'View folio'}</button>}

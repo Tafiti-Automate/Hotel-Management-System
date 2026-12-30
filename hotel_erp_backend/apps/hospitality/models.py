@@ -189,6 +189,8 @@ class POSCheck(BaseModel):
 class PropertyGuest(BaseModel):
     """Property-specific visibility for a shared Customer/guest record."""
     nationality = models.CharField(max_length=100, blank=True)
+    vip = models.BooleanField(default=False)
+    preferences = models.CharField(max_length=500, blank=True)
     branch = models.ForeignKey("departments.Branch", on_delete=models.PROTECT, related_name="registered_guests")
     customer = models.ForeignKey("customers.Customer", on_delete=models.PROTECT, related_name="property_registrations")
     registered_by = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="registered_hotel_guests")
@@ -198,6 +200,41 @@ class PropertyGuest(BaseModel):
             models.UniqueConstraint(fields=("branch", "customer"), name="unique_guest_property_registration"),
         ]
         ordering = ("-created_at",)
+
+
+class GuestRegistrationCard(models.Model):
+    """Append-only staff-attested stay registration, without ID numbers or scans."""
+    IDENTITY_TYPES = [
+        ("passport", "Passport"), ("national_id", "National identity card"),
+        ("other_photo_id", "Other acceptable photo identification"),
+    ]
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    reservation = models.ForeignKey(Reservation, on_delete=models.PROTECT, related_name="registration_cards")
+    property_guest = models.ForeignKey(PropertyGuest, on_delete=models.PROTECT, related_name="registration_cards")
+    revision = models.PositiveIntegerField()
+    request_id = models.UUIDField()
+    identity_type = models.CharField(max_length=20, choices=IDENTITY_TYPES)
+    special_requests = models.CharField(max_length=500, blank=True)
+    correction_reason = models.CharField(max_length=250, blank=True)
+    snapshot = models.JSONField()
+    verified_by = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="verified_guest_registrations")
+    verified_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-revision",)
+        constraints = [
+            models.UniqueConstraint(fields=("reservation", "revision"), name="unique_guest_card_revision"),
+            models.UniqueConstraint(fields=("reservation", "request_id"), name="unique_guest_card_request"),
+            models.CheckConstraint(condition=models.Q(revision__gte=1), name="guest_card_revision_positive"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Registration cards are immutable. Create an authorized correction.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Registration cards cannot be deleted through the guest workflow.")
 
 
 class POSTable(BaseModel):

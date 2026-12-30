@@ -1,0 +1,15 @@
+# Front Office Guest Lifecycle
+
+## User access
+The Front Office Manager opens Guest Profiles from their existing menu; receptionists and reservations agents have a Guest profiles shortcut in Reservations Desk. Reservation detail also opens the relevant guest profile and registration card. The register uses server-side property filtering, search by name/phone/email, VIP filtering and 25-record pagination, without the legacy 100-result guest endpoint limit. Guest profiles display the authoritative contact/nationality, actual reservation status counts, paginated stay history and registration records. Existing reservations and guest identities are linked rather than duplicated.
+
+Reception and reservations staff with guest-change permission may record service preferences with an audit reason; VIP classification is restricted to the Front Office Manager. Profile changes use an expected update timestamp. Cards are viewable by the assigned property front office staff; only reception and front office management with reservation-change permission may verify a card. An assigned room and active reservation within its scheduled dates are required. The original verification requires explicit original-ID inspection and guest acknowledgment; correction requires a Front Office Manager, expected revision and reason. Duplicate request references cannot generate duplicate revisions. The immutable card snapshots the lead guest, nationality, property, room, booked dates and party size, ID type, staff identity, timestamp and guest-confirmed stay requests. No full government ID number, document scan, payment credential, signature image or new Customer is collected. Staff acknowledgment is not an electronic signature.
+
+A previously recorded card remains printable; current reservation differences are visible. Corrected revisions preserve the original. Reprinting is an A4 browser print with signature lines and no financial or fiscal invoice claims. The optional browser print is the only popup.
+
+## Controls and rollout
+- Additive migration hospitality.0039_guest_lifecycle adds profile fields and immutable guest card records. No backfill or fabrication of historical ID verification; existing records show Not recorded.
+- No change to check-in, checkout, folios, accounting, inventory, business date or supermarket. Registration is **not yet a mandatory check-in gate**; confirm operational acceptance and any property-specific legal document/retention requirements before enforcing one.
+- Captured registration is a staff-attested operational record; the system does not verify documents with a government provider or collect official signatures.
+- Do not enter confidential document numbers, payment details, medical records or sensitive data in preferences/requests/reasons. Restrict printing to authorized staff; retain printed documents under the property's privacy policy.
+- Validate with Django migration consistency, tenancy isolation, role tests, duplicate and stale requests, and browser acceptance. Test on the isolated combined installation before applying the new migration to a live tenant.
