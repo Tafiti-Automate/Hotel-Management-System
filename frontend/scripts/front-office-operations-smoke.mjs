@@ -15,7 +15,7 @@ const reservations=[
 ]
 const folio={id:'f1',branch:'qa-property',reservation:'stay',status:'open',balance:null}
 const summary={id:'f1',name:'RES-STAY · Test Guest',posted_balance:'15000.00',checkout_blockers:['Unpaid balance'],accommodation:'15000.00',pos:'0.00',applied:'0.00',payments:'0.00',pending_charges:'0.00',pending_payments:'0.00',unapplied_deposits:'0.00',pending_deposits:'0.00',pending_allocations:'0.00',missing_nights:0,nights:[],charges:[],deposits:[],settlements:[],status:'open',agreed_rate:'15000.00',overstay:false}
-const permissions=['hospitality.add_room','hospitality.add_roomtype','hospitality.change_roomtype','hospitality.view_reservation','hospitality.view_room','hospitality.view_roomtype','hospitality.view_propertyguest','hospitality.view_guestfolio','hospitality.add_reservation','hospitality.change_reservation','hospitality.change_room','hospitality.add_guestfolio']
+const permissions=['hospitality.add_room','hospitality.add_roomtype','hospitality.change_roomtype','hospitality.view_reservation','hospitality.view_room','hospitality.view_roomtype','hospitality.view_propertyguest','hospitality.view_guestfolio','hospitality.add_reservation','hospitality.add_propertyguest','hospitality.change_reservation','hospitality.change_room','hospitality.add_guestfolio']
 await mkdir('visual-artifacts',{recursive:true})
 const browser=await chromium.launch({headless:true,...(process.env.AXIS_TEST_CHROMIUM?{executablePath:process.env.AXIS_TEST_CHROMIUM,args:['--no-sandbox','--disable-dev-shm-usage','--single-process','--no-zygote']}:{})})
 try{
@@ -28,6 +28,7 @@ try{
     await context.addInitScript(identity=>{localStorage.setItem('hms_user',JSON.stringify(identity));localStorage.setItem('hms_token','q'.repeat(40));localStorage.setItem('hms_last_activity',String(Date.now()))},identity)
     const page=await context.newPage(),errors=[],writes=[]
     let billingOutage=false
+    let createdGuest=null,createdBooking=null
     let verifiedRegistration=null
     const registrationWrites=[]
     let guestService=null
@@ -64,7 +65,7 @@ try{
       await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(guestService)});return
      }
      if(path.endsWith('/hospitality-guest-lifecycle')){
-      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({results:guestDirectory,count:2,page:1,pages:1})});return
+      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify((()=>{const q=(new URL(route.request().url()).searchParams.get('q')||'').toLowerCase();const directory=[...guestDirectory,...(createdGuest?[createdGuest]:[])].filter(g=>[g.name,g.phone,g.email].join(' ').toLowerCase().includes(q));return {results:directory,count:directory.length,page:1,pages:1}})())});return
      }
      if(path.endsWith('/hospitality-guest-lifecycle/g2')){
       await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({guest:{...guestDirectory[1],preferences:'Extra pillows',registered_at:date+'T08:00:00+03:00',version:date+'T08:00:00+03:00'},counts:{total:1,completed:0,active:0,upcoming:1},stays:[{...arrivingStay,registration_revision:verifiedRegistration?.revision??null}],page:1,pages:1,can_edit:true,can_manage_vip:role==='Front Office Manager'})});return
@@ -82,15 +83,17 @@ try{
      }
      if(route.request().method()==='POST'&&path.endsWith('/hospitality-reservations')){
       writes.push({path,body:route.request().postDataJSON()})
-      await route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({id:'qa-new-reservation'})})
+      createdBooking={...route.request().postDataJSON(),id:'qa-new-reservation',status:'reserved',has_agreement:true,agreed_rate:'118000.00',guest_registered:true,guest_name:createdGuest?.name}
+      await route.fulfill({status:201,contentType:'application/json',body:JSON.stringify(createdBooking)})
       return
      }
      if(route.request().method()==='POST'&&path.endsWith('/hospitality-guests/register')){
       writes.push({path,body:route.request().postDataJSON()})
-      await route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({id:'g2'})})
+      createdGuest={...route.request().postDataJSON(),id:'qa-new-guest',email:'',vip:false}
+      await route.fulfill({status:201,contentType:'application/json',body:JSON.stringify(createdGuest)})
       return
      }
-     const data=path.endsWith('/eligible-rates')?[{id:'rate-1',name:'Approved room only',gross:'118000.00',tax_rate:'18.00',nights:1,total:'118000.00'}]:path.endsWith('/auth/me')?identity:path.endsWith('/api/session')?{authenticated:true}:path.endsWith('/branches')?[{id:'qa-property',name:'Test Property'}]:path.endsWith('/hospitality-rooms')?rooms:path.endsWith('/hospitality-room-types')?[{id:'type-1',branch:'qa-property',name:'Deluxe Double',is_active:true}]:path.endsWith('/availability')?rooms.slice(2):path.endsWith('/hospitality-reservations')?reservations:path.endsWith('/hospitality-guests')?guests:path.endsWith('/hospitality-folios')?[folio]:path.endsWith('/hospitality-accommodation-billing')?{folios:[summary],reservations:[],departures:[],plans:[{id:'rate-1',room_type:'type-1',name:'Approved room only',gross:'118000.00',active:true,valid_from:offset(-5),valid_to:offset(40)}],room_types:[]}:path.endsWith('/hospitality-front-office-reports')?{guests:[],rates:[],nationalities:[],totals:{stays:0,rooms:0,pax:0,nationality_missing:0}}:[]
+     const data=path.endsWith('/eligible-rates')?[{id:'rate-1',name:'Approved room only',gross:'118000.00',tax_rate:'18.00',nights:1,total:'118000.00'}]:path.endsWith('/auth/me')?identity:path.endsWith('/api/session')?{authenticated:true}:path.endsWith('/branches')?[{id:'qa-property',name:'Test Property'}]:path.endsWith('/hospitality-rooms')?rooms:path.endsWith('/hospitality-room-types')?[{id:'type-1',branch:'qa-property',name:'Deluxe Double',is_active:true}]:path.endsWith('/availability')?rooms.slice(2):path.endsWith('/hospitality-reservations')?[...reservations,...(createdBooking?[createdBooking]:[])]:path.endsWith('/hospitality-guests')?guests:path.endsWith('/hospitality-folios')?[folio]:path.endsWith('/hospitality-accommodation-billing')?{folios:[summary],reservations:[],departures:[],plans:[{id:'rate-1',room_type:'type-1',name:'Approved room only',gross:'118000.00',active:true,valid_from:offset(-5),valid_to:offset(40)}],room_types:[]}:path.endsWith('/hospitality-front-office-reports')?{guests:[],rates:[],nationalities:[],totals:{stays:0,rooms:0,pax:0,nationality_missing:0}}:[]
      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)})
     })
     await page.goto(base)
@@ -258,16 +261,16 @@ try{
      assert.equal(await assignment.getByLabel('Destination room').inputValue(),'r4')
      await assignment.getByRole('button',{name:'Close dialog'}).click()
     }
-    await page.getByRole('button',{name:'Room 103, Vacant · clean/inspected',exact:true}).click()
+    await page.getByRole('button',{name:'Room 104, Vacant · clean/inspected',exact:true}).click()
     await page.getByRole('dialog').getByRole('button',{name:agent?'Reserve this room':'Walk-in for this room',exact:true}).click()
     const popup=page.getByRole('dialog',{name:agent?'New reservation':'Quick walk-in',exact:true})
     await popup.waitFor()
     assert.ok(await popup.evaluate(d=>{const b=d.getBoundingClientRect();return d.matches(':modal')&&b.x>=0&&b.y>=0&&b.right<=innerWidth+1&&b.bottom<=innerHeight+1}),role+' '+width+' modal fits viewport')
     assert.ok(await popup.getByRole('button',{name:'Save reservation'}).isVisible())
-    await page.getByText('Preferred room 103.',{exact:false}).waitFor()
+    await page.getByText('Preferred room 104.',{exact:false}).waitFor()
     await page.getByLabel('Departure date').fill(offset(1))
     await page.getByRole('button',{name:'Check availability',exact:true}).click()
-    const preferred=page.getByRole('button',{name:'Room 103',exact:true})
+    const preferred=page.getByRole('button',{name:'Room 104',exact:true})
     await preferred.waitFor()
     assert.equal(await preferred.getAttribute('aria-pressed'),'true')
     await page.screenshot({path:'visual-artifacts/fo-popup-'+role.replaceAll(' ','-')+'-'+width+'.png',animations:'disabled'})
@@ -280,7 +283,8 @@ try{
     await popup.getByLabel('Contact number',{exact:true}).fill('+44 20 7946 0958')
     await popup.getByRole('button',{name:'Register guest',exact:true}).click()
     await popup.getByText('Guest registered to your property.',{exact:false}).waitFor()
-    assert.equal(await popup.getByLabel('Property guest').inputValue(),'g2')
+    assert.equal(await popup.getByLabel('Property guest').inputValue(),'qa-new-guest')
+    assert.match(await popup.getByLabel('Property guest').locator('option:checked').textContent(),/Synthetic new guest/)
     await popup.getByLabel('Approved room rate').selectOption('rate-1')
     await popup.getByLabel('Guest agreement evidence').fill('Guest confirmed the advertised room rate')
     await popup.getByRole('button',{name:'Save reservation',exact:true}).click()
@@ -288,11 +292,14 @@ try{
     assert.equal(writes.length,2)
     assert.equal(writes[0].body.name,'Synthetic new guest')
     assert.equal(writes[0].body.phone,'+442079460958')
-    assert.equal(writes[1].body.room,'r3')
-    assert.equal(writes[1].body.customer,'g2')
+    assert.equal(writes[1].body.room,'r4')
+    assert.equal(writes[1].body.customer,'qa-new-guest')
     assert.equal(writes[1].body.rate_plan,'rate-1')
     assert.equal(writes[1].body.expected_gross,'118000.00')
-    if(!agent)await page.getByRole('dialog',{name:'Reservation details'}).getByRole('button',{name:'Close dialog'}).click()
+    if(!agent){const saved=page.getByRole('dialog',{name:'Reservation details'});await saved.getByText('Synthetic new guest',{exact:true}).waitFor();await saved.getByRole('button',{name:'Close dialog'}).click()}
+    await page.getByRole('region',{name:'Reservation register table'}).getByText('Synthetic new guest',{exact:true}).waitFor()
+    await page.getByRole('button',{name:'Refresh',exact:true}).first().click()
+    await page.getByRole('region',{name:'Reservation register table'}).getByText('Synthetic new guest',{exact:true}).waitFor()
     if(role==='Front Office Manager'){
      const menu=page.getByRole('button',{name:'Open navigation',exact:true})
      if(await menu.isVisible())await menu.click()
