@@ -464,3 +464,78 @@ def test_pos_table_code_generation_preserves_labels_and_handles_collisions(opera
     assert a.data["code"]=="GARDEN" and b.data["code"]=="GARDEN-2"
     edit=manager.patch(endpoint+str(a.data["id"])+"/",{"name":"Terrace"},format="json")
     assert edit.status_code==200 and edit.data["code"]=="GARDEN"
+
+
+@pytest.mark.django_db
+def test_new_guest_beyond_shortlist_completes_booking_and_checkin(operational_context):
+    from django.utils import timezone
+    from apps.hospitality.models import GuestFolio
+    c = operational_context
+    customers = [Customer(name=f"Alpha Guest {number:03}") for number in range(105)]
+    Customer.objects.bulk_create(customers)
+    PropertyGuest.objects.bulk_create([
+        PropertyGuest(branch=c["a"], customer=row, registered_by=c["front_person"])
+        for row in customers
+    ])
+    client = c["front"]
+    guest_root = "/api/v1/hospitality-guests/"
+    root = "/api/v1/hospitality-reservations/"
+    new = client.post(guest_root + "register/", {"name": "Zulu Newly Registered Guest", "phone": "+256700123456"}, format="json")
+    assert new.status_code == 201, new.data
+    guest_id = str(new.data["id"])
+    shortlist = client.get(guest_root)
+    assert shortlist.data["count"] == 100
+    assert guest_id not in {str(row["id"]) for row in shortlist.data["results"]}
+    directory = client.get("/api/v1/hospitality-guest-lifecycle/", {"q": "Zulu Newly Registered"})
+    assert directory.status_code == 200, directory.data
+    assert [str(row["id"]) for row in directory.data["results"]] == [guest_id]
+    assert client.get(guest_root + guest_id + "/").status_code == 200
+    assert c["other"].get(guest_root + guest_id + "/").status_code == 404
+    assert c["other"].get("/api/v1/hospitality-guest-lifecycle/", {"q": "Zulu Newly Registered"}).data["count"] == 0
+    c["room_a"].housekeeping_status = "inspected"
+    c["room_a"].save()
+    today = timezone.localdate()
+    payload = {
+        "branch": str(c["a"].pk), "room": str(c["room_a"].pk), "customer": guest_id,
+        "reference": "PMS-LATE-GUEST", "arrival_date": today.isoformat(),
+        "departure_date": (today + timedelta(days=2)).isoformat(),
+    }
+    created = client.post(root, payload, format="json")
+    assert created.status_code == 201, created.data
+    assert created.data["guest_registered"] is True
+    assert created.data["guest_name"] == "Zulu Newly Registered Guest"
+    booking_id = str(created.data["id"])
+    assert client.get(root + booking_id + "/").data["guest_name"] == created.data["guest_name"]
+    assert client.get(root).data["results"][0]["guest_registered"] is True
+    assert c["other"].get(root + booking_id + "/").status_code == 404
+    checked = client.post(root + booking_id + "/check-in/", {}, format="json")
+    assert checked.status_code == 200, checked.data
+    assert checked.data["status"] == "checked_in"
+    assert checked.data["guest_registered"] is True
+    assert GuestFolio.objects.filter(reservation_id=booking_id).count() == 1
+    c["room_a"].refresh_from_db()
+    assert c["room_a"].status == Room.STATUS_OCCUPIED
+
+
+@pytest.mark.django_db
+def test_unpriced_reservation_obeys_room_capacity_and_live_availability(operational_context):
+    from django.utils import timezone
+    c = operational_context
+    client = c["front"]
+    root = "/api/v1/hospitality-reservations/"
+    today = timezone.localdate()
+    payload = {
+        "branch": str(c["a"].pk), "room": str(c["room_a"].pk), "customer": str(c["guest"].pk),
+        "reference": "PMS-UNPRICED-CONTROL", "arrival_date": today.isoformat(),
+        "departure_date": (today + timedelta(days=1)).isoformat(),
+    }
+    assert client.post(root, dict(payload, adults=3), format="json").status_code == 400
+    c["room_a"].status = Room.STATUS_OCCUPIED
+    c["room_a"].save()
+    assert client.post(root, payload, format="json").status_code == 400
+    c["room_a"].status = Room.STATUS_VACANT
+    c["room_a"].save()
+    created = client.post(root, payload, format="json")
+    assert created.status_code == 201, created.data
+    edited = client.patch(root + str(created.data["id"]) + "/", {"adults": 2}, format="json")
+    assert edited.status_code == 200, edited.data
