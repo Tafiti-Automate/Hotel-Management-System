@@ -7,6 +7,8 @@ RUN pip install --no-cache-dir -r requirements.txt \
 COPY --chown=axis:axis hotel_erp_backend/manage.py .
 COPY --chown=axis:axis hotel_erp_backend/apps ./apps
 COPY --chown=axis:axis hotel_erp_backend/core ./core
+# Exercise the actual installed production requirements, not the CI dev environment.
+RUN python -c "from core.phone_validation import normalize_contact_phone; assert normalize_contact_phone('0701234567') == '+256701234567'; assert normalize_contact_phone('+44 20 7946 0958') == '+442079460958'"
 RUN mkdir -p media staticfiles && chown axis:axis media staticfiles
 USER axis
 EXPOSE 8000

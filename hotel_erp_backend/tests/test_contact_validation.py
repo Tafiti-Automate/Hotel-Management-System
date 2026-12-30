@@ -39,3 +39,43 @@ def test_payroll_mobile_payout_field_validation():
     for invalid in ("0414123456", "not-a-number", "+442079460958"):
         with pytest.raises(ValidationError):
             serializer.validate_mobile_money_number(invalid)
+
+
+def test_uganda_and_empty_numbers_do_not_require_foreign_parser(monkeypatch):
+    import builtins
+    original_import = builtins.__import__
+
+    def missing_foreign_parser(name, *args, **kwargs):
+        if name == "phonenumbers":
+            raise ModuleNotFoundError("phonenumbers unavailable")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", missing_foreign_parser)
+    assert normalize_contact_phone("+256701234567") == "+256701234567"
+    assert normalize_contact_phone("0701234567") == "+256701234567"
+    assert normalize_contact_phone("") == ""
+    with pytest.raises(ValidationError):
+        normalize_contact_phone("070123456789")
+    # International validation must fail closed rather than accepting unverified numbers.
+    with pytest.raises(ModuleNotFoundError):
+        normalize_contact_phone("+442079460958")
+
+
+def test_phone_parser_pin_matches_production_and_development_manifests():
+    from pathlib import Path
+    backend = Path(__file__).resolve().parents[1]
+    manifests = [
+        backend / "requirements.txt",
+        backend / "requirements" / "base.txt",
+        backend / "requirements" / "prod.txt",
+    ]
+    pins = []
+    for manifest in manifests:
+        declarations = [
+            line.strip() for line in manifest.read_text().splitlines()
+            if line.lower().strip().startswith("phonenumbers")
+        ]
+        assert len(declarations) == 1, f"Missing or duplicated dependency in {manifest.name}"
+        assert declarations[0].startswith("phonenumbers=="), f"Pin parser in {manifest.name}"
+        pins.append(declarations[0])
+    assert len(set(pins)) == 1, "Production and CI must install the same numbering-plan release"
