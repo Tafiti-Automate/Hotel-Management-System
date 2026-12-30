@@ -4,6 +4,8 @@ import { OperationalHeader } from '../components/OperationalWorkspace'
 import OverviewAnalytics from '../components/OverviewAnalytics'
 import FrontOfficeDialog from '../components/FrontOfficeDialog'
 import RoomStatusBoard from '../components/RoomStatusBoard'
+import ReservationCalendar from '../components/ReservationCalendar'
+import { validCalendarDate } from '../features/shared/frontOfficeCalendar'
 import ConfirmTransaction from '../components/ConfirmTransaction'
 import { workspaceScope } from '../features/shared/registerContinuity'
 import { getSessionGeneration, captureSessionGuard } from '../lib/api'
@@ -52,6 +54,7 @@ function ScopedReception() {
   const [bookingOpen,setBookingOpen]=useState(false)
   const [guestFormOpen,setGuestFormOpen]=useState(false)
   const [readyFocus,setReadyFocus]=useState(0)
+  const [roomView,setRoomView]=useState<'status'|'calendar'>('status')
   const [walkIn,setWalkIn]=useState(false)
   const [preferredRoom,setPreferredRoom]=useState('')
   const [focusedReservation,setFocusedReservation]=useState('')
@@ -200,9 +203,12 @@ function ScopedReception() {
   const roomsById=new Map(rooms.map(row=>[val(row.id),row]))
   const guestsById=new Map(guests.map(row=>[val(row.id),row]))
   const selectView=(next:ReservationView)=>{setRegisterFilter(next);setFocusedReservation('');setRegisterPage(1)}
-  const startBooking=(quick:boolean,roomId='')=>{
+  const startBooking=(quick:boolean,roomId='',selectedArrival?:string,selectedDeparture?:string)=>{
     setBookingOpen(true);setGuestFormOpen(false);setWalkIn(quick);setPreferredRoom(roomId);setReference(prev=>prev||generateRef('HTL-RSV'))
     availabilityRequest.current++;setAvailabilityBusy(false);setVerifiedDates('');setAvailable([]);setRoom('');if(quick){changeDate('arrival',reportingToday());setDeparture('')}
+    if(!quick&&validCalendarDate(selectedArrival)&&validCalendarDate(selectedDeparture)&&selectedArrival>=reportingToday()&&selectedDeparture>selectedArrival){
+      setArrival(selectedArrival);setDeparture(selectedDeparture);datesRef.current=availabilityKey(selectedArrival,selectedDeparture)
+    }
     setError('');setSuccess('')
   }
   const closeBooking=async ()=>{
@@ -215,7 +221,7 @@ function ScopedReception() {
     if(!focus||focus.route!=='front-desk-reservations')return
     const scope=[getSessionGeneration(),app.user.id,app.user.branchId,app.currentBranch].join('|')
     if(focus.scope===scope){
-      if((focus.kind==='booking'||focus.kind==='walkin')&&canCreate)startBooking(focus.kind==='walkin'&&canCheckIn,focus.id)
+      if((focus.kind==='booking'||focus.kind==='walkin')&&canCreate)startBooking(focus.kind==='walkin'&&canCheckIn,focus.id,focus.arrival,focus.departure)
       if(focus.kind==='reservation'&&focus.id)setReviewId(focus.id)
     }
     app.consumeFrontOfficeFocus()
@@ -234,8 +240,13 @@ function ScopedReception() {
   return <div className="hs-workspace axis-reception">
     <OperationalHeader area="Property management · Reception" title="Reservations Desk" description="Today’s guest movements and property room status." icon="hotel" actions={<div className="hs-inline-actions">{canCreate&&<><button className="hs-button hs-button-primary" onClick={()=>startBooking(false)}>+ New Reservation</button>{canCheckIn&&<button className="hs-button" onClick={()=>startBooking(true)}>Quick Walk-In</button>}</>}<button className="hs-button" disabled={busy||saving} onClick={()=>void load()}>Refresh</button></div>}/>
     {!bookingOpen&&!reviewId&&<><Notice message={error}/><Notice message={success} kind="success"/></>}
-    <OperationMetrics rooms={rooms} reservations={reservations} date={date} roomReady={ready&&!busy} reservationReady={ready&&!busy} onView={v=>{selectView(v);document.getElementById('axis-fo-reception-register')?.scrollIntoView({block:'start'})}} onRooms={()=>{setReadyFocus(n=>n+1);document.querySelector('.axis-room-board')?.scrollIntoView({block:'start'})}}/>
-    <RoomStatusBoard readyFocus={readyFocus} rooms={rooms} types={types} reservations={reservations} guests={guests} ready={ready} refreshing={busy} failed={loadFailed} actions={r=><div className="axis-fo-drawer-actions">{canCreate&&roomState(r)==='ready'&&<button className="hs-button hs-button-primary" onClick={()=>startBooking(canCheckIn,val(r.id))}>{canCheckIn?'Walk-in for this room':'Reserve this room'}</button>}{reservations.find(x=>val(x.room)===val(r.id)&&['reserved','checked_in'].includes(x.status))&&<button className="hs-button" onClick={()=>jumpReservation(val(reservations.find(x=>val(x.room)===val(r.id)&&['reserved','checked_in'].includes(x.status))?.id))}>Review reservation</button>}</div>}/>
+    <OperationMetrics rooms={rooms} reservations={reservations} date={date} roomReady={ready&&!busy} reservationReady={ready&&!busy} onView={v=>{selectView(v);document.getElementById('axis-fo-reception-register')?.scrollIntoView({block:'start'})}} onRooms={()=>{setRoomView('status');setReadyFocus(n=>n+1);requestAnimationFrame(()=>document.querySelector('.axis-room-board')?.scrollIntoView({block:'start'}))}}/>
+    <div className="axis-fo-room-views" role="group" aria-label="Room planning view">
+      <button type="button" className={'hs-button '+(roomView==='status'?'hs-button-primary':'')} aria-pressed={roomView==='status'} onClick={()=>setRoomView('status')}>Room status</button>
+      <button type="button" className={'hs-button '+(roomView==='calendar'?'hs-button-primary':'')} aria-pressed={roomView==='calendar'} onClick={()=>setRoomView('calendar')}>Reservation calendar</button>
+    </div>
+    {roomView==='calendar'&&<ReservationCalendar rooms={rooms} types={types} reservations={reservations} guests={guests} ready={ready} refreshing={busy||saving} today={date} onReview={r=>jumpReservation(val(r.id))} onBook={canCreate?(r,selectedArrival,selectedDeparture)=>startBooking(false,val(r.id),selectedArrival,selectedDeparture):undefined}/>}
+    {roomView==='status'&&<RoomStatusBoard readyFocus={readyFocus} rooms={rooms} types={types} reservations={reservations} guests={guests} ready={ready} refreshing={busy} failed={loadFailed} actions={r=><div className="axis-fo-drawer-actions">{canCreate&&roomState(r)==='ready'&&<button className="hs-button hs-button-primary" onClick={()=>startBooking(canCheckIn,val(r.id))}>{canCheckIn?'Walk-in for this room':'Reserve this room'}</button>}{reservations.find(x=>val(x.room)===val(r.id)&&['reserved','checked_in'].includes(x.status))&&<button className="hs-button" onClick={()=>jumpReservation(val(reservations.find(x=>val(x.room)===val(r.id)&&['reserved','checked_in'].includes(x.status))?.id))}>Review reservation</button>}</div>}/>}
     {bookingOpen&&<FrontOfficeDialog title={walkIn?'Quick walk-in':'New reservation'} subtitle="Confirm dates, guest and room before saving." wide busy={saving} onClose={closeBooking}
       footer={<><button className="hs-button" disabled={saving} onClick={closeBooking}>Cancel booking</button><button className="hs-button hs-button-primary" form="axis-fo-reservation-form" disabled={!canCreate || !propertyId || !availabilityReady || !room || !guest.trim() || !reference.trim() || !rateFormReady || saving || busy || loadFailed || !loaded} type="submit">{saving?'Saving…':'Save reservation'}</button></>}>
         <Notice message={error}/><Notice message={success} kind="success"/>{preferredRoom&&<p className="axis-fo-preferred-room">Preferred room {val(roomsById.get(preferredRoom)?.number)||'selected'}. Verify dates first; no room is guaranteed.</p>}
