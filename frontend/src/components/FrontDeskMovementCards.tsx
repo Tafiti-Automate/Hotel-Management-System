@@ -4,7 +4,7 @@ import RecordDetailDrawer from './RecordDetailDrawer'
 import type {Row} from '../lib/data'
 import {folioBalance,guestLabel,reservationsForView,roomTypeLabel,stayNights,type FolioBalance,type ReservationView} from '../features/shared/frontOfficeExperience'
 const text=(value:unknown)=>String(value??'').trim()
-const movementViews=[['arrivals','Arrivals'],['departures','Departures'],['inhouse','In house'],['upcoming','Upcoming']] as const
+const movementViews=[['arrivals','Arrivals'],['departures','Departures'],['inhouse','In house'],['upcoming','Upcoming'],['missed','Missed']] as const
 export default function FrontDeskMovementCards({rooms,types,reservations,guests,folios,balances,date,ready,onReview,onFolio,view,onView}:{rooms:Row[];types:Row[];reservations:Row[];guests:Row[];folios:Row[];balances:FolioBalance[];date:string;ready:boolean;onReview?:(row:Row)=>void;onFolio?:(folio:Row)=>void;view:ReservationView|'property';onView:(v:ReservationView|'property')=>void}){
  const [query,setQuery]=useState(''),[page,setPage]=useState(1),[selected,setSelected]=useState('')
  const roomIndex=useMemo(()=>new Map(rooms.map(r=>[text(r.id),r])),[rooms])
@@ -26,7 +26,7 @@ export default function FrontDeskMovementCards({rooms,types,reservations,guests,
     {rows.slice((currentPage-1)*24,currentPage*24).map(r=>{
       const room=roomIndex.get(text(r.room)),guest=guestLabel(guestIndex.get(text(r.customer))),balance=folioBalance(folioIndex.get(text(r.id)),balances)
       return <button key={text(r.id)} className="axis-sage-card axis-guest-card" type="button" aria-label={'Review reservation '+text(r.reference)+' for '+guest} onClick={()=>setSelected(text(r.id))}>
-       <span className="axis-sage-top"><span className="axis-sage-number"><small>Room</small><strong>{text(room?.number)||'—'}</strong></span><span className="axis-sage-inset"><strong>{guest}</strong><small>{roomTypeLabel(room,types)}</small><span className="axis-sage-badge" data-status={text(r.status)}>{r.status==='checked_in'?'In house':r.status==='reserved'?'Reserved':text(r.status).replaceAll('_',' ')}</span></span><ArrowUpRight size={15} className="axis-sage-arrow" aria-hidden="true"/></span>
+       <span className="axis-sage-top"><span className="axis-sage-number"><small>Room</small><strong>{text(room?.number)||'—'}</strong></span><span className="axis-sage-inset"><strong>{guest}</strong><small>{roomTypeLabel(room,types)}</small><span className="axis-sage-badge" data-status={text(r.status)}>{r.status==='checked_in'?'In house':r.status==='reserved'?(view==='missed'?'Missed arrival':'Reserved'):text(r.status).replaceAll('_',' ')}</span></span><ArrowUpRight size={15} className="axis-sage-arrow" aria-hidden="true"/></span>
        <span className="axis-sage-footer"><span><small>Nights</small><strong>{stayNights(r)??'—'}</strong></span><span><small>Posted balance</small><strong data-tone={balance.tone}>{balance.label}</strong></span></span>
       </button>
     })}
