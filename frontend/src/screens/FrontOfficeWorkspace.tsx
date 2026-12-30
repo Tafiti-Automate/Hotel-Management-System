@@ -137,7 +137,7 @@ function ScopedFrontOffice({ section }: { section: string }) {
   const reservations = records.reservations
   const filterRows = useMemo(() => {
     if(dashboard)return reservationsForView(reservations,view,businessDate)
-    if (section === 'front-office-arrivals') return reservations.filter(r => isReserved(r) && day(r.arrival_date) === businessDate)
+    if (section === 'front-office-arrivals') return reservationsForView(reservations,view==='missed'?'missed':'arrivals',businessDate).filter(isReserved)
     if (section === 'front-office-inhouse') return reservations.filter(isCheckedIn)
     if (section === 'front-office-departures') return reservations.filter(r => isCheckedIn(r) && day(r.departure_date) <= businessDate)
     if (section === 'front-office-assignments') return reservations.filter(isActiveBooking)
@@ -262,9 +262,10 @@ function ScopedFrontOffice({ section }: { section: string }) {
         folioRegister ? 'Guest folio containers' : section === 'front-office-night-audit' ? 'Overdue in-house exceptions' : 'Reservations register'}</h2>
         <span>{dashboard?businessDate:'Live property data'}</span></div>
       {dashboard&&<ReservationTabs rows={reservations} date={businessDate} view={view} onChange={v=>{setView(v);setPage(1)}} ready={confirmed('reservations')&&!loading}/>}
+      {section==='front-office-arrivals'&&<div className="hs-inline-actions hs-panel-body" role="group" aria-label="Arrival queues">{(['arrivals','missed'] as const).map(v=><button type="button" key={v} className={'hs-button '+(view===v?'hs-button-primary':'')} aria-pressed={view===v} onClick={()=>{setView(v);setPage(1);setSearch('')}}>{v==='arrivals'?'Pending arrivals':'Missed arrivals'} · {confirmed('reservations')&&!loading?reservationsForView(reservations,v,businessDate).filter(isReserved).length:'—'}</button>)}{view==='missed'&&<p className="hs-notice hs-notice-info">Booked dates have elapsed without check-in. Review each reservation before deciding its disposition.</p>}</div>}
       <div className="hs-panel-body" style={{display:'flex',gap:12,flexWrap:'wrap'}}>
         <label>Search<input type="search" value={search} onChange={e => {setSearch(e.target.value);setPage(1)}} placeholder="Search by number, status or guest"/></label>
-        {showingDate && <label>Business date<input type="date" value={businessDate} onChange={e => setBusinessDate(e.target.value)}/></label>}
+        {showingDate && <label>Business date<input type="date" value={businessDate} onChange={e => {setBusinessDate(e.target.value);setPage(1)}}/></label>}
       </div>
       <div className="hs-table-wrap" role="region" aria-label="Scrollable front-office records" tabIndex={0}><table className="hs-table">
       {roomRegister ? <>
@@ -295,7 +296,7 @@ function ScopedFrontOffice({ section }: { section: string }) {
           <td><strong>{roomLabel(r)}</strong><small className="axis-reservation-guest" style={{display:'block'}}>{roomTypeLabel(roomById.get(val(r.room)),records.types)}</small></td><td>{display(r.arrival_date)}</td><td>{display(r.departure_date)}</td><td>{stayNights(r)??'—'}</td><td><span className="hs-pill">{display(r.status)}</span></td><td><span className="axis-fo-balance" data-tone={folioBalance(folioFor(r),loading?[]:balances).tone}>{folioBalance(folioFor(r),loading?[]:balances).label}</span></td>
           <td>{section === 'front-office-assignments' && isActiveBooking(r) && canMoveReservations ?
             <button type="button" className="hs-button" disabled={saving} onClick={() => {setSelectedReservation(val(r.id));setTargetRoom(preferredAssignmentRoom||'');setMoveReason('');setActionError('')}}>Move room</button>
-            : isReserved(r)&&checkInEligible(r)?<ConfirmTransaction title="Confirm check-in" description={r.has_agreement?"Verify guest identity and room readiness. Check-in opens the guest folio without posting charges.":"Rate agreement is missing. Finance must confirm it before accommodation charges or checkout. Verify guest identity and room readiness before continuing."} confirmLabel="Check in guest" className="hs-button hs-button-primary" disabled={saving||loading} onConfirm={()=>checkIn(r)}>Check in</ConfirmTransaction>:isReserved(r) ? <button type="button" className="hs-button" disabled={loading} onClick={() => review(r)}>Review check-in</button> : isCheckedIn(r)&&canBilling&&folioFor(r)?<button className="hs-button" disabled={loading} onClick={()=>folio(r)}>{day(r.departure_date)<=businessDate?'Review checkout':'View folio'}</button>:<button className="hs-button" onClick={()=>review(r)}>View reservation</button>}</td>
+            : isReserved(r)&&checkInEligible(r)?<ConfirmTransaction title="Confirm check-in" description={r.has_agreement?"Verify guest identity and room readiness. Check-in opens the guest folio without posting charges.":"Rate agreement is missing. Finance must confirm it before accommodation charges or checkout. Verify guest identity and room readiness before continuing."} confirmLabel="Check in guest" className="hs-button hs-button-primary" disabled={saving||loading} onConfirm={()=>checkIn(r)}>Check in</ConfirmTransaction>:isReserved(r) ? <button type="button" className="hs-button" disabled={loading} onClick={() => review(r)}>{day(r.departure_date)<=businessDate?'Review reservation':'Review check-in'}</button> : isCheckedIn(r)&&canBilling&&folioFor(r)?<button className="hs-button" disabled={loading} onClick={()=>folio(r)}>{day(r.departure_date)<=businessDate?'Review checkout':'View folio'}</button>:<button className="hs-button" onClick={()=>review(r)}>View reservation</button>}</td>
         </tr>)}</tbody>
       </>}
       </table>
