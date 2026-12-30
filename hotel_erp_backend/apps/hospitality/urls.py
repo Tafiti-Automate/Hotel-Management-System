@@ -1,5 +1,6 @@
 from django.urls import path
 from .menu_management import MenuManagement, MenuManagementDetail, MenuPhoto
+from .folio_control import FolioCentre, FolioStatement, CashierControl
 from .front_office_reports import FrontOfficeReports, GuestNationality
 from .guest_lifecycle import GuestDirectory, GuestProfile, StayRegistration
 from .guest_services import GuestServiceQueue, GuestServiceDetail, GuestServiceStays, GuestServiceHandovers, GuestServiceHandoverAcknowledge
@@ -38,6 +39,9 @@ urlpatterns = [path('hospitality-guests/register/', GuestRegistrationView.as_vie
     path('hospitality-guest-services/<uuid:request_id>/', GuestServiceDetail.as_view()),
     path('hospitality-guest-service-handovers/', GuestServiceHandovers.as_view()),
     path('hospitality-guest-service-handovers/<uuid:handover_id>/acknowledge/', GuestServiceHandoverAcknowledge.as_view()),
+    path('hospitality-folio-centre/', FolioCentre.as_view()),
+    path('hospitality-folio-centre/<uuid:folio_id>/', FolioStatement.as_view()),
+    path('hospitality-cashier-control/', CashierControl.as_view()),
     path('hospitality-front-office-reports/', FrontOfficeReports.as_view()),
     path('hospitality-guests/<uuid:customer_id>/nationality/', GuestNationality.as_view()),
     path('hospitality-departments/<str:module>/',SupportingDepartment.as_view()),

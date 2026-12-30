@@ -41,6 +41,14 @@ try{
     page.on('pageerror',e=>errors.push(String(e)))
     await page.route('**/api/**',async route=>{
      const path=new URL(route.request().url()).pathname.replace(/\/$/,'')
+     const folioMeta={id:'f1',reference:'RES-STAY',guest:'Test Guest',room:'101',status:'open',arrival:offset(-1),departure:date,checked_in_at:offset(-1)+'T13:00:00+03:00',checked_out_at:null,checkout_reference:null}
+     if(path.endsWith('/hospitality-folio-centre')){
+      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({results:[folioMeta],count:1,page:1,pages:1,retrieved_at:date+'T15:00:00+03:00'})});return
+     }
+     if(path.endsWith('/hospitality-folio-centre/f1')){
+      const statement={folio:folioMeta,property:{name:'Test Property',property:'Main hotel',address:'Test address',city:'Kampala',country:'Uganda',legal_name:'',phone:'',email:'',tin:''},generated_at:date+'T15:00:00+03:00',currency:'UGX',charges:[{id:'night',kind:'Accommodation',description:'Room night',reference:'NIGHT-1',date:offset(-1),net:'100000',tax:'18000',gross:'118000',status:'posted',posted_at:date+'T12:00:00+03:00',journal_reference:'J1'}],payments:[],deposits:[],windows:[],warnings:[],can_print:true,checkout_blockers:['Unpaid balance'],totals:{net:'100000',tax:'18000',gross:'118000',payments:'0',applied:'0',balance:'118000',deposits:'0',unapplied_deposits:'0',pending_charges:'0',pending_payments:'0',pending_deposits:'0',pending_allocations:'0'}}
+      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(statement)});return
+     }
      if(path.endsWith('/hospitality-guest-services/stays')){
       await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({results:[{id:'stay',guest:'Test Guest',room:'101',reference:'RES-STAY'}],page:1,pages:1,count:1})});return
      }
@@ -323,6 +331,20 @@ try{
      await reviewService.getByText('Two bath towels',{exact:true}).waitFor()
      await reviewService.getByRole('button',{name:'Close dialog'}).click()
      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Guest service register overflow')
+     if(role==='Receptionist'&&width===390){
+      const nav=page.getByRole('button',{name:'Open navigation',exact:true})
+      if(await nav.isVisible())await nav.click()
+      await page.locator('.neo-sidebar .neo-nav-item[data-route="front-office-folios"]').click()
+      await page.getByRole('heading',{name:'Guest Folios & Billing',exact:true}).waitFor()
+      await page.getByRole('button',{name:'View statement',exact:true}).click()
+      const statement=page.getByRole('dialog',{name:'Guest statement',exact:true})
+      await statement.getByText('Tax (UGX)',{exact:true}).waitFor()
+      await statement.getByText('18,000.00',{exact:true}).first().waitFor()
+      assert.equal(await statement.getByRole('button',{name:'Print interim statement'}).isEnabled(),true)
+      assert.ok(await statement.evaluate(d=>{const b=d.getBoundingClientRect();return d.matches(':modal')&&b.x>=0&&b.y>=0&&b.right<=innerWidth+1&&b.bottom<=innerHeight+1}))
+      await page.screenshot({path:'visual-artifacts/guest-statement-mobile.png',animations:'disabled'})
+      await statement.getByRole('button',{name:'Close dialog'}).click()
+     }
     }
     assert.equal(await page.locator('dialog[open]').count(),0)
     assert.deepEqual(errors,[],role+' '+width)
