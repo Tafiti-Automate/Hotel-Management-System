@@ -76,7 +76,7 @@ try{
     await calendarDraft.waitFor()
     assert.equal(await calendarDraft.getByLabel('Arrival date',{exact:true}).inputValue(),offset(2))
     assert.equal(await calendarDraft.getByLabel('Departure date',{exact:true}).inputValue(),offset(3))
-    assert.equal(await calendarDraft.getByLabel('Available room',{exact:true}).isDisabled(),true)
+    assert.equal(await calendarDraft.getByRole('combobox',{name:/Available room/}).isDisabled(),true)
     assert.equal(await calendarDraft.getByRole('button',{name:'Save reservation',exact:true}).isDisabled(),true)
     assert.equal(writes.length,0)
     await calendarDraft.getByRole('button',{name:'Cancel booking',exact:true}).click()
