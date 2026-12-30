@@ -52,7 +52,8 @@ try{
     await page.route('**/api/**',async route=>{
       const url=new URL(route.request().url()),path=url.pathname.replace(/\/$/,'')
       let payload=path.endsWith('/auth/me')?user:path.endsWith('/api/session')?{authenticated:true}:path.endsWith('/branches')?[{id:'qa-property',name:'Test Property'}]:[]
-      if(path.endsWith('/hospitality-booking-centre')){if(route.request().method()==='POST'){const body=route.request().postDataJSON();calls.push(body);payload=body.action==='quote'?quote:{id:'new-group'}}else payload={...booking,capabilities:{...booking.capabilities,configure_rates:role==='Financial Manager',book:role==='Front Office Manager'}}}
+      if(path.endsWith('/hospitality-guest-lifecycle'))payload={results:booking.guests,count:1,page:1,pages:1}
+      else if(path.endsWith('/hospitality-booking-centre')){if(route.request().method()==='POST'){const body=route.request().postDataJSON();calls.push(body);payload=body.action==='quote'?quote:{id:'new-group'}}else payload={...booking,capabilities:{...booking.capabilities,configure_rates:role==='Financial Manager',book:role==='Front Office Manager'}}}
       if(path.endsWith('/hospitality-folio-windows')){if(route.request().method()==='POST'){calls.push(route.request().postDataJSON());payload={id:'route1'}}else payload=url.searchParams.has('folio')?billingDetail:billingList}
       if(path.endsWith('/hospitality-front-office-day-close')){if(route.request().method()==='POST'){calls.push(route.request().postDataJSON());payload={created:1,preview:day}}else payload=day}
       if(path.endsWith('/hospitality-accommodation-billing'))payload={folios:[]}
