@@ -343,6 +343,12 @@ class ReservationViewSet(PropertyScopedMixin, viewsets.ModelViewSet):
     http_method_names = ("get", "post", "put", "patch", "head", "options")
     filterset_fields = ("status", "room", "arrival_date", "departure_date")
 
+    def get_queryset(self):
+        from django.db.models import Exists, OuterRef
+        return super().get_queryset().annotate(guest_registration_exists=Exists(
+            PropertyGuest.objects.filter(branch_id=OuterRef("branch_id"), customer_id=OuterRef("customer_id"))
+        ))
+
     def _validate_guest(self, customer):
         if not PropertyGuest.objects.filter(customer=customer, branch_id=self.property_id()).exists():
             raise ValidationError({'customer': 'Guest must be registered at this property.'})
