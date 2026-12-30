@@ -9,6 +9,7 @@ on:
       - 'hotel_erp_backend/**'
       - 'frontend/**'
       - 'deploy/retail-lan/Dockerfile.*'
+      - 'deploy/retail-cloud/Dockerfile.backend'
       - '.github/workflows/shared-tenant-gateway.yml'
   pull_request:
     branches: ['back$front']
@@ -17,6 +18,7 @@ on:
       - 'hotel_erp_backend/**'
       - 'frontend/**'
       - 'deploy/retail-lan/Dockerfile.*'
+      - 'deploy/retail-cloud/Dockerfile.backend'
       - '.github/workflows/shared-tenant-gateway.yml'
   workflow_dispatch:
 jobs:
@@ -27,6 +29,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build versioned worker
         run: docker build -t "axis-backend:$GITHUB_SHA" -f deploy/retail-lan/Dockerfile.backend hotel_erp_backend
+      - name: Verify Northflank backend image dependencies
+        run: docker build -t "axis-cloud-backend:$GITHUB_SHA" -f deploy/retail-cloud/Dockerfile.backend .
       - name: Build shared frontend with no default API rewrite
         run: docker build --build-arg AXIS_SHARED_FRONTEND=1 -t "axis-frontend:$GITHUB_SHA" -f deploy/retail-lan/Dockerfile.frontend .
       - name: Verify two tenant workers through real HTTPS gateway

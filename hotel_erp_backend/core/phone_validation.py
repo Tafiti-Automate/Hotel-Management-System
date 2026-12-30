@@ -39,8 +39,6 @@ def normalize_contact_phone(value, *, allow_blank=True):
     and not contain letters or extensions. This is format validation, not proof
     of ownership or reachability.
     """
-    import phonenumbers
-
     raw = str(value or "").strip()
     if not raw:
         if allow_blank:
@@ -58,6 +56,8 @@ def normalize_contact_phone(value, *, allow_blank=True):
             raise serializers.ValidationError(CONTACT_PHONE_MESSAGE)
     if not re.fullmatch(r"\+[1-9][0-9]{6,14}", compact):
         raise serializers.ValidationError(CONTACT_PHONE_MESSAGE)
+    import phonenumbers
+
     try:
         number = phonenumbers.parse(compact, None)
         if not phonenumbers.is_valid_number(number):
