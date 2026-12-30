@@ -77,6 +77,7 @@ jobs:
             sleep 1
           done
           curl --connect-timeout 2 --max-time 5 -fsS http://localhost:3000/login > /dev/null || { tail -n 80 /tmp/axis-browser-frontend.log; exit 1; }
+          timeout --kill-after=10s 210s node scripts/authenticated-front-office-journey-smoke.mjs
           timeout --kill-after=10s 210s node scripts/authenticated-forms-smoke.mjs
           timeout --kill-after=10s 150s node scripts/authenticated-procurement-smoke.mjs
           timeout --kill-after=10s 150s node scripts/authenticated-procurement-intelligence-smoke.mjs

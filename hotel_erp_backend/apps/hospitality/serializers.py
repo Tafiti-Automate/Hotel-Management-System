@@ -45,6 +45,21 @@ class ReservationSerializer(serializers.ModelSerializer):
     has_agreement = serializers.SerializerMethodField()
     agreed_rate = serializers.SerializerMethodField()
     folio_id = serializers.SerializerMethodField()
+    guest_registered = serializers.SerializerMethodField()
+    guest_name = serializers.SerializerMethodField()
+
+    def get_guest_registered(self, instance):
+        if not hasattr(instance, 'guest_registration_exists'):
+            instance.guest_registration_exists = PropertyGuest.objects.filter(
+                branch_id=instance.branch_id, customer_id=instance.customer_id,
+            ).exists()
+        return instance.guest_registration_exists
+
+    def get_guest_name(self, instance):
+        request = self.context.get('request')
+        if request and not request.user.has_perm('hospitality.view_propertyguest'):
+            return None
+        return instance.customer.name if self.get_guest_registered(instance) else None
 
     def get_has_agreement(self, instance):
         return hasattr(instance, "rate_agreement")
@@ -70,7 +85,7 @@ class ReservationSerializer(serializers.ModelSerializer):
             "id", "reference", "branch", "customer", "room",
             "arrival_date", "departure_date", "adults", "children", "status", "checked_in_at", "notes",
             "created_at", "rate_plan", "rate_evidence", "expected_gross", "expected_tax_rate",
-            "has_agreement", "agreed_rate", "folio_id",
+            "has_agreement", "agreed_rate", "folio_id", "guest_registered", "guest_name",
         )
         read_only_fields = ("id", "status", "checked_in_at", "created_at")
 

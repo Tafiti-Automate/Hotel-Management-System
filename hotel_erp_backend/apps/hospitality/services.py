@@ -56,6 +56,10 @@ def save_reservation(payload, user, instance=None):
                     raise ValidationError("A confirmed rate agreement exists. Finance must resolve the agreement before changing the contracted stay.")
         if instance and hasattr(locked,'booking_member') and any(field in payload and getattr(locked,field)!=payload[field] for field in ('reference','adults','children')):
             raise ValidationError('Confirmed group booking details cannot be edited; use the controlled booking workflow.')
+        stay_changed = not instance or any(
+            key in payload and getattr(locked, key) != payload[key]
+            for key in ('room', 'arrival_date', 'departure_date', 'adults', 'children')
+        )
         for field, value in payload.items():
             setattr(locked, field, value)
         locked.status = Reservation.STATUS_RESERVED
@@ -63,11 +67,22 @@ def save_reservation(payload, user, instance=None):
             locked.full_clean()
         except DjangoValidationError as error:
             raise ValidationError(getattr(error, "message_dict", None) or error.messages)
+        if stay_changed:
+            if locked.adults < 1:
+                raise ValidationError({'adults': 'At least one adult is required.'})
+            if locked.room_id:
+                available = room_availability(branch.pk, locked.arrival_date, locked.departure_date, user,
+                                              exclude_reservation=locked.pk if instance else None)
+                target = available.filter(pk=locked.room_id).first()
+                if target is None:
+                    raise ValidationError({'room': 'This room is not available for the selected stay. Refresh availability.'})
+                if locked.adults + locked.children > target.room_type.capacity:
+                    raise ValidationError({'adults': 'Guest count exceeds the booked room capacity.'})
         locked.save()
     return locked
 
 
-def room_availability(branch_id, arrival, departure, user):
+def room_availability(branch_id, arrival, departure, user, *, exclude_reservation=None):
     require_property(user, branch_id)
     if departure <= arrival:
         raise ValidationError({"departure": "Departure must be after arrival."})
@@ -77,7 +92,10 @@ def room_availability(branch_id, arrival, departure, user):
         status__in=(Reservation.STATUS_RESERVED, Reservation.STATUS_CHECKED_IN),
         arrival_date__lt=departure,
         departure_date__gt=arrival,
-    ).values_list("room_id", flat=True)
+    )
+    if exclude_reservation is not None:
+        occupied = occupied.exclude(pk=exclude_reservation)
+    occupied = occupied.values_list("room_id", flat=True)
     # A currently occupied room can be reserved for dates after the existing
     # stay ends. Do not advertise inconsistent occupancy or unresolved overstays.
     from django.db.models import Exists, OuterRef, Q

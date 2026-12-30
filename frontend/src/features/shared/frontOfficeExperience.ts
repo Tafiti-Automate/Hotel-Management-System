@@ -19,17 +19,34 @@ export function reservationMatches(row:Row,filter:string,search:string,room:stri
  return match&&[row.reference,status,room,guest].some(value=>text(value).toLowerCase().includes(search.trim().toLowerCase()))
 }
 
-export type ReservationView='arrivals'|'inhouse'|'departures'|'upcoming'|'history'
-export const reservationViews: readonly [ReservationView,string][]=[['arrivals','Arrivals today'],['inhouse','In-house'],['departures','Departures due'],['upcoming','Upcoming'],['history','All history']]
+export type ReservationView='arrivals'|'inhouse'|'departures'|'upcoming'|'missed'|'history'
+export const reservationViews: readonly [ReservationView,string][]=[['arrivals','Arrivals today'],['inhouse','In-house'],['departures','Departures due'],['upcoming','Upcoming'],['missed','Missed arrivals'],['history','All history']]
 export function reservationsForView(rows:Row[],view:ReservationView,date:string){
  return rows.filter(row=>{
   const arrival=text(row.arrival_date).slice(0,10),departure=text(row.departure_date).slice(0,10)
   if(view==='arrivals')return (arrival===date&&['reserved','checked_in'].includes(row.status))||(row.status==='reserved'&&Boolean(arrival)&&arrival<date&&departure>date)
+  if(view==='missed')return row.status==='reserved'&&Boolean(availabilityKey(arrival,departure))&&arrival<date&&departure<=date
   if(view==='inhouse')return row.status==='checked_in'
   if(view==='departures')return row.status==='checked_in'&&Boolean(departure)&&departure<=date
   if(view==='upcoming')return row.status==='reserved'&&arrival>date
   return true
  })
+}
+// The property guest shortlist is not a complete directory. Use the scoped
+// reservation response for guests outside that list; explicit false never
+// permits check-in even if a stale shortlist contains the customer.
+export function reservationGuestRows(reservations:Row[],guests:Row[]=[]):Row[]{
+ const byId=new Map(guests.map(guest=>[text(guest.id),guest]))
+ for(const reservation of reservations){
+  const id=text(reservation.customer)
+  if(id&&reservation.guest_registered===true&&text(reservation.guest_name)){
+   byId.set(id,{...byId.get(id),id,name:text(reservation.guest_name)})
+  }
+ }
+ return [...byId.values()]
+}
+export function reservationGuestRegistered(reservation:Row,guests:Map<string,Row>){
+ return reservation.guest_registered===true||(reservation.guest_registered!==false&&guests.has(text(reservation.customer)))
 }
 export function guestLabel(guest:Row|undefined){return text(guest?.name)||'Guest record unavailable'}
 export function roomTypeLabel(room:Row|undefined,types:Row[]){return text(types.find(t=>text(t.id)===text(room?.room_type))?.name)||'Room type unavailable'}

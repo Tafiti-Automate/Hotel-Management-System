@@ -200,3 +200,22 @@ till_cashier=retail_till_person("Cashier","qa-retail-till-cashier","QA-TILL-CASH
 till_manager=retail_till_person("General Manager","qa-retail-till-manager","QA-TILL-MANAGER")
 OutletAssignment.objects.create(employee=till_cashier,outlet=market,is_active=True)
 RetailTill.objects.create(store=market,cashier=till_cashier,business_date=timezone.localdate()-timedelta(days=5),opening_float=Decimal("2000000"))
+
+
+# End-to-end reservation fixture, isolated to the disposable browser CI database.
+from apps.hospitality.models import RoomRatePlan
+fo_agent = role_person("Reservations Agent", "qa-hotel-reservations", "QA-FO-RES", [])
+fo_reception = role_person("Receptionist", "qa-hotel-reception", "QA-FO-REC", [])
+fo_type = RoomType.objects.create(branch=buyer.branch, code="QA-FO", name="Front Office Acceptance Room")
+Room.objects.create(branch=buyer.branch, room_type=fo_type, number="QA-FO-01",
+                    status=Room.STATUS_VACANT, housekeeping_status="inspected")
+RoomRatePlan.objects.create(room_type=fo_type, name="Acceptance Fixed Rate", gross=Decimal("118000.00"),
+                            tax_rate=Decimal("18.00"), valid_from=timezone.localdate()-timedelta(days=1),
+                            valid_to=timezone.localdate()+timedelta(days=30), created_by=fo_reception)
+# These records deliberately precede the newly registered guest alphabetically.
+fo_customers = [Customer(name=f"Alpha acceptance guest {index:03}") for index in range(105)]
+Customer.objects.bulk_create(fo_customers)
+PropertyGuest.objects.bulk_create([
+    PropertyGuest(branch=buyer.branch, customer=customer, registered_by=fo_agent)
+    for customer in fo_customers
+])

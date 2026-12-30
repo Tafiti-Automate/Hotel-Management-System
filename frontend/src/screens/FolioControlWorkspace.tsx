@@ -13,7 +13,7 @@ type Charge=Posting&{kind:string;description:string;net:string;tax:string;gross:
 type Credit=Posting&{kind:string;amount:string;target:string}
 type Advance=Posting&{amount:string}
 type WindowRow={id:string;name:string;kind:string;reference:string;gross:string;posted_settlement:string;balance:string;pending_settlement:string}
-type Statement={folio:Folio;property:{name:string;property:string;legal_name:string;address:string;city:string;country:string;phone:string;email:string;tin:string};generated_at:string;currency:string;charges:Charge[];payments:Credit[];deposits:Advance[];totals:Record<string,string>;windows:WindowRow[];warnings:string[];checkout_blockers:string[];can_print:boolean}
+export type Statement={folio:Folio;property:{name:string;property:string;legal_name:string;address:string;city:string;country:string;phone:string;email:string;tin:string};generated_at:string;currency:string;charges:Charge[];payments:Credit[];deposits:Advance[];totals:Record<string,string>;windows:WindowRow[];warnings:string[];checkout_blockers:string[];can_print:boolean}
 type Page<T>={results:T[];count:number;page:number;pages:number;retrieved_at:string}
 const money=(v:string|null|undefined)=>v==null?'—':Number(v).toLocaleString('en-UG',{minimumFractionDigits:2,maximumFractionDigits:2})
 const dateTime=(v:string|null)=>v?new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Kampala',dateStyle:'medium',timeStyle:'short'}).format(new Date(v))+' EAT':'—'
@@ -25,7 +25,7 @@ function Table({headers,rows,empty}:{headers:string[];rows:{key:string;cells:Rea
   <table className="pms-table" role="table"><thead role="rowgroup"><tr role="row">{headers.map(h=><th scope="col" key={h}>{h}</th>)}</tr></thead><tbody role="rowgroup">{rows.map(r=><tr role="row" key={r.key}>{r.cells.map((c,i)=><td role="cell" data-label={headers[i]} key={i} style={{overflowWrap:'anywhere'}}>{c}</td>)}</tr>)}</tbody></table>
  </div>:<p className="pms-empty">{empty}</p>
 }
-function StatementView({data}:{data:Statement}){
+export function StatementView({data}:{data:Statement}){
  const t=data.totals
  return <>
   {data.warnings.length>0&&<div className="pms-alert pms-error" role="alert"><strong>Statement needs Finance review</strong><ul>{data.warnings.map(w=><li key={w}>{w}</li>)}</ul></div>}
@@ -39,7 +39,7 @@ function StatementView({data}:{data:Statement}){
   <p className="pms-note">Only posted charges and settlements enter the balance. Pending charges: UGX {money(t.pending_charges)} · Pending advance receipts: UGX {money(t.pending_deposits)} · Pending applications: UGX {money(t.pending_allocations)}. Statement generated {dateTime(data.generated_at)}. Not an EFRIS fiscal invoice.</p>
  </>
 }
-function printStatement(data:Statement){
+export function printStatement(data:Statement){
  if(!data.can_print||data.warnings.length)throw new Error('Resolve Finance review warnings before printing.')
  const popup=window.open('','_blank','popup,width=900,height=800')
  if(!popup)throw new Error('Allow pop-ups to open the printable guest statement.')

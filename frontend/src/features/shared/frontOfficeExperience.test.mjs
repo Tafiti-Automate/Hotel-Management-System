@@ -56,3 +56,25 @@ test('only authoritative folio balances display a number, and blocked zero is no
  assert.equal(folioBalance(folio,[{id:'f',posted_balance:'0.00',checkout_blockers:['Missing night']}]).tone,'review')
  assert.equal(folioBalance(folio,[{id:'f',posted_balance:'0.00',checkout_blockers:[]}]).tone,'clear')
 })
+
+import {reservationGuestRows,reservationGuestRegistered} from './frontOfficeExperience.ts'
+test('reservations identify registered guests beyond the directory shortlist',()=>{
+ const booking={customer:'later',guest_registered:true,guest_name:'New Guest'}
+ const rows=reservationGuestRows([booking],[{id:'early',name:'Early Guest'}])
+ const guests=new Map(rows.map(row=>[row.id,row]))
+ assert.equal(guestLabel(guests.get('later')),'New Guest')
+ assert.equal(reservationGuestRegistered(booking,new Map()),true)
+ assert.equal(reservationGuestRegistered({...booking,guest_registered:false},guests),false)
+ assert.equal(reservationGuestRegistered({customer:'missing'},guests),false)
+})
+
+test('missed arrivals are visible without treating valid delayed arrivals as no-shows',()=>{
+ const date='2026-12-29',rows=[
+ {id:'late',status:'reserved',arrival_date:'2026-12-27',departure_date:'2026-12-30'},
+ {id:'missed',status:'reserved',arrival_date:'2026-12-27',departure_date:date},
+ {id:'cancelled',status:'cancelled',arrival_date:'2026-12-27',departure_date:date},
+ {id:'checked-in',status:'checked_in',arrival_date:'2026-12-27',departure_date:date},
+ {id:'invalid',status:'reserved',arrival_date:'',departure_date:date}]
+ assert.deepEqual(reservationsForView(rows,'arrivals',date).map(r=>r.id),['late'])
+ assert.deepEqual(reservationsForView(rows,'missed',date).map(r=>r.id),['missed'])
+})

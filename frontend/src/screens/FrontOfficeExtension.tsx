@@ -1,6 +1,7 @@
 import {confirmAction} from '../lib/systemDialogs'
 import { normalizeContactPhone, normalizeContactEmail } from '../lib/contactValidation'
 import { OperationalHeader } from '../components/OperationalWorkspace'
+import PropertyGuestPicker from '../components/PropertyGuestPicker'
 import {Children,cloneElement,isValidElement,useEffect,useRef,useState,type FormEvent,type ReactElement,type ReactNode} from 'react'
 import {createBackendRecord,readBackendPayload,errorMessage,getSessionGeneration} from '../lib/api'
 import {useApp} from '../state/AppContext'
@@ -72,7 +73,7 @@ function BookingCentre(){
      <fieldset disabled={state.busy} className="pms-fields"><label className="pms-field">Arrival<input type="date" value={arrival} onChange={e=>{setArrival(e.target.value);invalidate()}} required/></label><label className="pms-field">Departure<input type="date" value={departure} min={arrival} onChange={e=>{setDeparture(e.target.value);invalidate()}} required/></label><Select label="Corporate profile" optional value={corporate} onChange={v=>{setCorporate(v);invalidate();setRooms(old=>old.map(r=>({...r,rate_plan_id:''})))}} options={corp.filter(r=>r.active!==false).map(option)}/></fieldset>
      <div className="pms-room-lines">{roomsState.map((entry,index)=>{const selected=available.find(r=>text(r.id)===entry.room_id);const allowed=plans.filter(r=>r.active!==false&&text(r.room_type)===text(selected?.room_type)&&(!r.corporate_id||text(r.corporate_id)===corporate));return <div className="pms-line" key={entry.key}><div className="pms-line-title"><h3>Room {index+1}</h3>{roomsState.length>1&&<button type="button" className="pms-button" disabled={state.busy} onClick={()=>{invalidate();setRooms(old=>old.filter(r=>r.key!==entry.key))}}>Remove room {index+1}</button>}</div><fieldset className="pms-fields" disabled={state.busy}>
        <Select label={'Room '+(index+1)} value={entry.room_id} onChange={v=>editRoom(entry.key,{room_id:v,rate_plan_id:''})} options={available.filter(r=>!roomsState.some(x=>x.key!==entry.key&&x.room_id===text(r.id))).map(r=>({id:text(r.id),name:text(r.number)+' · '+text(r.status)}))}/>
-       <Select label={'Guest '+(index+1)} value={entry.customer_id} onChange={v=>editRoom(entry.key,{customer_id:v})} options={rows(data.guests).map(option)}/>
+       <PropertyGuestPicker className="pms-field" label={'Guest '+(index+1)} value={entry.customer_id} onChange={v=>editRoom(entry.key,{customer_id:v})}/> 
        <Select label={'Rate plan '+(index+1)} value={entry.rate_plan_id} onChange={v=>editRoom(entry.key,{rate_plan_id:v})} options={allowed.map(option)} disabled={!selected}/>
        <label className="pms-field">Adults<input aria-label={'Adults room '+(index+1)} type="number" min="1" max="20" value={entry.adults} onChange={e=>editRoom(entry.key,{adults:Number(e.target.value)})} required/></label><label className="pms-field">Children<input aria-label={'Children room '+(index+1)} type="number" min="0" max="20" value={entry.children} onChange={e=>editRoom(entry.key,{children:Number(e.target.value)})} required/></label>
       </fieldset></div>})}</div>
