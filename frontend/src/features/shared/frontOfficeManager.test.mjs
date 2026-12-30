@@ -12,16 +12,22 @@ test('All Front Office Manager links resolve to dedicated routes and workspaces'
    assert.ok(shell.includes(route) || ['front-office-dashboard','front-office-arrivals'].includes(route),route)
  }
 })
-test('Front Office Manager has all 14 routes while shared reservations remain available to reception',()=>{
- const user=role=>({role,isSuperuser:false,permissions:['hospitality.view_room','hospitality.view_reservation','hospitality.view_roomtype']})
+test('Front Office Manager has all 14 routes; reception also reviews assigned guest folios',()=>{
+ const user=role=>({role,isSuperuser:false,branchId:'property-a',employeeId:'assigned-staff',permissions:['hospitality.view_room','hospitality.view_reservation','hospitality.view_roomtype']})
  for(const route of routes){
    assert.equal(canAccessRoute(user('Front Office Manager'),route),true,route)
    assert.equal(canAccessRoute(user('Store Keeper'),route),false,route)
    if(route !== 'front-desk-reservations') {
-     assert.equal(canAccessRoute(user('Receptionist'),route),false,route)
+     assert.equal(canAccessRoute(user('Receptionist'),route),route==='front-office-folios',route)
      assert.equal(canAccessRoute(user('Reservations Agent'),route),false,route)
    }
  }
+ for(const role of ['Financial Manager','General Manager']) for(const route of ['front-office-folios','front-office-cashier']) {
+   assert.equal(canAccessRoute(user(role),route),true,role+': '+route)
+   assert.equal(canAccessRoute({...user(role),employeeId:undefined},route),false,route+' unassigned')
+   assert.equal(canAccessRoute({...user(role),deploymentProfile:'combined',industryModules:['core','retail_catalogue']},route),false,route+' retail')
+ }
+ assert.equal(canAccessRoute({...user('Front Office Manager'),isSuperuser:true},'front-office-cashier'),false)
  // Reception and Reservations Agent are deliberately allowed into the shared
  // reservations desk, but never the management-only rooms, moves or housekeeping.
  assert.equal(canAccessRoute(user('Receptionist'),'front-desk-reservations'),true)

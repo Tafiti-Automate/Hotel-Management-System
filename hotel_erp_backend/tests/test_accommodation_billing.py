@@ -54,12 +54,34 @@ def test_agreed_rate_nightly_charges_and_posted_folio(operational_context,mapped
     assert len(rows)==2 and rows[0].gross==Decimal('118000') and rows[0].net==Decimal('100000') and rows[0].tax==Decimal('18000')
     summary=c['front'].get(root).data['folios'][0]
     assert Decimal(summary['posted_balance'])==0 and Decimal(summary['pending_charges'])==236000
+    centre='/api/v1/hospitality-folio-centre/'
+    detail=centre+str(folio.pk)+'/'
+    pending=c['front'].get(detail)
+    assert pending.status_code==200,pending.data
+    assert pending['Cache-Control']=='no-store'
+    assert Decimal(pending.data['totals']['gross'])==0
+    assert Decimal(pending.data['totals']['pending_charges'])==236000
+    assert len(pending.data['charges'])==2
+    assert c['other'].get(detail).status_code==404
+    assert c['bartender'].get(centre).status_code==403
+    assert c['front'].post(detail,{},format='json').status_code==405
     for n in rows:
         approve_journal(actor=manager.user,branch_id=c['a'].pk,journal_id=n.journal_id)
         post_journal(actor=finance.user,branch_id=c['a'].pk,journal_id=n.journal_id)
     summary=fm.get(root).data['folios'][0]
     assert Decimal(summary['posted_balance'])==236000 and Decimal(summary['pending_charges'])==0
     assert summary['missing_nights']==0
+    statement=fm.get(detail)
+    assert statement.status_code==200,statement.data
+    assert statement.data['can_print'],statement.data['warnings']
+    assert Decimal(statement.data['totals']['net'])==200000
+    assert Decimal(statement.data['totals']['tax'])==36000
+    assert Decimal(statement.data['totals']['balance'])==236000
+    assert all(row['status']=='posted' for row in statement.data['charges'])
+    register=fm.get(centre,{'search':r.reference,'status':'open'})
+    assert register.status_code==200,register.data
+    assert register.data['count']==1 and register.data['results'][0]['id']==str(folio.pk)
+    assert c['other'].get(centre).data['count']==0
     assert c['bartender'].get(root).status_code==403
 
     bank=LedgerAccount.objects.create(branch=c['a'],code='bank',name='Bank',kind='asset',is_cash=True,report_group='Bank')
@@ -104,3 +126,57 @@ def test_agreed_rate_nightly_charges_and_posted_folio(operational_context,mapped
     assert send(c['front'],**dict(close,note='Different confirmation note')).status_code==400
     assert send(fm,**dict(bankpay,reference='BANK-AFTER-CLOSE')).status_code==400
     assert len(fm.get(root).data['departures'])==1
+    final=c['front'].get(detail)
+    assert final.status_code==200,final.data
+    assert final.data['can_print'],final.data['warnings']
+    assert final.data['folio']['status']=='closed'
+    assert final.data['folio']['checked_out_at']
+    assert Decimal(final.data['totals']['balance'])==0
+    assert Decimal(final.data['totals']['payments'])==218000
+    assert Decimal(final.data['totals']['applied'])==18000
+    assert Decimal(final.data['totals']['deposits'])==18000
+    assert len(final.data['payments'])==3
+    assert fm.get(centre,{'status':'closed'}).data['count']==1
+    assert fm.get(centre,{'status':'open'}).data['count']==0
+    till_endpoint='/api/v1/hospitality-cashier-control/'
+    assert c['front'].get(till_endpoint).status_code==403
+    assert c['bartender'].get(till_endpoint).status_code==403
+    assert gm.get(till_endpoint).data['count']==1
+    till=fm.get(till_endpoint).data['results'][0]
+    assert till['id']==str(session.pk)
+    assert Decimal(till['cash_deposits'])==18000
+    assert Decimal(till['expected_cash'])==18000
+    assert till['variance'] is None
+
+    # Simulate a corrupted historic snapshot at the DB layer; never print it as reconciled.
+    checkout=GuestCheckout.objects.get(folio=folio)
+    GuestCheckout.objects.filter(pk=checkout.pk).update(snapshot=dict(checkout.snapshot,posted_balance='1.00'))
+    review=fm.get(detail)
+    assert review.status_code==200,review.data
+    assert not review.data['can_print']
+    assert review.data['warnings']
+
+
+@pytest.mark.django_db
+def test_cashier_control_pagination_and_roles(operational_context):
+    c=operational_context
+    fm,finance=c['staff']('Financial Manager','cash-control-finance',c['a'])
+    other,other_finance=c['staff']('Financial Manager','cash-control-other',c['b'])
+    for index in range(23):
+        CashierSession.objects.create(branch=c['a'],outlet=c['outlet_a'],cashier=c['bar_person'],
+            opened_at=timezone.now()-timedelta(days=index+1),closed_at=timezone.now()-timedelta(days=index),
+            status='closed',opening_float=10000,closing_count=9500,closed_by=c['bar_person'])
+    endpoint='/api/v1/hospitality-cashier-control/'
+    first=fm.get(endpoint,{'status':'closed'})
+    assert first.status_code==200,first.data
+    assert first.data['count']==23 and first.data['pages']==2
+    assert len(first.data['results'])==20
+    assert all(Decimal(r['variance'])==-500 for r in first.data['results'])
+    second=fm.get(endpoint,{'status':'closed','page':2})
+    assert len(second.data['results'])==3
+    assert set(r['id'] for r in first.data['results']).isdisjoint(r['id'] for r in second.data['results'])
+    assert fm.get(endpoint,{'page':3}).status_code==404
+    assert fm.get(endpoint,{'status':'unknown'}).status_code==400
+    assert other.get(endpoint).data['count']==0
+    assert fm.post(endpoint,{},format='json').status_code==405
+

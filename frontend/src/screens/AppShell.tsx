@@ -72,6 +72,7 @@ const SupplierQuotationOptionOne = lazy(() => import('./SupplierQuotationOptionO
 const ReceptionWorkspace = lazy(() => import('./HospitalityWorkspaces').then(module => ({default: module.ReceptionWorkspace})))
 const RoomManagementWorkspace = lazy(() => import('./RoomManagementWorkspace'))
 const FrontOfficeWorkspace = lazy(() => import('./FrontOfficeWorkspace'))
+const FolioControlWorkspace = lazy(() => import('./FolioControlWorkspace'))
 const GuestServicesWorkspace = lazy(() => import('./GuestServicesWorkspace'))
 const FrontOfficeExtension = lazy(() => import('./FrontOfficeExtension'))
 const HousekeepingCentre = lazy(() => import('./HousekeepingCentre'))
@@ -167,6 +168,7 @@ export default function AppShell() {
   else if (route === 'front-desk-reservations') content = <ReceptionWorkspace />
   else if (route === 'front-desk-rooms') content = <RoomManagementWorkspace />
   else if (['front-office-booking-centre','front-office-billing-windows','front-office-day-close'].includes(route)) content = <FrontOfficeExtension route={route} />
+  else if (route === 'front-office-folios' || route === 'front-office-cashier') content = <FolioControlWorkspace key={scrollScope} mode={route==='front-office-cashier'?'cashier':'folio'} />
   else if (route === 'front-office-guest-services') content = <GuestServicesWorkspace key={scrollScope} />
   else if (['front-office-dashboard', 'front-office-arrivals', 'front-office-inhouse', 'front-office-departures', 'front-office-assignments', 'front-office-housekeeping', 'front-office-guests', 'front-office-folios', 'front-office-cashier', 'front-office-night-audit', 'front-office-reports', 'front-office-config'].includes(route)) content = <FrontOfficeWorkspace section={route} />
   else if (route === 'bar-pos') content = <BarPosWorkspace />
