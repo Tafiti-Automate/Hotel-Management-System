@@ -90,7 +90,7 @@ try{
       await route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({id:'g2'})})
       return
      }
-     const data=path.endsWith('/eligible-rates')?[{id:'rate-1',name:'Approved room only',gross:'118000.00',tax_rate:'18.00',nights:1,total:'118000.00'}]:path.endsWith('/auth/me')?identity:path.endsWith('/api/session')?{authenticated:true}:path.endsWith('/branches')?[{id:'qa-property',name:'Test Property'}]:path.endsWith('/hospitality-rooms')?rooms:path.endsWith('/hospitality-room-types')?[{id:'type-1',branch:'qa-property',name:'Deluxe Double',is_active:true}]:path.endsWith('/availability')?rooms.slice(2):path.endsWith('/hospitality-reservations')?reservations:path.endsWith('/hospitality-guests')?guests:path.endsWith('/hospitality-folios')?[folio]:path.endsWith('/hospitality-accommodation-billing')?{folios:[summary],reservations:[],departures:[],plans:[],room_types:[]}:path.endsWith('/hospitality-front-office-reports')?{guests:[],rates:[],nationalities:[],totals:{stays:0,rooms:0,pax:0,nationality_missing:0}}:[]
+     const data=path.endsWith('/eligible-rates')?[{id:'rate-1',name:'Approved room only',gross:'118000.00',tax_rate:'18.00',nights:1,total:'118000.00'}]:path.endsWith('/auth/me')?identity:path.endsWith('/api/session')?{authenticated:true}:path.endsWith('/branches')?[{id:'qa-property',name:'Test Property'}]:path.endsWith('/hospitality-rooms')?rooms:path.endsWith('/hospitality-room-types')?[{id:'type-1',branch:'qa-property',name:'Deluxe Double',is_active:true}]:path.endsWith('/availability')?rooms.slice(2):path.endsWith('/hospitality-reservations')?reservations:path.endsWith('/hospitality-guests')?guests:path.endsWith('/hospitality-folios')?[folio]:path.endsWith('/hospitality-accommodation-billing')?{folios:[summary],reservations:[],departures:[],plans:[{id:'rate-1',room_type:'type-1',name:'Approved room only',gross:'118000.00',active:true,valid_from:offset(-5),valid_to:offset(40)}],room_types:[]}:path.endsWith('/hospitality-front-office-reports')?{guests:[],rates:[],nationalities:[],totals:{stays:0,rooms:0,pax:0,nationality_missing:0}}:[]
      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)})
     })
     await page.goto(base)
@@ -102,6 +102,42 @@ try{
     assert.equal(await page.getByText('HIST-0',{exact:true}).count(),0)
     assert.equal(await page.getByRole('button',{name:'Quick Walk-In',exact:true}).count(),agent?0:1)
     await page.screenshot({path:'visual-artifacts/fo-operations-'+role.replaceAll(' ','-')+'-'+width+'.png',animations:'disabled'})
+    // All four views share the same authorized property data and write controls.
+    const movement=page.getByRole('group',{name:'Guest movement cards'})
+    await movement.getByRole('button',{name:/^Arrivals/}).click()
+    await page.getByRole('button',{name:'Review reservation RES-ARR for Arriving Guest'}).waitFor()
+    assert.equal(await page.locator('.axis-guest-card').count(),1)
+    await page.getByRole('button',{name:'Review reservation RES-ARR for Arriving Guest'}).click()
+    const movementDrawer=page.getByRole('dialog',{name:'Guest movement details'})
+    await movementDrawer.waitFor()
+    await movementDrawer.getByRole('button',{name:'Close details'}).click()
+    await page.screenshot({path:'visual-artifacts/fo-sage-movements-'+role.replaceAll(' ','-')+'-'+width+'.png',animations:'disabled'})
+    await movement.getByRole('button',{name:/^Property map/}).click()
+    await page.locator('.axis-room-tile').first().waitFor()
+    await page.getByRole('button',{name:'Stay timeline',exact:true}).click()
+    const timeline=page.getByRole('region',{name:'Stay timeline',exact:true})
+    await timeline.getByRole('button',{name:/Reserved · Arriving Guest · RES-ARR/}).click()
+    const drawer=page.getByRole('dialog',{name:'Stay details'})
+    await drawer.waitFor()
+    assert.ok(await drawer.getByText('Arriving Guest',{exact:true}).count()>0)
+    assert.equal(await drawer.getByRole('button',{name:'View guest folio',exact:true}).count(),0)
+    await drawer.getByRole('button',{name:'Close details',exact:true}).click()
+    await page.screenshot({path:'visual-artifacts/fo-stay-timeline-'+role.replaceAll(' ','-')+'-'+width+'.png',animations:'disabled'})
+    const collapse=timeline.getByRole('button',{name:/Deluxe Double/})
+    await collapse.click()
+    assert.equal(await collapse.getAttribute('aria-expanded'),'false')
+    assert.equal(await timeline.getByRole('button',{name:/Reserved · Arriving Guest · RES-ARR/}).count(),0)
+    await collapse.click()
+    await page.getByRole('button',{name:'Monthly planner',exact:true}).click()
+    const planner=page.getByRole('region',{name:'Monthly planner',exact:true})
+    await planner.getByLabel('Planning month').fill('2028-02')
+    assert.equal(await planner.getByRole('columnheader').count(),30)
+    await planner.getByRole('button',{name:'Next calendar day or month'}).click()
+    assert.equal(await planner.getByRole('columnheader').count(),32)
+    await planner.getByRole('button',{name:'Today',exact:true}).click()
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),role+' '+width+' planner overflow')
+    await page.screenshot({path:'visual-artifacts/fo-monthly-planner-'+role.replaceAll(' ','-')+'-'+width+'.png',animations:'disabled'})
+    assert.equal(writes.length,0)
     // Calendar is a read-only projection. Starting a draft requires server
     // availability/rate verification even when the schedule looks empty.
     await page.getByRole('button',{name:'Reservation calendar',exact:true}).click()
@@ -179,7 +215,7 @@ try{
     await page.getByRole('button',{name:/Departures due/}).last().click()
     await page.getByText('RES-STAY',{exact:true}).waitFor()
     if(!agent){
-     await page.getByText('UGX 15,000.00',{exact:true}).waitFor()
+     await page.locator('.axis-fo-balance').filter({hasText:'UGX 15,000.00'}).waitFor()
      // Financial clearance is reviewed through the actual billing workspace.
      const injectOutage=role==='Front Office Manager'&&width===1580
      if(injectOutage)billingOutage=true

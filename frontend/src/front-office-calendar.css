@@ -54,3 +54,139 @@
 .axis-reservation-calendar .hs-notice {margin:0}
 @media(max-width:900px){.axis-reservation-calendar .axis-cal-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.axis-reservation-calendar .axis-cal-filters{grid-template-columns:minmax(0,1fr)}.axis-reservation-calendar .axis-cal-grid{min-width:max(100%,calc(126px + var(--axis-calendar-days) * 74px))}.axis-reservation-calendar .axis-cal-row{grid-template-columns:126px repeat(var(--axis-calendar-days),minmax(74px,1fr))}.axis-reservation-calendar .axis-cal-period>strong{flex-basis:100%}.application-root.screen-app .axis-fo-command-links .hs-button{flex:1 1 136px}.axis-reservation-calendar .axis-cal-scroll{max-height:530px}}
+
+/* Front desk design system. Scoped to the hotel views; no retail theme changes. */
+.application-root.screen-app :is(.axis-frontdesk-summary,.axis-planning-nav,.axis-movement-panel,.axis-sage-grid,.axis-planning-calendar) {
+ --fo-sage:color-mix(in srgb,#dce9e0 82%,var(--surface));--fo-sage-soft:color-mix(in srgb,#e8efea 85%,var(--surface));--fo-forest:#235347;--fo-ink:#173e35;--fo-line:#d8e5dd;
+}
+.application-root.screen-app .axis-frontdesk-summary{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);gap:14px;padding:14px;border:0;border-radius:18px;background:var(--surface);min-width:0}
+.application-root.screen-app :is(.axis-summary-main,.axis-summary-room){min-width:0;background:var(--fo-sage-soft);border-radius:14px;padding:15px;display:flex;flex-direction:column;gap:14px}
+.application-root.screen-app .axis-summary-label{display:flex;justify-content:space-between;gap:10px;font-size:10px;font-weight:750;letter-spacing:.1em;color:var(--fo-forest);align-items:center}
+.application-root.screen-app .axis-summary-label small{font-weight:500;font-size:11px;letter-spacing:0;color:var(--text-muted)}
+.application-root.screen-app .axis-summary-main .axis-fo-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:0}
+.application-root.screen-app .axis-summary-main .axis-fo-metric{grid-column:auto;padding:10px 10px 9px;border:0;border-radius:8px;box-shadow:none;background:color-mix(in srgb,var(--surface) 70%,transparent);min-height:86px;gap:3px}
+.application-root.screen-app .axis-summary-main .axis-fo-metric:nth-child(n+4){grid-column:auto}
+.application-root.screen-app .axis-summary-main .axis-fo-metric strong{font-size:clamp(20px,2vw,29px);font-variant-numeric:tabular-nums;color:var(--fo-ink);letter-spacing:-.035em}
+.application-root.screen-app .axis-summary-main .axis-fo-metric[data-alert=true] strong{color:#a24536}
+.application-root.screen-app .axis-summary-main .axis-fo-metric>span{font-size:11px;line-height:1.25}
+.application-root.screen-app .axis-summary-main .axis-fo-metric small{font-size:10px;line-height:1.3}
+.application-root.screen-app .axis-summary-room-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 10px}
+.application-root.screen-app .axis-summary-room-stats>span{display:flex;flex-direction:column;gap:4px;min-width:0}
+.application-root.screen-app .axis-summary-room-stats strong{font-size:26px;line-height:1;font-weight:750;letter-spacing:-.04em;color:var(--fo-ink);font-variant-numeric:tabular-nums}
+.application-root.screen-app .axis-summary-room-stats small{font-size:10.5px;line-height:1.25;display:flex;align-items:center;gap:5px;color:var(--text-muted)}
+.application-root.screen-app :is(.axis-summary-room-stats,.axis-cal-room) i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--room-marker,#71877a);flex-shrink:0}
+.application-root.screen-app .axis-summary-bar{display:flex;width:100%;height:9px;border-radius:9px;overflow:hidden;gap:1px;background:#d0ded5;margin-top:auto}
+.application-root.screen-app .axis-summary-bar span{background:var(--room-marker,#71877a)}
+.application-root.screen-app .axis-summary-all{display:flex;align-items:center;justify-content:center;gap:14px;border:0;border-radius:9px;background:var(--fo-forest);color:#fff;padding:10px;font-weight:650;min-height:42px;cursor:pointer}
+.application-root.screen-app .axis-summary-all:hover:not(:disabled){background:#194638}
+.application-root.screen-app .axis-planning-nav{background:var(--fo-sage);border:0;border-radius:28px;padding:4px;gap:3px;width:fit-content}
+.application-root.screen-app .axis-planning-nav .hs-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:24px;padding:9px 15px;min-height:40px;background:transparent;color:var(--fo-ink);font-weight:650;box-shadow:none}
+.application-root.screen-app .axis-planning-nav .hs-button[aria-pressed=true]{background:var(--fo-forest);color:#fff}
+.application-root.screen-app .axis-planning-nav .hs-button:not([aria-pressed=true]):hover{background:color-mix(in srgb,var(--fo-forest) 8%,transparent)}
+.application-root.screen-app .axis-movement-panel{min-width:0;max-width:100%}
+.application-root.screen-app .axis-movement-tabs{display:flex;gap:4px;flex-wrap:wrap;padding:5px;background:var(--fo-sage);border-radius:22px;width:fit-content;max-width:100%}
+.application-root.screen-app .axis-movement-tabs button{border:0;background:transparent;color:var(--fo-ink);border-radius:18px;padding:10px 14px;font:inherit;font-size:12px;font-weight:650;cursor:pointer;min-height:40px}
+.application-root.screen-app .axis-movement-tabs button[aria-pressed=true]{background:var(--fo-forest);color:white}
+.application-root.screen-app .axis-movement-tabs button span{font-variant-numeric:tabular-nums;font-weight:750;margin-left:5px}
+.application-root.screen-app .axis-movement-body{display:grid;gap:15px;padding:16px 0 0;min-width:0}
+.application-root.screen-app .axis-movement-search{display:flex;align-items:center;gap:10px;border-radius:12px;max-width:520px;background:var(--surface);border:1px solid var(--fo-line);padding:0 13px;color:var(--fo-forest)}
+.application-root.screen-app .axis-movement-search input{width:100%;min-width:0;border:0;background:transparent;padding:11px 0;color:var(--text);font:inherit;outline-offset:2px}
+.application-root.screen-app :is(.axis-movement-grid,.axis-room-grid.axis-sage-grid){display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:12px;overflow:visible;max-height:none;padding:1px;min-width:0}
+.application-root.screen-app :is(.axis-room-grid.axis-sage-grid .axis-room-tile,.axis-movement-grid .axis-guest-card){display:flex;flex-direction:column;gap:0;border:1px solid var(--fo-line);border-left:3px solid var(--room-marker,var(--fo-forest));border-radius:13px;padding:0;overflow:hidden;text-align:left;background:var(--fo-sage);color:var(--fo-ink);cursor:pointer;min-height:133px;min-width:0;transition:box-shadow .18s,transform .18s}
+.application-root.screen-app :is(.axis-room-grid.axis-sage-grid .axis-room-tile,.axis-movement-grid .axis-guest-card):hover:not(:disabled){box-shadow:0 4px 14px #173e3518;transform:translateY(-1px);background:var(--fo-sage)}
+.application-root.screen-app .axis-sage-top{display:grid;grid-template-columns:70px minmax(0,1fr);position:relative;min-height:82px;width:100%;font-weight:400}
+.application-root.screen-app .axis-sage-number{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4px;padding:10px 5px;background:var(--fo-sage)}
+.application-root.screen-app .axis-sage-number>small{font-size:9px;font-weight:700;letter-spacing:.11em;text-transform:uppercase;color:#4d7367}
+.application-root.screen-app .axis-sage-number>strong{font-size:26px;line-height:1.05;font-weight:750;font-variant-numeric:tabular-nums;letter-spacing:-.04em;color:var(--fo-forest);max-width:100%;overflow-wrap:anywhere}
+.application-root.screen-app .axis-sage-inset{background:var(--surface);padding:12px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:4px;min-width:0}
+.application-root.screen-app .axis-sage-inset>strong{font-size:14px;line-height:1.25;overflow-wrap:anywhere;font-weight:700;color:var(--text)}
+.application-root.screen-app .axis-sage-inset>small{font-size:10.5px;color:var(--text-muted);font-weight:500;line-height:1.25}
+.application-root.screen-app .axis-sage-badge{display:inline-flex;padding:2px 7px;border:1px solid color-mix(in srgb,var(--room-marker,var(--fo-forest)) 55%,white);border-radius:16px;font-size:9px;font-weight:650;line-height:1.3;max-width:100%;white-space:normal}
+.application-root.screen-app .axis-sage-arrow{position:absolute;right:7px;top:7px;color:#52786b}
+.application-root.screen-app .axis-guest-card .axis-sage-inset{padding-right:24px}
+.application-root.screen-app .axis-sage-footer{display:grid;grid-template-columns:1fr 1.2fr;align-items:stretch;min-width:0;font-weight:400;width:100%}
+.application-root.screen-app .axis-sage-footer>span{display:flex;flex-direction:column;justify-content:center;gap:4px;padding:9px 10px;min-width:0}
+.application-root.screen-app .axis-sage-footer>span+span{border-left:1px solid var(--fo-line)}
+.application-root.screen-app .axis-sage-footer small{font-size:9px;color:#496b5f;text-transform:uppercase;letter-spacing:.065em;font-weight:700}
+.application-root.screen-app .axis-sage-footer strong{font-size:11px;font-weight:700;overflow-wrap:anywhere;line-height:1.3}
+.application-root.screen-app .axis-sage-footer strong[data-tone=due]{color:#9a372b}
+.application-root.screen-app .axis-sage-footer strong[data-tone=unknown]{color:#5b6b61;font-weight:500}
+.axis-planning-calendar[data-calendar-mode=calendar] {--cal-day-width:88px;--cal-room-width:174px;--cal-row-height:40px}
+.axis-planning-calendar[data-calendar-mode=timeline] {--cal-day-width:94px;--cal-room-width:178px;--cal-row-height:49px}
+.axis-planning-calendar[data-calendar-mode=planner] {--cal-day-width:53px;--cal-room-width:152px;--cal-row-height:34px}
+.axis-planning-calendar .axis-cal-scroll{border-radius:12px;border-color:#dce4df;max-height:70vh}
+.axis-planning-calendar .axis-cal-grid{min-width:max(100%,calc(var(--cal-room-width) + var(--axis-calendar-days)*var(--cal-day-width)))}
+.axis-planning-calendar .axis-cal-row{grid-template-columns:var(--cal-room-width) repeat(var(--axis-calendar-days),minmax(var(--cal-day-width),1fr));min-height:var(--cal-row-height)}
+.axis-planning-calendar .axis-cal-month-row{position:sticky;top:0;z-index:5;min-height:30px;background:#e8efea}
+.axis-planning-calendar .axis-cal-month-row .axis-cal-room{background:#e8efea;color:#52675e;font-size:9px;font-weight:750;letter-spacing:.06em;z-index:6;padding:7px 10px}
+.axis-planning-calendar .axis-cal-month-label{font-size:11px;color:#235347;font-weight:700;display:flex;align-items:center;padding:6px 10px;border-right:1px solid #dce4df}
+.axis-planning-calendar .axis-cal-header{top:30px;min-height:68px;background:var(--surface);z-index:4}
+.axis-planning-calendar .axis-cal-header .axis-cal-room{background:var(--surface);z-index:5}
+.axis-planning-calendar .axis-cal-date{gap:2px;padding:6px 2px}
+.axis-planning-calendar .axis-cal-date>strong{font-size:17px;letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--text)}
+.axis-planning-calendar .axis-cal-date>span{background:#e8efea;border-radius:9px;color:#315b4b;padding:2px 6px;font-size:10px;font-weight:650}
+.axis-planning-calendar .axis-cal-date[data-today=true]{background:#e1eee6;border-bottom:2px solid #235347;color:#235347}
+.axis-planning-calendar :is(.axis-cal-date,.axis-cal-cell)[data-weekend=true]:not([data-today=true]){background:color-mix(in srgb,#f0eee6 62%,var(--surface))}
+.axis-planning-calendar .axis-cal-room{padding:5px 10px;gap:3px;border-color:#e3e9e5}
+.axis-planning-calendar .axis-cal-room>strong{display:flex;align-items:center;gap:7px;font-size:12px;font-variant-numeric:tabular-nums}
+.axis-planning-calendar .axis-cal-room>small{font-size:9px}
+.axis-planning-calendar .axis-cal-group{min-height:44px;background:#eef3ef;border-bottom:1px solid #cedcd2}
+.axis-planning-calendar .axis-cal-group .axis-cal-room{background:#eef3ef}
+.axis-planning-calendar .axis-cal-group-toggle{display:flex;align-items:center;gap:5px;border:0;background:transparent;color:#254a3e;cursor:pointer;text-align:left;padding:6px 0;width:100%;min-height:32px}
+.axis-planning-calendar .axis-cal-group-toggle svg{flex-shrink:0}
+.axis-planning-calendar .axis-cal-group-toggle svg[data-collapsed=true]{transform:rotate(-90deg)}
+.axis-planning-calendar .axis-cal-group-toggle strong{font-size:11px;line-height:1.15;overflow-wrap:anywhere}
+.axis-planning-calendar .axis-cal-group-toggle small{margin-left:auto;color:#52675e;font-size:10px}
+.axis-planning-calendar .axis-cal-group-day{display:flex;flex-direction:column;align-items:center;justify-content:center;border-right:1px solid #dce4df;gap:2px;padding:3px;min-width:0;font-size:11px;color:#235347}
+.axis-planning-calendar .axis-cal-group-day[data-today=true]{background:#d5e7dc}
+.axis-planning-calendar .axis-cal-group-day strong{font-size:12px;color:#235347}
+.axis-planning-calendar .axis-cal-group-day small{font-size:9px;color:#4b675b;text-align:center;line-height:1.1;overflow-wrap:anywhere}
+.axis-planning-calendar [data-state=checked_in]{--cal-bg:#c1e7d8;--cal-fg:#174638;--cal-border:#488d76}
+.axis-planning-calendar [data-state=reserved]{--cal-bg:#d6e1f4;--cal-fg:#2e4775;--cal-border:#7088b8}
+.axis-planning-calendar [data-state=blocked]{--cal-bg:#f4d5d1;--cal-fg:#873a31;--cal-border:#c3776a}
+.axis-planning-calendar [data-state=review]{--cal-bg:#fae9c6;--cal-fg:#73531e;--cal-border:#be9348}
+.axis-planning-calendar [data-state=conflict]{--cal-bg:#f6d8d1;--cal-fg:#923c2e;--cal-border:#c06e5a}
+.axis-planning-calendar .axis-cal-cell{padding:4px 3px;background:var(--surface);border-color:#e5eae6}
+.axis-planning-calendar .axis-cal-cell[data-today=true]{background:#edf5ef}
+.axis-planning-calendar .axis-cal-bar{padding:4px 8px;border:0;border-left:3px solid var(--cal-border);border-radius:5px;gap:1px;line-height:1.15;align-self:center;min-height:29px}
+.axis-planning-calendar .axis-cal-bar strong{font-size:11px}
+.axis-planning-calendar .axis-cal-bar small{font-size:9px}
+.axis-planning-calendar[data-calendar-mode=timeline] .axis-cal-bar{clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%);border-radius:0;border-left:0;padding:6px 12px;min-height:35px}
+.axis-planning-calendar[data-calendar-mode=planner] .axis-cal-bar{min-height:23px;padding:3px 5px;border-radius:5px;line-height:1.05}
+.axis-planning-calendar[data-calendar-mode=planner] .axis-cal-bar strong{font-size:10px}
+.axis-planning-calendar[data-calendar-mode=planner] .axis-cal-group-day strong{display:grid;place-items:center;border-radius:4px;background:#d7e9de;min-width:22px;height:20px}
+.axis-planning-calendar .axis-cal-empty-button{min-height:27px;color:#6f857a;font-size:16px;border-radius:4px}
+.axis-planning-calendar .axis-cal-empty-button:not(:hover):not(:focus-visible){color:transparent}
+.axis-planning-calendar .axis-cal-empty-mark{color:#a5b3ad}
+.axis-planning-calendar .axis-cal-today{border-radius:20px;border-color:#9ab5a5}
+.axis-planning-calendar .axis-cal-period>.hs-button{min-width:38px;display:flex;align-items:center;justify-content:center}
+.axis-planning-calendar .axis-cal-bar:focus-visible{outline:2px solid #184b38!important;outline-offset:-3px}
+@media(max-width:1100px){.application-root.screen-app .axis-frontdesk-summary{grid-template-columns:1fr}.application-root.screen-app .axis-summary-main .axis-fo-metrics{grid-template-columns:repeat(5,minmax(0,1fr))}.application-root.screen-app .axis-summary-room-stats{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(max-width:700px){.application-root.screen-app .axis-frontdesk-summary{padding:8px;gap:8px}.application-root.screen-app :is(.axis-summary-main,.axis-summary-room){padding:12px}.application-root.screen-app .axis-summary-main .axis-fo-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.application-root.screen-app .axis-summary-main .axis-fo-metric:last-child{grid-column:1/-1}.application-root.screen-app .axis-summary-room-stats{grid-template-columns:repeat(3,minmax(0,1fr))}.application-root.screen-app .axis-planning-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;border-radius:15px}.application-root.screen-app .axis-planning-nav .hs-button{font-size:11px;padding:8px 5px;line-height:1.2}.application-root.screen-app .axis-movement-tabs{border-radius:14px}.application-root.screen-app .axis-movement-tabs button{padding:8px 10px;font-size:11px}.application-root.screen-app :is(.axis-room-grid.axis-sage-grid,.axis-movement-grid){grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))}.axis-planning-calendar[data-calendar-mode]{--cal-room-width:126px}.axis-planning-calendar .axis-cal-scroll{max-height:60vh}}
+@media(prefers-reduced-motion:reduce){.application-root.screen-app :is(.axis-room-grid.axis-sage-grid .axis-room-tile,.axis-movement-grid .axis-guest-card){transition:none}.application-root.screen-app :is(.axis-room-grid.axis-sage-grid .axis-room-tile,.axis-movement-grid .axis-guest-card):hover{transform:none}}
+/* Keep the desktop KPI strip on a single row, without orphan tiles. */
+@media(min-width:1101px){
+ .application-root.screen-app .axis-frontdesk-summary{grid-template-columns:minmax(0,1.8fr) minmax(280px,1fr)}
+ .application-root.screen-app .axis-summary-main .axis-fo-metrics{grid-template-columns:repeat(5,minmax(0,1fr))}
+ .application-root.screen-app .axis-summary-main .axis-fo-metric{padding:10px 7px;min-height:94px}
+ .application-root.screen-app .axis-summary-room-stats{grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+ .application-root.screen-app .axis-summary-room-stats small{display:block;font-size:10px}
+ .application-root.screen-app .axis-summary-room-stats small i{margin-right:3px}
+}
+.application-root.screen-app .axis-planning-nav button.hs-button[aria-pressed=true]{background:#235347!important;color:#fff!important;border-color:transparent!important;border-radius:24px!important}
+.application-root.screen-app .axis-movement-search input{border:0!important;background:transparent!important}
+@media(max-width:700px){
+ .application-root.screen-app .axis-summary-main .axis-fo-metrics{grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
+ .application-root.screen-app .axis-summary-main .axis-fo-metric{grid-column:span 2;min-height:72px;padding:7px;gap:2px}
+ .application-root.screen-app .axis-summary-main .axis-fo-metric:nth-child(n+4){grid-column:span 3}
+ .application-root.screen-app .axis-summary-main .axis-fo-metric:last-child{grid-column:span 3}
+ .application-root.screen-app .axis-summary-main .axis-fo-metric>span{font-size:10px}
+ .application-root.screen-app .axis-summary-main .axis-fo-metric small{font-size:9px}
+ .application-root.screen-app .axis-summary-main .axis-fo-metric strong{font-size:21px}
+ .application-root.screen-app .axis-summary-room-stats{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+ .application-root.screen-app .axis-summary-room-stats strong{font-size:20px}
+ .application-root.screen-app .axis-summary-room-stats small{display:block;font-size:9px;overflow-wrap:anywhere}
+ .application-root.screen-app .axis-summary-room-stats small i{margin-right:3px}
+ .application-root.screen-app :is(.axis-summary-main,.axis-summary-room){gap:8px}
+ .application-root.screen-app .axis-summary-all{min-height:38px;padding:7px}
+}
