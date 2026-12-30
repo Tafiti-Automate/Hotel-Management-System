@@ -28,10 +28,29 @@ try{
     await context.addInitScript(identity=>{localStorage.setItem('hms_user',JSON.stringify(identity));localStorage.setItem('hms_token','q'.repeat(40));localStorage.setItem('hms_last_activity',String(Date.now()))},identity)
     const page=await context.newPage(),errors=[],writes=[]
     let billingOutage=false
+    let verifiedRegistration=null
+    const registrationWrites=[]
+    const guestDirectory=[{id:'g1',name:'Test Guest',phone:'',email:'',nationality:'Ugandan',vip:false},{id:'g2',name:'Arriving Guest',phone:'+256700000002',email:'',nationality:'Ugandan',vip:true}]
+    const arrivingStay={id:'arrive',reference:'RES-ARR',arrival_date:date,departure_date:offset(1),room_number:'103',status:'reserved',adults:1,children:0,checked_in_at:null,booking_notes:'Extra pillow requested',registration_revision:null}
+    const registrationPayload=()=>({reservation:arrivingStay,guest:{id:'g2',name:'Arriving Guest',nationality:'Ugandan'},latest:verifiedRegistration,can_capture:!agent&&!verifiedRegistration,can_correct:role==='Front Office Manager'&&!!verifiedRegistration})
+
     page.on('dialog',dialog=>{errors.push('Unexpected browser dialog: '+dialog.message());void dialog.dismiss()})
     page.on('pageerror',e=>errors.push(String(e)))
     await page.route('**/api/**',async route=>{
      const path=new URL(route.request().url()).pathname.replace(/\/$/,'')
+     if(path.endsWith('/hospitality-guest-lifecycle')){
+      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({results:guestDirectory,count:2,page:1,pages:1})});return
+     }
+     if(path.endsWith('/hospitality-guest-lifecycle/g2')){
+      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({guest:{...guestDirectory[1],preferences:'Extra pillows',registered_at:date+'T08:00:00+03:00',version:date+'T08:00:00+03:00'},counts:{total:1,completed:0,active:0,upcoming:1},stays:[{...arrivingStay,registration_revision:verifiedRegistration?.revision??null}],page:1,pages:1,can_edit:true,can_manage_vip:role==='Front Office Manager'})});return
+     }
+     if(path.endsWith('/hospitality-stay-registration/arrive')){
+      if(route.request().method()==='POST'){
+       const body=route.request().postDataJSON();registrationWrites.push(body)
+       verifiedRegistration={id:'registration-1',revision:1,identity_type:body.identity_type,identity_label:'Passport',snapshot:{property:'Test Property',guest_name:'Arriving Guest',nationality:'Ugandan',reference:'RES-ARR',room_number:'103',arrival_date:date,departure_date:offset(1),adults:1,children:0},special_requests:body.special_requests,verified_at:date+'T09:30:00+03:00',verified_by:'Reception Staff',guest_acknowledged:true,correction_reason:'',matches_current_booking:true}
+      }
+      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(registrationPayload())});return
+     }
      if(billingOutage&&path.endsWith('/hospitality-accommodation-billing')){
       await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({detail:'Synthetic billing outage'})})
       return
@@ -86,6 +105,48 @@ try{
     const statusToggle=page.getByRole('button',{name:'Room status',exact:true})
     await statusToggle.waitFor()
     if(await statusToggle.getAttribute('aria-pressed')!=='true')await statusToggle.click()
+    await page.locator('.axis-room-tile').first().waitFor()
+    // Property guest directory and verified registration stay separate from payment and check-in writes.
+    if(role==='Front Office Manager'){
+     const openNav=page.getByRole('button',{name:'Open navigation',exact:true})
+     if(await openNav.isVisible())await openNav.click()
+     await page.locator('.neo-sidebar .neo-nav-item[data-route="front-office-guests"]').click()
+    }else await page.getByRole('button',{name:'Guest profiles',exact:true}).click()
+    await page.getByRole('button',{name:'View profile for Arriving Guest',exact:true}).click()
+    await page.getByRole('heading',{name:/Arriving Guest/}).waitFor()
+    await page.getByRole('button',{name:'Edit guest preferences',exact:true}).click()
+    const profileEdit=page.getByRole('dialog',{name:'Guest preferences'})
+    assert.equal(await profileEdit.getByRole('checkbox',{name:'VIP guest',exact:true}).count(),role==='Front Office Manager'?1:0)
+    await profileEdit.getByRole('button',{name:'Close dialog'}).click()
+    await page.getByRole('button',{name:'Registration card',exact:true}).click()
+    const registration=page.getByRole('dialog',{name:'Guest registration card',exact:true})
+    await registration.waitFor()
+    await registration.getByText(/No verified registration card/).waitFor()
+    if(agent){
+     assert.equal(await registration.getByRole('button',{name:'Record guest verification',exact:true}).count(),0)
+    }else{
+     await registration.getByRole('button',{name:'Record guest verification',exact:true}).click()
+     const recordButton=registration.getByRole('button',{name:'Record verified registration',exact:true})
+     assert.equal(await recordButton.isDisabled(),true)
+     await registration.getByRole('combobox',{name:/Identification type/}).selectOption('passport')
+     await registration.getByRole('checkbox',{name:/I inspected the original identification/}).check()
+     assert.equal(await recordButton.isDisabled(),true)
+     await registration.getByRole('checkbox',{name:/The guest confirmed/}).check()
+     await registration.getByLabel('Special requests for this stay').fill('Extra pillows')
+     await recordButton.click()
+     await registration.getByText('Verified registration · v1',{exact:true}).waitFor()
+     assert.equal(registrationWrites.length,1)
+     assert.equal(registrationWrites[0].identity_type,'passport')
+     assert.equal(registrationWrites[0].guest_acknowledged,true)
+     assert.equal(registrationWrites[0].special_requests,'Extra pillows')
+     assert.ok(await registration.getByRole('button',{name:'Print registration card',exact:true}).isVisible())
+     assert.equal(await registration.getByRole('button',{name:'Record correction',exact:true}).count(),role==='Front Office Manager'?1:0)
+    }
+    assert.equal(writes.length,0)
+    await page.screenshot({path:'visual-artifacts/fo-registration-'+role.replaceAll(' ','-')+'-'+width+'.png',animations:'disabled'})
+    await registration.getByRole('button',{name:'Close dialog',exact:true}).click()
+    if(role==='Front Office Manager')await page.goBack()
+    else await page.getByRole('button',{name:'Reservations Desk',exact:true}).click()
     await page.locator('.axis-room-tile').first().waitFor()
     await page.getByRole('button',{name:/All history/}).click()
     await page.getByText('HIST-0',{exact:true}).waitFor()

@@ -1,6 +1,7 @@
 from django.urls import path
 from .menu_management import MenuManagement, MenuManagementDetail, MenuPhoto
 from .front_office_reports import FrontOfficeReports, GuestNationality
+from .guest_lifecycle import GuestDirectory, GuestProfile, StayRegistration
 from .member_delivery import MembershipCentre, DeliveryCentre
 from .accommodation_billing import AccommodationBilling
 from .night_audit import NightAudit
@@ -28,6 +29,9 @@ router.register("hospitality-pos-checks", POSCheckViewSet, basename="hospitality
 router.register("hospitality-kitchen-tickets", KitchenOrderTicketViewSet, basename="hospitality-kitchen-ticket")
 
 urlpatterns = [path('hospitality-guests/register/', GuestRegistrationView.as_view(), name='hospitality-guest-register'),
+    path('hospitality-guest-lifecycle/', GuestDirectory.as_view(), name='hospitality-guest-directory'),
+    path('hospitality-guest-lifecycle/<uuid:customer_id>/', GuestProfile.as_view(), name='hospitality-guest-profile'),
+    path('hospitality-stay-registration/<uuid:reservation_id>/', StayRegistration.as_view(), name='hospitality-stay-registration'),
     path('hospitality-front-office-reports/', FrontOfficeReports.as_view()),
     path('hospitality-guests/<uuid:customer_id>/nationality/', GuestNationality.as_view()),
     path('hospitality-departments/<str:module>/',SupportingDepartment.as_view()),
