@@ -294,7 +294,13 @@ try{
      await roomType.waitFor({state:'hidden'})
     }
     if(!agent&&((role==='Front Office Manager'&&width===1580)||(role==='Receptionist'&&width===390))){
-     await page.goto(base+'/front-desk/guest-services')
+     // The mocked session lives in client storage; server deep links correctly
+     // require a real authenticated session cookie. Exercise authorized sidebar
+     // navigation instead, as the other mocked role workflows do.
+     const serviceNavigation=page.getByRole('button',{name:'Open navigation',exact:true})
+     if(await serviceNavigation.isVisible())await serviceNavigation.click()
+     await page.locator('.neo-sidebar .neo-nav-item[data-route="front-office-guest-services"]').click()
+     await page.locator('.neo-workspace[data-route="front-office-guest-services"]').waitFor()
      await page.getByRole('heading',{name:'Guest Services Centre',exact:true}).waitFor()
      await page.getByRole('button',{name:'+ New request',exact:true}).click()
      const serviceDialog=page.getByRole('dialog',{name:'New guest service request'})
